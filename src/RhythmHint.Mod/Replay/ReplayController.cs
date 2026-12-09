@@ -209,8 +209,8 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        Core.ReplayRecording? recording = null;
+        // 先读文件、核对关卡，都没问题才结束这一局的录制（不然点错、读失败也会把正在录的这一局截断）
+        Core.ReplayRecording recording;
         try
         {
             recording = Core.ReplayLibrary.Load(path);
@@ -218,14 +218,17 @@ internal sealed class ReplayController : MonoBehaviour
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or Newtonsoft.Json.JsonException)
         {
             Main.Mod.Logger.Warning($"回放：读不了 {path}（{ex.Message}）");
+            ReplayHud.Notice(Lang.M("这一局的回放文件无法读取。"));
+            return;
         }
 
-        if (recording != null && !string.Equals(recording.LevelPath, ReplayApi.Level().Path, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(recording.LevelPath, ReplayApi.Level().Path, StringComparison.OrdinalIgnoreCase))
         {
             ReplayHud.Notice(Lang.M("只能观看当前所在关卡的回放。"));
             return;
         }
 
+        ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
         Play(recording);
     }
 

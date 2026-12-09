@@ -513,5 +513,6 @@
   "中途退出": "Quit midway",
   "{0} 已被占用，不能用作观看回放的快捷键。": "{0} is already in use and cannot be the replay hotkey.",
   "最近一局：{0}": "Last run: {0}",
-  "只能观看当前所在关卡的回放。": "Only replays of the level you are in can be watched."
+  "只能观看当前所在关卡的回放。": "Only replays of the level you are in can be watched.",
+  "这一局的回放文件无法读取。": "The replay file of this run cannot be read."
 }
