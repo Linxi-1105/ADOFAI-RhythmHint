@@ -47,9 +47,9 @@ internal static class GameInputBlock
             _harmony.Patch(KeyboardTarget("CheckAnyKeyState"), prefix: Hook(nameof(StatePrefix)));
             Ready = true;
         }
-        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or HarmonyException or ArgumentException or NullReferenceException)
+        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or AmbiguousMatchException or HarmonyException or ArgumentException or NullReferenceException)
         {
-            // 旧版游戏、游戏更新改了名：只关输入框和录键，设置窗口其余部分照常
+            // 旧版游戏、游戏更新改了名或给这几个方法加了重载（按名字找不唯一）：只关输入框和录键，设置窗口其余部分照常
             Main.Mod.Logger.Warning($"设置窗口：挡住游戏按键的补丁装不上（{ex.GetType().Name}：{ex.Message}），搜索框不能输入，键位改用屏幕键盘选择");
             _harmony.UnpatchAll(HarmonyId);
             Ready = false;
