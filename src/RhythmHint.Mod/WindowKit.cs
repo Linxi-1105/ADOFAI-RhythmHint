@@ -49,6 +49,9 @@ internal sealed class Ui
 
     private const float RowMin = 54;
 
+    /// <summary>量换行高度时比实际宽度少算的像素（见 <see cref="Row"/>）。</summary>
+    private const float MeasureSlack = 14;
+
     private readonly Dictionary<string, float> _measured = new();
     private readonly Stack<Block> _blocks = new();
     private readonly Stack<Group> _groups = new();
@@ -382,8 +385,9 @@ internal sealed class Ui
         var textW = Width - (textX - X) - Pad - controlWidth - (controlWidth > 0 ? 18 : 0);
         var tagW = string.IsNullOrEmpty(tag) ? 0 : Measure(tag!, 11, Face.Body, true).x + 24;
         var titleW = textW - tagW;
-        var titleH = Mathf.Max(22, WrappedHeight(title, 15, titleW));
-        var subH = string.IsNullOrEmpty(sub) ? 0 : WrappedHeight(sub!, 13, textW);
+        // 窗口按 GUI.matrix 放大画，放大后的字形略宽，有时比按 1080p 量的多折一行（2026-12-09 实测：两列里的说明被下一行压住）：按略窄的宽度量，宁可多留一行
+        var titleH = Mathf.Max(22, WrappedHeight(title, 15, titleW - MeasureSlack));
+        var subH = string.IsNullOrEmpty(sub) ? 0 : WrappedHeight(sub!, 13, textW - MeasureSlack);
         var content = titleH + (subH > 0 ? subH + 2 : 0);
         var r = Take(Mathf.Max(RowMin, Mathf.Max(content, controlHeight) + 20));
         LastRow = r;
@@ -430,7 +434,7 @@ internal sealed class Ui
         }
 
         var w = Width - (Pad * 2);
-        var h = WrappedHeight(text, 13, w);
+        var h = WrappedHeight(text, 13, w - MeasureSlack);
         Label(new Rect(X + Pad, Y, w, h), text, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
         Gap(h + bottom);
     }
@@ -722,25 +726,25 @@ internal sealed class Ui
     /// 滑块：两边加减按钮（每次一格），中间可拖的条，右边数值框。值按 step 取整。
     /// 点加减时圆点滑过去，拖动时跟手。
     /// </summary>
-    public float Slider(string id, Rect r, float value, float min, float max, float step, Func<float, string> format)
+    public float Slider(string id, Rect r, float value, float min, float max, float step, Func<float, string> format, bool compact = false)
     {
         var cy = r.center.y;
         var minus = new Rect(r.x, cy - 13, 26, 26);
         var box = new Rect(r.xMax - 72, cy - 14, 72, 28);
         var plus = new Rect(box.x - 8 - 26, cy - 13, 26, 26);
-        var track = new Rect(minus.xMax + 10, cy - 11, plus.x - 10 - (minus.xMax + 10), 22);
+        var track = compact ? new Rect(r.x + 8, cy - 11, r.width - 16, 22) : new Rect(minus.xMax + 10, cy - 11, plus.x - 10 - (minus.xMax + 10), 22);
         var range = max - min;
         // 玩家这一帧动了这个滑块才取整、写回；没动就原样返回。打开页面、后台预排（SettingsWindow.Prewarm）都会走到这里，
         // 原来会把手改的、旧版本留下的不在刻度上的值悄悄改掉（2026-11-19 游戏实测：Settings.xml 里的 131 没开排键页就成了 130）
         var original = value;
         var touched = false;
-        if (StepButton(id + "-", minus, "minus"))
+        if (!compact && StepButton(id + "-", minus, "minus"))
         {
             value -= step;
             touched = true;
         }
 
-        if (StepButton(id + "+", plus, "plus"))
+        if (!compact && StepButton(id + "+", plus, "plus"))
         {
             value += step;
             touched = true;
@@ -805,9 +809,12 @@ internal sealed class Ui
         Circle(new Vector2(knob.x, knob.y + 1), 8, With(Color.black, 0.35f));
         Circle(knob, 8 + (hover * 0.8f), Color.white);
 
-        Fill(box, Surface2, 7);
-        Stroke(box, Border, 1, 7);
-        Label(box, format(touched ? value : original), 13, Text, Face.Mono, true, TextAnchor.MiddleCenter);
+        if (!compact)
+        {
+            Fill(box, Surface2, 7);
+            Stroke(box, Border, 1, 7);
+            Label(box, format(touched ? value : original), 13, Text, Face.Mono, true, TextAnchor.MiddleCenter);
+        }
         return touched ? value : original;
     }
 
@@ -947,7 +954,7 @@ internal sealed class Ui
 
     /// <summary>选项卡片（音符样式、排法）的高度。</summary>
     public static float OptionHeight(float width, string desc, float artHeight) =>
-        12 + (artHeight > 0 ? artHeight + 12 : 0) + 24 + WrappedHeight(desc, 13, width - 24) + 14;
+        12 + (artHeight > 0 ? artHeight + 12 : 0) + 24 + WrappedHeight(desc, 13, width - 24 - MeasureSlack) + 14;
 
     /// <summary>
     /// 选项卡片：上面一张小图（可没有）、名字、标签、说明。选中时橙色描边加柔光，右上角弹出对勾。返回有没有被点。

@@ -305,6 +305,13 @@ internal sealed partial class SettingsWindow
             s.RoundNotes = style == 1;
             s.NoteShape = style == 2 ? 1 : 0;
         }
+
+        _ui.Gap(14);
+        _ui.BeginCard("wscale");
+        _ui.Point = OverlayPart.Lanes;
+        s.UiScale = _ui.Slider("wscale", "scale", Lang.T("面板缩放"), Lang.T("同时缩放下落面板、太鼓条和 BPM 框。"), s.UiScale, 0.5f, 2f, 0.05f, Times);
+        _ui.Point = OverlayPart.None;
+        _ui.EndCard();
     }
 
     private void KeysStep(Settings s)
@@ -355,33 +362,52 @@ internal sealed partial class SettingsWindow
         Callout("bulb", Lang.T("自动排键的双押总在同一只手上；三押由多押那只手按两个键，另一只手的食指补上第三个。"), Purple);
     }
 
+    /// <summary>
+    /// 音符速度（2026-12-09 用户：原来一个大数字加一排按钮做得不好，要重新设计，并且能同时调太鼓条的速度）：
+    /// 下落面板、太鼓条各一张卡片，卡片里四个速度预设（选项卡片，插图按那个速度播放），下面一行微调。
+    /// 鼠标停在哪张卡片上，后方就描哪一块；没停时常亮描着下落面板。
+    /// </summary>
     private void SpeedStep(Settings s)
     {
-        StepTitle(Lang.T("调整下落速度"), Lang.T("音符太快、看不清时调低；音符太挤、来不及分辨时调高。"));
-        Callout("lanes", Lang.T("后方闪烁描边的即为下落面板，修改后立即生效。"), Accent);
-        var big = _ui.Take(70);
-        var value = Times(s.LaneSpeed);
-        Label(big, value, 52, Text, Face.Display, true, TextAnchor.MiddleCenter);
-        _ui.BeginCard("wspeed");
-        s.LaneSpeed = _ui.Slider("wspeed", "fall", Lang.T("下落速度"), null, s.LaneSpeed, 0.3f, 3f, 0.05f, Times);
+        StepTitle(Lang.T("调整音符速度"), Lang.T("音符太快、看不清时调低；音符太挤、来不及分辨时调高。修改即时生效，后方会描边显示正在调整的部分。"));
+        var labels = SettingsArt.KeyLabels(s);
         var presets = new[] { 0.8f, 1f, 1.4f, 2f };
-        var row = _ui.Take(52);
-        const float bw = 96;
-        var x = row.center.x - (((bw + 8) * presets.Length) - 8) / 2;
-        foreach (var p in presets)
-        {
-            var on = Mathf.Abs(s.LaneSpeed - p) < 0.001f;
-            if (_ui.Button("preset" + p, new Rect(x, row.y + 6, bw, 36), Times(p), null, on ? ButtonKind.Primary : ButtonKind.Normal))
-            {
-                s.LaneSpeed = p;
-            }
 
-            x += bw + 8;
+        _ui.BeginCard("wlanes", "lanes", Lang.T("下落面板"));
+        _ui.Point = OverlayPart.Lanes;
+        var lanes = Options("wlanespeed", Array.ConvertAll(presets, p =>
+            ((string, string?, string, Action<Rect>?, bool))(Times(p), p == 1f ? Lang.T("默认") : null, string.Empty,
+                new Action<Rect>(r => SettingsArt.LanePreview(r, s.BallNotes, labels, s.ArrowNotes, p)), Mathf.Abs(s.LaneSpeed - p) < 0.001f)), 112);
+        if (lanes >= 0)
+        {
+            s.LaneSpeed = presets[lanes];
         }
 
-        _ui.Gap(8);
-        s.UiScale = _ui.Slider("wscale", "scale", Lang.T("面板缩放"), Lang.T("同时缩放下落面板、太鼓条和 BPM 框。"), s.UiScale, 0.5f, 2f, 0.05f, Times);
+        s.LaneSpeed = _ui.Slider("wspeed", "fall", Lang.T("下落速度"), null, s.LaneSpeed, 0.3f, 3f, 0.05f, Times);
         _ui.EndCard();
+
+        _ui.BeginCard("wtaiko", "drum", Lang.T("太鼓条"));
+        _ui.Point = OverlayPart.Taiko;
+        var taiko = Options("wtaikospeed", Array.ConvertAll(presets, p =>
+            ((string, string?, string, Action<Rect>?, bool))(Times(p), p == 1f ? Lang.T("默认") : null, string.Empty,
+                new Action<Rect>(r => TaikoArt(r, s, p)), Mathf.Abs(s.TaikoSpeed - p) < 0.001f)), 40);
+        if (taiko >= 0)
+        {
+            s.TaikoSpeed = presets[taiko];
+        }
+
+        s.TaikoSpeed = _ui.Slider("wtspeed", "scroll", Lang.T("太鼓条滚动速度"), null, s.TaikoSpeed, 0.3f, 3f, 0.05f, Times);
+        _ui.Point = OverlayPart.None;
+        _ui.EndCard();
+    }
+
+    /// <summary>太鼓条速度预设的插图：深色底上一段按这个速度滚动的太鼓条。</summary>
+    private static void TaikoArt(Rect r, Settings s, float speed)
+    {
+        Fill(r, Well, 8);
+        var inner = new Rect(r.x + 4, r.y + 2, r.width - 8, r.height - 4);
+        var k = inner.height / 128f;
+        SettingsArt.TaikoTrack(inner, k, 650 * k * speed, s.ShowChordCount);
     }
 
     private void OffsetStep(Settings s, Overlay overlay)

@@ -49,13 +49,14 @@ internal static class SettingsArt
     /// 音符样式预览：深色背景正中一块缩小的四轨面板（高度占满 r），演示谱一直往下落。
     /// </summary>
     /// <param name="arrow">画箭头样式（这时不看 round）。</param>
-    public static void LanePreview(Rect r, bool round, string[] labels, bool arrow = false)
+    /// <param name="speed">下落速度的倍数（向导的速度预设，按这个速度播放）。</param>
+    public static void LanePreview(Rect r, bool round, string[] labels, bool arrow = false, float speed = 1)
     {
         Fill(r, Scene, 8);
         Glow(new Rect(r.x, r.y - (r.height * 0.3f), r.width, r.height * 1.3f), With(new Color(0.45f, 0.3f, 0.75f), 0.18f));
         var s = r.height / 270f;
         var w = 272 * s;
-        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s, arrow: arrow);
+        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s * speed, arrow: arrow);
     }
 
     /// <summary>

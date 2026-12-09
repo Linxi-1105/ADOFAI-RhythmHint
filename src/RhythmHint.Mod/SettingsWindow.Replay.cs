@@ -37,7 +37,7 @@ internal sealed partial class SettingsWindow
         s.AutoSaveReplays = _ui.Switch("autosave", "save", Lang.T("自动保存回放"),
             Lang.T("每一局结束时保存回放，文件夹可用下方按钮打开；关闭后仍可在退出游戏前观看刚才这一局。"), s.AutoSaveReplays);
         var open = Lang.T("打开回放文件夹");
-        var r = _ui.Row("folder", Lang.T("回放文件夹"), ReplayRecorder.ReplayFolder, Ui.ButtonWidth(open, "folder"), 36, id: "replayfolder");
+        var r = _ui.Row("folder", Lang.T("回放文件夹"), ShortPath(ReplayRecorder.ReplayFolder), Ui.ButtonWidth(open, "folder"), 36, id: "replayfolder");
         if (_ui.Button("openReplays", r, open, "folder"))
         {
             ReplayRecorder.OpenFolder();
@@ -61,6 +61,15 @@ internal sealed partial class SettingsWindow
             KeyBindings.Display(s.ReplayHotkey.Trim())));
         _ui.EndCard();
         _ui.EndColumns();
+    }
+
+    /// <summary>回放文件夹的路径，「文档」文件夹前面的部分省掉（整条路径在两列里会折成两行，2026-12-09 用户截图）。</summary>
+    private static string ShortPath(string folder)
+    {
+        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return docs.Length > 0 && folder.StartsWith(docs, StringComparison.OrdinalIgnoreCase)
+            ? System.IO.Path.GetFileName(docs.TrimEnd('\\', '/')) + folder.Substring(docs.Length)
+            : folder;
     }
 
     /// <summary>回放库：按关卡分组（最近玩过的关卡在前），每组列最近几局；现在所在这一关的那一组能直接观看。</summary>

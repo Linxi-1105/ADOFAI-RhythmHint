@@ -108,19 +108,22 @@ internal sealed partial class SettingsWindow
         var capW = Measure(cap, 12, Face.Mono, true).x + 16;
         var capRect = new Rect(r.xMax - 16 - capW, r.center.y - 12, capW, 24);
         var field = new Rect(r.x + 50, r.y + 8, capRect.x - 14 - (r.x + 50), r.height - 16);
+        // 清空按钮一直占着控件编号（没字时不画、点了也不做什么）：原来打出第一个字后按钮才出现，排在输入框前面，
+        // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
+        var clear = new Rect(capRect.x - 34, r.center.y - 14, 28, 28);
+        field.width -= 34;
+        if (_ui.Click(clear) && _query.Length > 0)
+        {
+            _query = string.Empty;
+        }
+
         if (_query.Length > 0)
         {
-            var clear = new Rect(capRect.x - 34, r.center.y - 14, 28, 28);
-            field.width -= 34;
-            if (_ui.Click(clear))
-            {
-                _query = string.Empty;
-            }
-
             Icon(clear.center, 15, "close", Mix(Text3, Text, _ui.Hover("clear", clear)));
         }
-        else
+        else if (Input.compositionString.Length == 0)
         {
+            // 输入法正在拼字时（拼音还没上屏）不画提示文字，免得两行字叠在一起
             Label(field, Ellipsize(Lang.T("搜索设置或遇到的问题，例如：速度、透明、对不上、键位"), 15, field.width), 15, Text3);
         }
 
@@ -141,7 +144,7 @@ internal sealed partial class SettingsWindow
             _query = _query.Substring(0, 60);
         }
 
-        if (!_searchFocused && _ui.Click(r))
+        if (_ui.Click(r) && !_searchFocused)
         {
             _focusSearch = true;
         }
@@ -181,7 +184,7 @@ internal sealed partial class SettingsWindow
         var rects = new Rect[problems.Length];
         for (var i = 0; i < problems.Length; i++)
         {
-            var w = Measure(problems[i].Title, 13).x + 42;
+            var w = Measure(problems[i].Title, 13).x + 34;
             if (x + w > _ui.X + _ui.Width && x > left)
             {
                 x = left;
@@ -189,7 +192,7 @@ internal sealed partial class SettingsWindow
             }
 
             rects[i] = new Rect(x, _ui.Y + y, w, 34);
-            x += w + 8;
+            x += w + 6;
         }
 
         var row = _ui.Take(y + 34);
@@ -209,8 +212,8 @@ internal sealed partial class SettingsWindow
             var lifted = new Rect(r.x, r.y - (1.5f * hover), r.width, r.height);
             Fill(lifted, Mix(Surface2, Surface3, hover), 17);
             Stroke(lifted, Mix(Border, With(color, 0.6f), hover), 1, 17);
-            Circle(new Vector2(lifted.x + 17, lifted.center.y), 4, color);
-            Label(new Rect(lifted.x + 28, lifted.y, lifted.width - 32, lifted.height), p.Title, 13, Mix(Text2, Text, hover));
+            Circle(new Vector2(lifted.x + 14, lifted.center.y), 4, color);
+            Label(new Rect(lifted.x + 24, lifted.y, lifted.width - 26, lifted.height), p.Title, 13, Mix(Text2, Text, hover));
         }
 
         _ui.Gap(20);
@@ -227,7 +230,7 @@ internal sealed partial class SettingsWindow
     {
         const float gap = 14;
         var colW = (_ui.Width - (gap * 3)) / 4;
-        var rowH = Mathf.Max(168, (viewHeight - _ui.Y - 22 - (gap * 2)) / 3);
+        var rowH = Mathf.Max(150, (viewHeight - _ui.Y - 22 - (gap * 2)) / 3);
         var top = _ui.Y;
         Rect Area(int col, int row, int cols, int rows) =>
             new(_ui.X + (col * (colW + gap)), top + (row * (rowH + gap)), (cols * colW) + ((cols - 1) * gap), (rows * rowH) + ((rows - 1) * gap));
@@ -261,18 +264,18 @@ internal sealed partial class SettingsWindow
         Fill(t, Surface, 16);
         Glow(new Rect(t.xMax - Mathf.Min(360, t.width * 0.9f), t.y - 70, Mathf.Min(420, t.width * 1.05f), 190), With(color, 0.1f + (0.07f * hover)));
         Stroke(t, Mix(Border, With(color, 0.55f), hover), 1, 16);
-        var tile = new Rect(t.x + 16, t.y + 14, 34, 34);
+        var tile = new Rect(t.x + 16, t.y + 12, 32, 32);
         Fill(tile, With(color, 0.17f), 10);
         Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.15f));
-        Label(new Rect(tile.xMax + 12, t.y + 12, t.width - 110, 20), title, 15, Text, bold: true);
+        Label(new Rect(tile.xMax + 12, t.y + 9, t.width - 110, 20), title, 15, Text, bold: true);
         if (c == Category.Replay)
         {
-            Ui.Tag(new Vector2(tile.xMax + 12 + Measure(title, 15, Face.Body, true).x + 8, t.y + 12), Lang.T("试验性"), Warn);
+            Ui.Tag(new Vector2(tile.xMax + 12 + Measure(title, 15, Face.Body, true).x + 8, t.y + 9), Lang.T("试验性"), Warn);
         }
 
-        Label(new Rect(tile.xMax + 12, t.y + 32, t.width - 110, 18), Ellipsize(sub, 12, t.width - 110), 12, Text3);
-        Icon(new Vector2(t.xMax - 22 + (3 * hover), t.y + 31), 16, "right", Mix(Text3, color, hover));
-        content(new Rect(t.x + 16, t.y + 62, t.width - 32, t.height - 62 - 14));
+        Label(new Rect(tile.xMax + 12, t.y + 28, t.width - 110, 18), Ellipsize(sub, 12, t.width - 110), 12, Text3);
+        Icon(new Vector2(t.xMax - 22 + (3 * hover), t.y + 28), 16, "right", Mix(Text3, color, hover));
+        content(new Rect(t.x + 16, t.y + 54, t.width - 32, t.height - 54 - 12));
         if (_ui.Click(t))
         {
             Open(c, null);
@@ -305,17 +308,17 @@ internal sealed partial class SettingsWindow
     private void LookTile(Settings s, Rect r)
     {
         var w = (r.width - 16) / 3;
-        if (TileToggle("lanes", new Rect(r.x, r.y, w, 32), "lanes", Lang.T("下落面板"), s.ShowLanes))
+        if (TileToggle("lanes", new Rect(r.x, r.y, w, 30), "lanes", Lang.T("下落面板"), s.ShowLanes))
         {
             s.ShowLanes = !s.ShowLanes;
         }
 
-        if (TileToggle("taiko", new Rect(r.x + w + 8, r.y, w, 32), "drum", Lang.T("太鼓条"), s.ShowTaiko))
+        if (TileToggle("taiko", new Rect(r.x + w + 8, r.y, w, 30), "drum", Lang.T("太鼓条"), s.ShowTaiko))
         {
             s.ShowTaiko = !s.ShowTaiko;
         }
 
-        if (TileToggle("bpm", new Rect(r.x + ((w + 8) * 2), r.y, w, 32), "gauge", Lang.T("BPM 框"), s.ShowBpm))
+        if (TileToggle("bpm", new Rect(r.x + ((w + 8) * 2), r.y, w, 30), "gauge", Lang.T("BPM 框"), s.ShowBpm))
         {
             s.ShowBpm = !s.ShowBpm;
         }
@@ -323,12 +326,12 @@ internal sealed partial class SettingsWindow
         var half = (r.width - 16) / 2;
         var pos = new[] { Lang.T("左边"), Lang.T("中间"), Lang.T("右边") };
         var shapes = new[] { Lang.T("横条"), Lang.T("圆形"), Lang.T("箭头") };
-        var y = r.y + 42;
-        var side = _ui.Segmented("pos", TileRow(new Rect(r.x, 0, half, 0), y, 32, Lang.T("位置"), Mathf.Min(half - 40, Ui.SegmentedWidth(pos))), pos,
+        var y = r.y + 38;
+        var side = _ui.Segmented("pos", TileRow(new Rect(r.x, 0, half, 0), y, 30, Lang.T("位置"), Mathf.Min(half - 40, Ui.SegmentedWidth(pos))), pos,
             s.LanesInCenter ? 1 : s.LanesOnRight ? 2 : 0);
         s.LanesInCenter = side == 1;
         s.LanesOnRight = side == 2;
-        var shape = _ui.Segmented("shape", TileRow(new Rect(r.x + half + 16, 0, half, 0), y, 32, Lang.T("样式"), Mathf.Min(half - 40, Ui.SegmentedWidth(shapes))), shapes,
+        var shape = _ui.Segmented("shape", TileRow(new Rect(r.x + half + 16, 0, half, 0), y, 30, Lang.T("样式"), Mathf.Min(half - 40, Ui.SegmentedWidth(shapes))), shapes,
             s.ArrowNotes ? 2 : s.BallNotes ? 1 : 0);
         if (shape != (s.ArrowNotes ? 2 : s.BallNotes ? 1 : 0))
         {
@@ -336,8 +339,9 @@ internal sealed partial class SettingsWindow
             s.NoteShape = shape == 2 ? 1 : 0;
         }
 
-        var speed = TileRow(r, y + 42, 30, Lang.T("下落速度"), Mathf.Min(320, r.width * 0.68f));
-        s.LaneSpeed = _ui.Slider("tileSpeed", speed, s.LaneSpeed, 0.3f, 3f, 0.05f, Times);
+        var speed = TileRow(r, y + 38, 30, Lang.T("下落速度"), Mathf.Min(340, r.width * 0.7f));
+        Label(new Rect(speed.xMax - 54, speed.y, 54, speed.height), Times(s.LaneSpeed), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
+        s.LaneSpeed = _ui.Slider("tileSpeed", new Rect(speed.x, speed.y, speed.width - 62, speed.height), s.LaneSpeed, 0.3f, 3f, 0.05f, Times, compact: true);
     }
 
     private void KeysTile(Settings s, Overlay overlay, Rect r)
@@ -364,9 +368,8 @@ internal sealed partial class SettingsWindow
 
     private void RulesTile(Settings s, Rect r)
     {
-        var (main, _, right, left) = Hands(s);
-        var alternate = Lang.T("左右交替");
-        SettingsArt.Ruler(new Rect(r.x, r.y, r.width, 74), s.ResetWindowMs, s.UseRoll ? Lang.T("同手轮指") : alternate, alternate, Lang.T("{0}食指单点", main), string.Empty);
+        var (_, _, right, left) = Hands(s);
+        SettingsArt.Ruler(new Rect(r.x, r.y, r.width, 74), s.ResetWindowMs, string.Empty, string.Empty, string.Empty, string.Empty);
         var y = r.y + 88;
         var name = StyleName(s);
         var nw = Mathf.Min(Measure(name, 15, Face.Body, true).x, r.width);
@@ -379,7 +382,8 @@ internal sealed partial class SettingsWindow
         Label(new Rect(r.x, y + 24, r.width, 18), Lang.T("排法"), 12, Text3);
         y += 56;
         Label(new Rect(r.x, y, r.width, 20), Lang.T("换手间隔"), 13, Text2);
-        s.ResetWindowMs = Mathf.RoundToInt(_ui.Slider("tileReset", new Rect(r.x, y + 24, r.width, 30), s.ResetWindowMs, 100, 300, 5, v => Ms(v)));
+        Label(new Rect(r.x, y, r.width, 20), Ms(s.ResetWindowMs), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
+        s.ResetWindowMs = Mathf.RoundToInt(_ui.Slider("tileReset", new Rect(r.x - 8, y + 22, r.width + 16, 30), s.ResetWindowMs, 100, 300, 5, v => Ms(v), compact: true));
         y += 66;
         var hands = new[] { right, left };
         var seg = TileRow(r, y, 32, Lang.T("惯用手"), Mathf.Min(r.width - 60, Ui.SegmentedWidth(hands)));

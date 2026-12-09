@@ -174,8 +174,9 @@ internal sealed partial class SettingsWindow
         // 每帧告诉叠加层：后方要描出哪一块、游戏要不要收按键
         if (Event.current.type == EventType.Repaint)
         {
+            // 鼠标停在哪一行就描哪一块；没停在设置上时，向导的这一步常亮描着它在调的那一块
             var steady = WizardPoint();
-            SettingsPointer.Target = !Visible ? OverlayPart.None : steady != OverlayPart.None ? steady : _ui.Pointed;
+            SettingsPointer.Target = !Visible ? OverlayPart.None : _ui.Pointed != OverlayPart.None ? _ui.Pointed : steady;
             SettingsPointer.Steady = steady != OverlayPart.None;
             SettingsPointer.Color = _ui.Hue;
         }

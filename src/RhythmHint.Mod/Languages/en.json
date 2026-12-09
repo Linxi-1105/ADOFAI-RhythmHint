@@ -416,9 +416,6 @@
   "右手食指负责慢速单点，左手配合交替。": "The right index finger plays slow taps, and the left hand joins in when alternating.",
   "左手食指负责慢速单点，右手配合交替。": "The left index finger plays slow taps, and the right hand joins in when alternating.",
   "自动排键的双押总在同一只手上；三押由多押那只手按两个键，另一只手的食指补上第三个。": "Auto fingering always puts doubles on one hand. For triples, the chord hand presses two keys and the other hand's index finger presses the third.",
-  "调整下落速度": "Adjust fall speed",
-  "音符太快、看不清时调低；音符太挤、来不及分辨时调高。": "Lower it if notes are too fast to read; raise it if notes are too crowded to tell apart.",
-  "后方闪烁描边的即为下落面板，修改后立即生效。": "The flashing outline behind this window marks the falling panel. Changes take effect immediately.",
   "校准画面偏移": "Calibrate visual offset",
   "对照后方演示的节拍：音符偏晚时调高，偏早时调低。仅影响显示，不影响判定。": "Compare with the beat of the demo behind this window: raise it if notes arrive late, lower it if they arrive early. Affects display only, not judgment.",
   "当前未播放演示；开启后可对照演示调整。": "No demo is playing. Turn it on to adjust against the demo.",
@@ -514,5 +511,7 @@
   "{0} 已被占用，不能用作观看回放的快捷键。": "{0} is already in use and cannot be the replay hotkey.",
   "最近一局：{0}": "Last run: {0}",
   "只能观看当前所在关卡的回放。": "Only replays of the level you are in can be watched.",
-  "这一局的回放文件无法读取。": "The replay file of this run cannot be read."
+  "这一局的回放文件无法读取。": "The replay file of this run cannot be read.",
+  "调整音符速度": "Adjust note speed",
+  "音符太快、看不清时调低；音符太挤、来不及分辨时调高。修改即时生效，后方会描边显示正在调整的部分。": "Lower it if notes are too fast to read; raise it if notes are too crowded to tell apart. Changes apply immediately, and the part being adjusted is outlined behind the window."
 }
