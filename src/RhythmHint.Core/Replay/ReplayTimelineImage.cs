@@ -17,16 +17,24 @@ public static class ReplayTimelineImage
     /// <summary>曲线放大几倍画（滑动平均的值小，原样画几乎是平的）。</summary>
     public const double CurveGain = 3;
 
-    public static byte[] Render(ReplayAnalysis analysis, double length, int width, int height)
+    /// <summary>
+    /// 进度条从哪个歌曲时间画起：从检查点开始的一局（游戏死后按键从检查点重来、练习模式）从这一局第一下前 2 秒起，
+    /// 免得前面一大段空白像是没录上（2026-12-09 用户看到前半截空着，以为回放坏了）；从头打的从 0 起。
+    /// </summary>
+    public static double StartOf(ReplayRecording recording) =>
+        recording.StartFloor > 0 && recording.Hits.Count > 0 ? Math.Max(0, recording.Hits[0].T - 2) : 0;
+
+    /// <summary>横轴从 start 到 length（歌曲时间，秒）。</summary>
+    public static byte[] Render(ReplayAnalysis analysis, double length, int width, int height, double start = 0)
     {
         var image = new Canvas(width, height);
-        if (length <= 0 || width < 4 || height < 8)
+        if (length - start <= 0 || width < 4 || height < 8)
         {
             return image.Pixels;
         }
 
         var end = analysis.Recording.EndT > 0 ? analysis.Recording.EndT : analysis.Presses.LastOrDefault()?.T ?? 0;
-        double X(double t) => Math.Max(0, Math.Min(width - 1, t / length * (width - 1)));
+        double X(double t) => Math.Max(0, Math.Min(width - 1, (t - start) / (length - start) * (width - 1)));
         var mid = (height - 1) / 2.0;
         var half = mid - (height * 0.08);
         double Y(double ms) => mid - (Math.Max(-Range, Math.Min(Range, ms)) / Range * half); // 偏快（负）在上；行从下往上，所以减

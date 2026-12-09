@@ -355,6 +355,11 @@ internal sealed partial class ReplayHud : MonoBehaviour
         {
             (Lang.T("回放") + Gap + recording.Title + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture), Surface, Text2, true),
         };
+        if (recording.StartFloor > 0)
+        {
+            items.Add((Lang.T("从第 {0} 块开始", recording.StartFloor), Surface, Text2, false));
+        }
+
         if (Math.Abs(ReplayPlayer.Speed - 1) > 1e-3)
         {
             items.Add((Speed(ReplayPlayer.Speed), Accent, new Color(0.1f, 0.05f, 0.01f), false));

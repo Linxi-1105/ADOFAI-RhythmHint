@@ -125,6 +125,26 @@ public class ReplayAnalysisTests
     }
 
     [Fact]
+    public void TimelineOfACheckpointRunStartsJustBeforeItsFirstHit()
+    {
+        var fromZero = Sample();
+        Assert.Equal(0, ReplayTimelineImage.StartOf(fromZero));
+
+        var fromCheckpoint = Sample();
+        fromCheckpoint.StartFloor = 723;
+        var first = fromCheckpoint.Hits[0].T;
+        Assert.Equal(Math.Max(0, first - 2), ReplayTimelineImage.StartOf(fromCheckpoint));
+
+        // 从 start 画起：死亡红线按 (t - start) / (length - start) 落位
+        fromCheckpoint.EndT = 16;
+        fromCheckpoint.Result = "died";
+        const int w = 400, h = 46;
+        var pixels = ReplayTimelineImage.Render(new ReplayAnalysis(fromCheckpoint), 20, w, h, 8);
+        var deathX = (int)Math.Round((16 - 8) / (20.0 - 8) * (w - 1));
+        Assert.True(pixels[(((h / 2 * w) + deathX) * 4)] > 200);
+    }
+
+    [Fact]
     public void CurveHasOnePointPerHit()
     {
         var analysis = new ReplayAnalysis(Sample());

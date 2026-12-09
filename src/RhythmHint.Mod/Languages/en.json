@@ -517,5 +517,6 @@
   "须先退出关卡编辑器，才能观看其他关卡的回放。": "Exit the level editor first to watch replays of other levels.",
   "找不到这一局的关卡文件，可能已被移动或删除。": "The level file for this run could not be found. It may have been moved or deleted.",
   "正在载入关卡：{0}": "Loading level: {0}",
-  "关卡未能载入，已取消回放。": "The level did not load, so the replay was canceled."
+  "关卡未能载入，已取消回放。": "The level did not load, so the replay was canceled.",
+  "从第 {0} 块开始": "From tile {0}"
 }

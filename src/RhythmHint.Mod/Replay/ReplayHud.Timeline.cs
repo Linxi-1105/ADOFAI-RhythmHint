@@ -13,14 +13,15 @@ internal sealed partial class ReplayHud
 
     private void DrawTimeline(Rect line, ReplayRecording recording, ReplayAnalysis analysis, double now, double length)
     {
-        EnsureTimeline(recording, analysis, length, line);
+        var start = ReplayTimelineImage.StartOf(recording);
+        EnsureTimeline(recording, analysis, start, length, line);
         WindowSkin.Fill(line, new Color(0, 0, 0, 0.25f), S(12));
         if (_timeline != null)
         {
             GUI.DrawTexture(line, _timeline, ScaleMode.StretchToFill, true, 0, WindowSkin.Fade(Color.white), 0, S(12));
         }
 
-        float X(double t) => line.x + (float)(Math.Max(0, Math.Min(1, t / length)) * line.width);
+        float X(double t) => line.x + (float)(Math.Max(0, Math.Min(1, (t - start) / (length - start))) * line.width);
         var px = X(now);
         var end = X(recording.EndT);
         if (end > px)
@@ -42,7 +43,7 @@ internal sealed partial class ReplayHud
         else if (e.rawType == EventType.MouseUp && _dragging)
         {
             _dragging = false;
-            var target = TimeAt(line, e.mousePosition.x, length);
+            var target = TimeAt(line, e.mousePosition.x, start, length);
             if (target < recording.EndT)
             {
                 ReplayPlayer.SeekTo(target);
@@ -51,7 +52,7 @@ internal sealed partial class ReplayHud
             e.Use();
         }
 
-        _hoverTime = hover ? TimeAt(line, e.mousePosition.x, length) : null;
+        _hoverTime = hover ? TimeAt(line, e.mousePosition.x, start, length) : null;
         if (_hoverTime is double hoverTime)
         {
             WindowSkin.Fill(new Rect(X(hoverTime) - S(1), line.y + S(4), S(2), line.height - S(8)), new Color(1, 1, 1, 0.45f));
@@ -68,10 +69,10 @@ internal sealed partial class ReplayHud
         }
     }
 
-    private static double TimeAt(Rect line, float x, double length) => Math.Max(0, Math.Min(1, (x - line.x) / line.width)) * length;
+    private static double TimeAt(Rect line, float x, double start, double length) => start + (Math.Max(0, Math.Min(1, (x - line.x) / line.width)) * (length - start));
 
     /// <summary>贴图按控制栏的实际宽度画（两倍像素，缩放后更清楚）；宽度变了、换了一局时重画。</summary>
-    private void EnsureTimeline(ReplayRecording recording, ReplayAnalysis analysis, double length, Rect line)
+    private void EnsureTimeline(ReplayRecording recording, ReplayAnalysis analysis, double start, double length, Rect line)
     {
         var width = Mathf.Clamp(Mathf.RoundToInt(line.width * 2), 64, 4096);
         var height = Mathf.Clamp(Mathf.RoundToInt(line.height * 2), 16, 256);
@@ -85,7 +86,7 @@ internal sealed partial class ReplayHud
             Destroy(_timeline);
         }
 
-        var pixels = ReplayTimelineImage.Render(analysis, length, width, height);
+        var pixels = ReplayTimelineImage.Render(analysis, length, width, height, start);
         _timeline = new Texture2D(width, height, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
         _timeline.LoadRawTextureData(pixels);
         _timeline.Apply(false, true);
