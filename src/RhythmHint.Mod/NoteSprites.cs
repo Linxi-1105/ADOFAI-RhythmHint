@@ -5,18 +5,38 @@ using UnityEngine;
 namespace RhythmHint;
 
 /// <summary>仍在原来的 IMGUI 组内绘制。把填充、描边和阴影缓存成一张纹理，
-/// 每帧只改采样位置。横条和圆球从出现到消失始终使用同一套坐标。</summary>
+/// 每帧只改采样位置。横条和圆球从出现到消失始终使用同一套坐标。
+/// 箭头（<see cref="ArrowShape"/>）同样烘成纹理：音符连颜色一起烘；接收器的底和轮廓烘成白色，画的时候再染色（按下、命中闪光的颜色一直在变，不能每种颜色烘一张）。</summary>
 internal static class NoteSprites
 {
-    private readonly record struct Shape(int Width, int Height, float Radius, float Rim, Color32 Color, bool Ball);
+    /// <summary>箭头烘哪一部分：音符（实心、白边、外圈暗影），接收器的底（白色实心），接收器的轮廓（白色描边）。</summary>
+    public enum ArrowPart
+    {
+        None,
+        Note,
+        Fill,
+        Ring,
+    }
+
+    private readonly record struct Shape(int Width, int Height, float Radius, float Rim, Color32 Color, bool Ball, ArrowPart Arrow = ArrowPart.None, int Degrees = 0);
     private static readonly Dictionary<Shape, Texture2D> Cache = new();
 
+    /// <summary>
+    /// 每种箭头（不计大小）这一帧和上一帧要的边长：连续两帧一样才烘这个精确大小，见 <see cref="DrawArrow"/>。
+    /// 按 Time.frameCount 分帧：同一帧里同一种箭头会画好几个（几个音符、OnGUI 一帧调好几次），不能算作两帧。
+    /// </summary>
+    private static readonly Dictionary<Shape, (int Frame, int Size, int Previous)> LastArrowSize = new();
+
     private const int Pad = 2;
+
+    /// <summary>箭头大小还在变（换键数、调缩放的过渡）时，按这么多像素一档烘纹理、缩放着画。</summary>
+    private const int ArrowStep = 8;
 
     public static void Clear()
     {
         foreach (var texture in Cache.Values) { Object.Destroy(texture); }
         Cache.Clear();
+        LastArrowSize.Clear();
     }
 
     public static void Bar(Rect rect, Color color, float scale) =>
@@ -31,7 +51,61 @@ internal static class NoteSprites
     public static void Beat(Rect rect, Color color) =>
         Draw(rect.center, new Shape(Pixels(rect.width), Pixels(rect.height), 0, 0, color, false));
 
+    /// <summary>箭头音符：size 是外接正方形的边长，rim 是白边粗细，degrees 见 <see cref="ArrowShape.Direction"/>。</summary>
+    public static void Arrow(Vector2 center, float size, Color color, float rim, int degrees)
+    {
+        DrawArrow(center, size, new Shape(0, 0, 0, rim, color, false, ArrowPart.Note, degrees), Color.white, 1);
+    }
+
+    /// <summary>
+    /// 接收器的底或轮廓（part 为 Fill 或 Ring），按 tint 染色；Ring 的粗细是 rim。
+    /// grow 大于 1 时把同一张纹理放大画（命中时轮廓往外扩），不按每帧的大小重新烘。
+    /// </summary>
+    public static void Receptor(Vector2 center, float size, ArrowPart part, Color tint, float rim, int degrees, float grow = 1)
+    {
+        DrawArrow(center, size, new Shape(0, 0, 0, part == ArrowPart.Ring ? rim : 0, Color.white, false, part, degrees), tint, grow);
+    }
+
     private static int Pixels(float value) => Mathf.Max(1, Mathf.RoundToInt(value));
+
+    /// <summary>
+    /// 箭头烘一张要逐像素算到多边形的距离，比横条、圆球慢得多。换键数时轨道宽度每帧都在变（2026-12-08 用户：箭头样式切换 4K、6K、8K 时很卡），
+    /// 按精确大小缓存会每帧为每个方向、颜色重烘几十张，缓存满了还整批清掉。所以：同一种箭头连续两帧大小相同才烘精确大小、按小数像素画；
+    /// 大小还在变时用按 <see cref="ArrowStep"/> 像素一档烘的纹理缩放着画，过渡期间只烘几档。
+    /// </summary>
+    /// <param name="kind">大小记为 0 的箭头（部位、方向、颜色、白边粗细）。</param>
+    private static void DrawArrow(Vector2 center, float size, Shape kind, Color tint, float grow)
+    {
+        var px = Pixels(size);
+        var exact = kind with { Width = px, Height = px };
+        var frame = Time.frameCount;
+        var seen = LastArrowSize.TryGetValue(kind, out var last);
+        var previous = !seen ? -1 : last.Frame == frame ? last.Previous : last.Size;
+        LastArrowSize[kind] = (frame, px, previous);
+        var steady = previous == px;
+        if (steady || (Cache.TryGetValue(exact, out var cached) && cached != null))
+        {
+            Draw(center, exact, tint, grow);
+            return;
+        }
+
+        var step = Mathf.CeilToInt((float)px / ArrowStep) * ArrowStep;
+        var texture = Texture(kind with { Width = step, Height = step });
+        // 纹理四边各有 Pad 像素透明边，缩放时一起缩，箭头本身画成 size 大
+        var k = size * grow / step;
+        var w = texture.width * k;
+        var h = texture.height * k;
+        var saved = GUI.color;
+        GUI.color = new Color(saved.r * tint.r, saved.g * tint.g, saved.b * tint.b, saved.a * tint.a * Painter.Alpha);
+        try
+        {
+            GUI.DrawTexture(new Rect(center.x - (w / 2), center.y - (h / 2), w, h), texture, ScaleMode.StretchToFill, true);
+        }
+        finally
+        {
+            GUI.color = saved;
+        }
+    }
 
     private static Texture2D Texture(Shape shape)
     {
@@ -45,7 +119,9 @@ internal static class NoteSprites
         return texture;
     }
 
-    private static void Draw(Vector2 center, Shape shape)
+    private static void Draw(Vector2 center, Shape shape) => Draw(center, shape, Color.white);
+
+    private static void Draw(Vector2 center, Shape shape, Color tint, float grow = 1)
     {
         var texture = Texture(shape);
         var w = texture.width;
@@ -55,10 +131,17 @@ internal static class NoteSprites
         // GUI 坐标向下，纹理坐标向上。两像素透明边防止双线性采样截掉轮廓。
         var uv = new Rect((float)-x.Shift / w, (float)y.Shift / h, 1, 1);
         var saved = GUI.color;
-        GUI.color = new Color(saved.r, saved.g, saved.b, saved.a * Painter.Alpha);
+        GUI.color = new Color(saved.r * tint.r, saved.g * tint.g, saved.b * tint.b, saved.a * tint.a * Painter.Alpha);
         try
         {
-            GUI.DrawTextureWithTexCoords(new Rect(x.Start, y.Start, w, h), texture, uv, true);
+            if (grow > 1)
+            {
+                GUI.DrawTexture(new Rect(center.x - (w * grow / 2), center.y - (h * grow / 2), w * grow, h * grow), texture, ScaleMode.StretchToFill, true);
+            }
+            else
+            {
+                GUI.DrawTextureWithTexCoords(new Rect(x.Start, y.Start, w, h), texture, uv, true);
+            }
         }
         finally { GUI.color = saved; }
     }
@@ -66,7 +149,7 @@ internal static class NoteSprites
     private static Texture2D Bake(Shape shape)
     {
         int w = shape.Width + 2 * Pad, h = shape.Height + 2 * Pad;
-        var pixels = BakeBox(shape, w, h);
+        var pixels = shape.Arrow == ArrowPart.None ? BakeBox(shape, w, h) : BakeArrow(shape, w, h);
         var result = new Texture2D(w, h, TextureFormat.RGBA32, false)
         {
             name = "RhythmHint note",
@@ -77,6 +160,50 @@ internal static class NoteSprites
         result.SetPixels32(pixels);
         result.Apply(false, true);
         return result;
+    }
+
+    /// <summary>箭头：按 <see cref="ArrowShape.Distance"/> 的有符号距离（换成像素）抗锯齿。纹理行从下往上存，所以 y 要翻过来。</summary>
+    private static Color32[] BakeArrow(Shape shape, int w, int h)
+    {
+        var pixels = new Color32[w * h];
+        var half = shape.Width * .5f;
+        Color fill = shape.Color;
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                var sx = (x + .5f - (w * .5f)) / half;
+                var sy = ((h * .5f) - (y + .5f)) / half;
+                var d = (float)ArrowShape.Distance(sx, sy, shape.Degrees) * half; // 离边多少像素，里面为正
+                Color c;
+                switch (shape.Arrow)
+                {
+                    case ArrowPart.Note:
+                        {
+                            // 边往里 rim 像素是白边，往外 rim/2 是暗影
+                            var white = Mathf.Clamp01(shape.Rim - d + .5f);
+                            var body = Mathf.Clamp01(d + .5f);
+                            c = Color.Lerp(fill, Color.white, white);
+                            c = Color.Lerp(Color.black, c, body);
+                            c.a = fill.a * Mathf.Clamp01(d + (shape.Rim * .5f) + .5f) * (.75f + (.25f * body));
+                            break;
+                        }
+
+                    case ArrowPart.Ring:
+                        c = Color.white;
+                        c.a = Mathf.Clamp01(d + .5f) * Mathf.Clamp01(shape.Rim - d + .5f);
+                        break;
+                    default:
+                        c = Color.white;
+                        c.a = Mathf.Clamp01(d + .5f);
+                        break;
+                }
+
+                pixels[(y * w) + x] = c;
+            }
+        }
+
+        return pixels;
     }
 
     private static Color32[] BakeBox(Shape shape, int w, int h)

@@ -27,7 +27,7 @@ So I made this mod: it turns every level's tiles into falling notes, so you can 
 
 <img src="docs/images/anatomy.webp" alt="Parts of the screen" width="880">
 
-- **Falling lanes** (four, or six or eight on hard charts; see 6K / 8K below): one note for every tile you need to press. Orange for single notes, blue for doubles, purple for triples and quads, and holds get a tail. Notes can be bars or round notes like the ones on the taiko bar
+- **Falling lanes** (four, or six or eight on hard charts; see 6K / 8K below): one note for every tile you need to press. Orange for single notes, blue for doubles, purple for triples and quads, and holds get a tail. Notes can be bars, round notes like the ones on the taiko bar, or arrows
 - **Key boxes at the bottom**: light up when you press D F J K; the keys can be changed
 - **Taiko bar**: a long stretch of the upcoming rhythm at a glance; purple triples and quads are marked 3 and 4
 - **Lane side of the taiko bar**: current BPM, real BPM (how fast you actually press, handy as a hand-speed reference on snowflakes and straight lines), time left, and a difficulty estimated from the level's tiles (experimental)
@@ -50,7 +50,7 @@ Outside a level, a demo that follows the menu music plays next to the settings w
 | Page | What it's for |
 |---|---|
 | Overview | Current status, a few display switches, and shortcuts to Appearance, Fingering and Custom fingering |
-| Appearance | Note style (bars / circles), panel position, which parts to show (judgment hints included), size, opacity |
+| Appearance | Note style (bars / circles / arrows), panel position, which parts to show (judgment hints included), size, opacity |
 | Keys | Key count (chosen by difficulty, or pick 4K / 6K / 8K), the keys for each key count, the hotkey that opens the settings |
 | Fingering | Fingering style, dominant hand, chord hand; rolls and thresholds are under Advanced |
 | Custom fingering | Make your own fingering for this song, open the fingering folder |

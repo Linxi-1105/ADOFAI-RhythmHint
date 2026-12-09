@@ -48,20 +48,21 @@ internal static class SettingsArt
     /// <summary>
     /// 音符样式预览：深色背景正中一块缩小的四轨面板（高度占满 r），演示谱一直往下落。
     /// </summary>
-    public static void LanePreview(Rect r, bool round, string[] labels)
+    /// <param name="arrow">画箭头样式（这时不看 round）。</param>
+    public static void LanePreview(Rect r, bool round, string[] labels, bool arrow = false)
     {
         Fill(r, Scene, 8);
         Glow(new Rect(r.x, r.y - (r.height * 0.3f), r.width, r.height * 1.3f), With(new Color(0.45f, 0.3f, 0.75f), 0.18f));
         var s = r.height / 270f;
         var w = 272 * s;
-        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s);
+        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s, arrow: arrow);
     }
 
     /// <summary>
     /// 缩小的四轨面板，画法和 LaneView 一样：s 是相对 1080p 的缩放（面板宽 272×s），r 的高度就是面板高度，speed 是下落速度（像素 / 秒）。
-    /// dim 小于 1 时音符压暗（编辑器示意两边的自动排法）；keys 为 false 时不画判定线下面的按键框。
+    /// dim 小于 1 时音符压暗（编辑器示意两边的自动排法）；keys 为 false 时不画判定线下面的按键框；arrow 为 true 时画箭头样式（不看 round）。
     /// </summary>
-    public static void LanePanel(Rect r, float s, bool round, string[] labels, float speed, float dim = 1, bool keys = true)
+    public static void LanePanel(Rect r, float s, bool round, string[] labels, float speed, float dim = 1, bool keys = true, bool arrow = false)
     {
         if (!Repaint || r.width <= 0 || r.height <= 0)
         {
@@ -73,7 +74,7 @@ internal static class SettingsArt
         GUI.BeginGroup(r);
         try
         {
-            DrawLanes(r.width, r.height, s, round, labels, speed, dim, keys, Time.unscaledTime);
+            DrawLanes(r.width, r.height, s, round || arrow, arrow, labels, speed, dim, keys, Time.unscaledTime);
         }
         finally
         {
@@ -82,11 +83,11 @@ internal static class SettingsArt
         }
     }
 
-    /// <summary>判定线（横条样式）或判定圈圆心（圆形样式）离面板顶多远，和 <see cref="LanePanel"/> 里一样算。</summary>
+    /// <summary>判定线（横条样式）或判定圈圆心（圆形样式）、接收器中心（箭头样式）离面板顶多远，和 <see cref="LanePanel"/> 里一样算。</summary>
     private static float HitY(float h, float s, bool round, bool keys) =>
         round ? h - ((29 + 18) * s) : h - (keys ? 64 * s : 0) - (16 * s);
 
-    private static void DrawLanes(float w, float h, float s, bool round, string[] labels, float speed, float dim, bool keys, float now)
+    private static void DrawLanes(float w, float h, float s, bool round, bool arrow, string[] labels, float speed, float dim, bool keys, float now)
     {
         Color Dim(Color c) => dim >= 1 ? c : Color.Lerp(Painter.PanelColor, c, dim);
         var lane = w / 4;
@@ -133,7 +134,11 @@ internal static class SettingsArt
             }
         }
 
-        if (round)
+        if (arrow)
+        {
+            DrawArrows(w, s, labels, speed, keys, now, hitY, lit, flash, flashColor, holds, Dim);
+        }
+        else if (round)
         {
             DrawRound(w, s, labels, speed, keys, now, hitY, lit, flash, flashColor, holds, Dim);
         }
@@ -300,6 +305,83 @@ internal static class SettingsArt
                 }
 
                 BallSkin.Note(new Vector2(x, y), ball, color, rim);
+            }
+        }
+    }
+
+    /// <summary>箭头样式：接收器（空心箭头，中间写键名）、命中和长按的柔光、长按身体、箭头音符（同 LaneView）。</summary>
+    private static void DrawArrows(float w, float s, string[] labels, float speed, bool keys, float now, float hitY,
+        bool[] lit, float[] flash, Color[] flashColor, List<(int Lane, float Left, Color Color)> holds, Func<Color, Color> dim)
+    {
+        var lane = w / 4;
+        var receptor = 66 * s;
+        var arrow = 60 * s;
+        var body = 19 * s;
+        var rim = Mathf.Max(1, 3 * s);
+        Painter.Rect(new Rect(0, hitY - s, w, Mathf.Max(1, 2 * s)), new Color(0.28f, 0.28f, 0.32f));
+        var breath = 0.5f + (0.5f * Mathf.Sin(now * 6f));
+        foreach (var (l, _, color) in holds)
+        {
+            Painter.Glow(new Vector2((l * lane) + (lane / 2), hitY), receptor, color.WithAlpha(0.3f + (0.2f * breath)));
+        }
+
+        if (keys)
+        {
+            var size = Mathf.RoundToInt(15 * s);
+            for (var i = 0; i < 4; i++)
+            {
+                var c = new Vector2((i * lane) + (lane / 2), hitY);
+                var degrees = ArrowShape.Direction(4, i);
+                NoteSprites.Receptor(c, receptor, NoteSprites.ArrowPart.Fill, lit[i] ? new Color(0.3f, 0.3f, 0.34f) : new Color(0.16f, 0.16f, 0.18f), rim, degrees);
+                NoteSprites.Receptor(c, receptor, NoteSprites.ArrowPart.Ring, lit[i] ? Color.white : new Color(0.5f, 0.5f, 0.55f), rim, degrees);
+                if (flash[i] > 0)
+                {
+                    NoteSprites.Receptor(c, receptor, NoteSprites.ArrowPart.Fill, flashColor[i].WithAlpha(0.55f * flash[i]), rim, degrees);
+                    NoteSprites.Receptor(c, receptor, NoteSprites.ArrowPart.Ring, flashColor[i].WithAlpha(flash[i]), rim, degrees, 1 + (0.3f * (1 - flash[i])));
+                }
+
+                if (size >= 7 && i < labels.Length)
+                {
+                    var r = receptor * 0.32f;
+                    Painter.FitText(new Rect(c.x - r, c.y - r, r * 2, r * 2), labels[i], size, new Color(0.85f, 0.85f, 0.9f), true);
+                }
+            }
+        }
+
+        foreach (var (l, left, color) in holds)
+        {
+            var x = (l * lane) + (lane / 2);
+            BallSkin.HoldBody(x, hitY, hitY - (left * speed), body, color, rim);
+            NoteSprites.Arrow(new Vector2(x, hitY), arrow, Color.Lerp(color, Color.white, 0.3f), rim, ArrowShape.Direction(4, l));
+        }
+
+        // 从远到近画，近的压在上面（同 LaneView）
+        var order = new List<(float Until, int Index)>();
+        for (var i = 0; i < Pattern.Length; i++)
+        {
+            order.Add((Until(Pattern[i].Time, now), i));
+        }
+
+        order.Sort((a, b) => b.Until.CompareTo(a.Until));
+        foreach (var (until, index) in order)
+        {
+            var (_, lanes, hold) = Pattern[index];
+            var y = hitY - (until * speed);
+            if (y < -(hold * speed) - arrow)
+            {
+                continue;
+            }
+
+            var color = dim(ColorOf(lanes.Length));
+            foreach (var l in lanes)
+            {
+                var x = (l * lane) + (lane / 2);
+                if (hold > 0)
+                {
+                    BallSkin.HoldBody(x, y, y - (hold * speed), body, color, rim);
+                }
+
+                NoteSprites.Arrow(new Vector2(x, y), arrow, color, rim, ArrowShape.Direction(4, l));
             }
         }
     }
@@ -497,7 +579,7 @@ internal static class SettingsArt
                 Alpha = saved * lanesA;
                 if (lanesA > 0.01f)
                 {
-                    LanePanel(new Rect(lx, lanesTop, panelW, lanesH), k, s.RoundNotes, KeyLabels(s), 1100 * k * 0.45f);
+                    LanePanel(new Rect(lx, lanesTop, panelW, lanesH), k, s.BallNotes, KeyLabels(s), 1100 * k * 0.45f, arrow: s.ArrowNotes);
                 }
             }
             finally

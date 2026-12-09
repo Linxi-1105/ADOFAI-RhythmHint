@@ -43,6 +43,19 @@ public sealed partial class Settings
     /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条和方形按键框。</summary>
     public bool RoundNotes;
 
+    /// <summary>
+    /// 音符样式的扩展编号（2026-12-08 加，只加字段）：0 照 <see cref="RoundNotes"/> 画横条或圆形，1 画箭头（配空心箭头接收器）。
+    /// 用整数不用枚举：旧版读到不认识的枚举值会整份读失败，整数不会；以后加皮肤往下编号，认不出的编号退回 <see cref="RoundNotes"/>。
+    /// 旧版不认识这个字段，箭头会显示成横条或圆形。
+    /// </summary>
+    public int NoteShape;
+
+    /// <summary>四轨画箭头（<see cref="NoteShape"/> = 1）。只读属性，不写进设置文件。</summary>
+    public bool ArrowNotes => NoteShape == 1;
+
+    /// <summary>四轨画圆形：选了箭头时不算。只读属性，不写进设置文件。</summary>
+    public bool BallNotes => RoundNotes && !ArrowNotes;
+
     public bool ShowTaiko = true;
     public bool ShowBpm = true;
 
@@ -473,6 +486,7 @@ public sealed partial class Settings
         ShowLanes = d.ShowLanes;
         NativeFramePacing = d.NativeFramePacing;
         RoundNotes = d.RoundNotes;
+        NoteShape = d.NoteShape;
         ShowTaiko = d.ShowTaiko;
         LanesOnRight = d.LanesOnRight;
         LanesInCenter = d.LanesInCenter;

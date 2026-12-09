@@ -243,20 +243,30 @@ internal sealed partial class SettingsWindow
         _ui.BeginCard("notes", "lanes", Lang.T("音符样式"));
         var bar = (Title: Lang.T("横条"), Desc: Lang.T("音符为横条，按键框为方形。横条下沿到达判定线时按下。"));
         var round = (Title: Lang.T("圆形"), Desc: Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"));
-        var w = (_ui.Width - (Ui.Pad * 2) - 12) / 2;
-        var h = Mathf.Max(Ui.OptionHeight(w, bar.Desc, 160), Ui.OptionHeight(w, round.Desc, 160));
+        var arrow = (Title: Lang.T("箭头"), Desc: Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"));
+        // 三张并排（2026-12-08 加箭头）。箭头存在 NoteShape：选横条、圆形时清回 0，RoundNotes 照旧（旧版只认它）
+        var w = (_ui.Width - (Ui.Pad * 2) - 24) / 3;
+        var h = Mathf.Max(Ui.OptionHeight(w, bar.Desc, 160), Mathf.Max(Ui.OptionHeight(w, round.Desc, 160), Ui.OptionHeight(w, arrow.Desc, 160)));
         var row = _ui.Take(h + 8);
         var labels = SettingsArt.KeyLabels(s);
-        if (_ui.Option("bar", new Rect(row.x + Ui.Pad, row.y + 4, w, h), !s.RoundNotes, bar.Title, null, Accent, bar.Desc, 160,
+        if (_ui.Option("bar", new Rect(row.x + Ui.Pad, row.y + 4, w, h), !s.BallNotes && !s.ArrowNotes, bar.Title, null, Accent, bar.Desc, 160,
             r => SettingsArt.LanePreview(r, false, labels)))
         {
             s.RoundNotes = false;
+            s.NoteShape = 0;
         }
 
-        if (_ui.Option("round", new Rect(row.x + Ui.Pad + w + 12, row.y + 4, w, h), s.RoundNotes, round.Title, null, Accent, round.Desc, 160,
+        if (_ui.Option("round", new Rect(row.x + Ui.Pad + w + 12, row.y + 4, w, h), s.BallNotes, round.Title, null, Accent, round.Desc, 160,
             r => SettingsArt.LanePreview(r, true, labels)))
         {
             s.RoundNotes = true;
+            s.NoteShape = 0;
+        }
+
+        if (_ui.Option("arrow", new Rect(row.x + Ui.Pad + ((w + 12) * 2), row.y + 4, w, h), s.ArrowNotes, arrow.Title, null, Accent, arrow.Desc, 160,
+            r => SettingsArt.LanePreview(r, false, labels, arrow: true)))
+        {
+            s.NoteShape = 1;
         }
 
         _ui.Gap(12);

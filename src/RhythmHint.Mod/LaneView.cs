@@ -6,7 +6,8 @@ namespace RhythmHint;
 
 /// <summary>
 /// 下落面板（4、6、8 条轨道）：不透明底色、节拍线、橙色单押 / 蓝色双押 / 紫色三押和四押音符，判定线和按键框。
-/// 音符有两种样式：横条（配方形按键框，横条下沿碰到判定线时按），或圆形（和顶部太鼓条一样的球，配判定圈，判定点在判定圈圆心）。
+/// 音符有三种样式：横条（配方形按键框，横条下沿碰到判定线时按），圆形（和顶部太鼓条一样的球，配判定圈，判定点在判定圈圆心），
+/// 箭头（配空心箭头接收器，箭头和接收器重合时按，方向见 <see cref="ArrowShape"/>）。
 /// </summary>
 internal static class LaneView
 {
@@ -19,6 +20,18 @@ internal static class LaneView
     private const float BallRim = 3f;
     private const float JudgeBottomGap = 18f; // 判定圈下沿到面板底边
     private const float HoldBreath = 6f;      // 圆形长按按住时光晕一呼一吸的角速度（约 1 次/秒），不用横条那种快闪
+
+    // 箭头样式的尺寸（1080p、4K 时的像素，纹理边长；箭头本身占约 0.87 倍）：接收器的箭头和判定圈一样宽（中心位置同圆形），
+    // 音符小一圈，能整个落进接收器的轮廓里。2026-12-09 照参考皮肤加大：箭头约占轨道宽的八成，接收器比音符大一成
+    private const float ArrowSize = 60f;
+    private const float ReceptorSize = 66f;
+    private const float ArrowRim = 3f;
+    private const float ReceptorRim = 3f;
+    private const float ArrowHoldRadius = 19f; // 箭头长按身体的半宽，约为箭头宽的七成（同参考皮肤），看得出是拖在箭头后面
+
+    private static readonly Color ReceptorFill = new(0.16f, 0.16f, 0.18f);
+    private static readonly Color ReceptorFillLit = new(0.3f, 0.3f, 0.34f);
+    private static readonly Color ReceptorEdge = new(0.5f, 0.5f, 0.55f);
 
     // 判定小字（1080p 像素）：字号、离判定线（圆形是判定圈上沿）多高、出来后往上飘多少
     private const float JudgmentSize = 15f;
@@ -91,23 +104,39 @@ internal static class LaneView
         }
     }
 
+    /// <summary>音符从面板顶端落到判定处要多少秒，即下落面板能提前看到多远（默认下落速度约 0.83 秒）。</summary>
+    private static double LookAhead(OverlayLayout l, Settings s) => (HitY(l, s) + (40 * l.Scale)) / Speed(l, s);
+
+    /// <summary>音符到达的位置（面板内的 y）：横条是判定线；圆形是判定圈圆心、箭头是接收器中心，下面离面板底边留一点空。</summary>
+    private static float HitY(OverlayLayout l, Settings s) =>
+        s.BallNotes || s.ArrowNotes ? l.PanelHeight - (JudgeRadius * l.Unit) - (JudgeBottomGap * l.Scale) : l.JudgeY - l.PanelY;
+
+    /// <summary>下落速度（像素每秒）。</summary>
+    private static float Speed(OverlayLayout l, Settings s) => BaseSpeed * Mathf.Max(0.2f, s.LaneSpeed) * l.Scale;
+
     private static void DrawInside(OverlayFrame f, OverlayLayout l, Settings s, Rect panel)
     {
         var judgeY = l.JudgeY - l.PanelY;
         var bottom = panel.height;
-
-        // 音符到达的位置：横条是判定线；圆形是判定圈圆心，判定圈下面离面板底边留一点空
-        var hitY = s.RoundNotes ? bottom - (JudgeRadius * l.Unit) - (JudgeBottomGap * l.Scale) : judgeY;
-        var speed = BaseSpeed * Mathf.Max(0.2f, s.LaneSpeed) * l.Scale;
-        var lookAhead = (hitY + (40 * l.Scale)) / speed;
+        var hitY = HitY(l, s);
+        var speed = Speed(l, s);
+        var lookAhead = LookAhead(l, s);
 
         var holds = Holds.Active(f.Notes, f.NextNote, f.Now);
         var opacity = Mathf.Clamp01(s.PanelOpacity); // 按键框、判定圈的底色跟着面板底色（面板放中间时不挡结算画面）
-        DrawLaneBackground(l, s.RoundNotes ? bottom : judgeY); // 圆形：轨道一直通到底，判定圈落在轨道里
+        DrawLaneBackground(l, s.BallNotes || s.ArrowNotes ? bottom : judgeY); // 圆形、箭头：轨道一直通到底，判定圈、接收器落在轨道里
         DrawBeats(f, l, hitY, speed, lookAhead);
         var alpha = Painter.Alpha;
         var notes = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符、长按按「音符不透明度」淡下去，判定线、按键框、闪光不变
-        if (s.RoundNotes)
+        if (s.ArrowNotes)
+        {
+            DrawReceptors(f, l, hitY, holds, opacity);
+            Painter.Alpha = notes;
+            DrawArrowHolds(l, hitY, holds, speed);
+            DrawArrowNotes(f, l, hitY, speed, lookAhead);
+            Painter.Alpha = alpha;
+        }
+        else if (s.BallNotes)
         {
             DrawJudgeCircles(f, l, hitY, holds, opacity);
             Painter.Alpha = notes;
@@ -125,7 +154,7 @@ internal static class LaneView
             DrawJudgeAndKeys(f, l, judgeY, holds, opacity);
         }
 
-        DrawJudgments(f, l, s.RoundNotes ? hitY - (JudgeRadius * l.Unit) - (JudgmentGap * l.Scale) : judgeY - (JudgmentGap * l.Scale));
+        DrawJudgments(f, l, s.BallNotes || s.ArrowNotes ? hitY - (JudgeRadius * l.Unit) - (JudgmentGap * l.Scale) : judgeY - (JudgmentGap * l.Scale));
     }
 
     /// <summary>
@@ -400,6 +429,91 @@ internal static class LaneView
                 }
 
                 NoteSprites.Ball(new Vector2(x, y), r, color, BallRim * l.Scale);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 箭头样式的判定区（代替判定线和按键框）：一条细线串起各条轨道的接收器（空心箭头轮廓，方向同这条轨道的音符）；
+    /// 按下对应键时底色变亮、轮廓变白，命中时整个染上音符颜色、轮廓往外扩一下，长按时周围亮一圈柔光（同圆形）；接收器中间写键名。
+    /// </summary>
+    private static void DrawReceptors(OverlayFrame f, OverlayLayout l, float hitY, List<ActiveHold> holds, float opacity)
+    {
+        var size = ReceptorSize * l.Unit;
+        var rim = ReceptorRim * l.Scale;
+        Painter.Rect(new Rect(l.Padding, hitY - l.Scale, l.LaneWidth * l.Keys, 2 * l.Scale), JudgeLine);
+
+        var breath = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * HoldBreath));
+        foreach (var h in holds)
+        {
+            Painter.Glow(new Vector2(l.LaneCenter(h.Lane), hitY), size, Painter.NoteColor(h.Note).WithAlpha(0.3f + (0.2f * breath)));
+        }
+
+        var edge = Mathf.Max(opacity, 0.5f);
+        for (var i = 0; i < l.Keys; i++)
+        {
+            var c = new Vector2(l.LaneCenter(i), hitY);
+            var degrees = ArrowShape.Direction(l.Keys, i);
+            var lit = f.KeysDown[i];
+            var flash = f.Flash.TryGetValue(i, out var hit) ? 1f - ((Time.unscaledTime - hit.Time) / FlashSeconds) : 0f;
+            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, (lit ? ReceptorFillLit : ReceptorFill).WithAlpha(lit ? Mathf.Max(opacity, 0.7f) : opacity), rim, degrees);
+            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Ring, (lit ? Color.white : ReceptorEdge).WithAlpha(lit ? 1 : edge), rim, degrees);
+            if (flash > 0)
+            {
+                NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, hit.Color.WithAlpha(0.55f * flash), rim, degrees);
+                NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Ring, hit.Color.WithAlpha(flash), rim, degrees, 1 + (0.3f * (1 - flash)));
+            }
+
+            if (i < f.KeyLabels.Length)
+            {
+                var r = size * 0.32f;
+                var label = new Rect(c.x - r, c.y - r, r * 2, r * 2);
+                Painter.FitText(label, f.KeyLabels[i], Mathf.RoundToInt(15 * l.Unit), new Color(0.85f, 0.85f, 0.9f, Mathf.Max(opacity, 0.7f)), true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 箭头样式按住中的长按：身体下端钉在接收器中心、上端随时间往下缩，箭头停在接收器上、稳定地亮一档（同圆形），松开时消失。
+    /// </summary>
+    private static void DrawArrowHolds(OverlayLayout l, float hitY, List<ActiveHold> holds, float speed)
+    {
+        var size = ArrowSize * l.Unit;
+        var rim = ArrowRim * l.Scale;
+        foreach (var h in holds)
+        {
+            var color = Painter.NoteColor(h.Note);
+            var x = l.LaneCenter(h.Lane);
+            BallSkin.HoldBody(x, hitY, hitY - (float)(h.Remaining * speed), ArrowHoldRadius * l.Unit, color, rim);
+            NoteSprites.Arrow(new Vector2(x, hitY), size, Color.Lerp(color, Color.white, 0.3f), rim, ArrowShape.Direction(l.Keys, h.Lane));
+        }
+    }
+
+    /// <summary>箭头样式的音符：从远到近画，近的压在上面；长按身体比箭头窄，拖在箭头后面。</summary>
+    private static void DrawArrowNotes(OverlayFrame f, OverlayLayout l, float hitY, float speed, double lookAhead)
+    {
+        var size = ArrowSize * l.Unit;
+        var rim = ArrowRim * l.Scale;
+        for (var i = f.VisibleEnd(lookAhead) - 1; i >= f.NextNote; i--)
+        {
+            var note = f.Notes[i];
+            var dt = f.TimeTo(i);
+            if (dt < -0.15)
+            {
+                continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
+            }
+
+            var y = hitY - (float)(dt * speed);
+            var color = Painter.NoteColor(note);
+            foreach (var kv in note.Lanes)
+            {
+                var x = l.LaneCenter(kv.Key);
+                if (kv.Value > 0)
+                {
+                    BallSkin.HoldBody(x, y, y - (float)(kv.Value * speed), ArrowHoldRadius * l.Unit, color, rim);
+                }
+
+                NoteSprites.Arrow(new Vector2(x, y), size, color, rim, ArrowShape.Direction(l.Keys, kv.Key));
             }
         }
     }
