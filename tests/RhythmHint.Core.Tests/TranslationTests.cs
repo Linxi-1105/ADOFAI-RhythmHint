@@ -110,6 +110,12 @@ public class TranslationTests
 
     private static string ModDir => Path.Combine(Root, "src", "RhythmHint.Mod");
 
+    /// <summary>Mod 的全部源码，含子文件夹，不含编译输出 bin、obj。</summary>
+    private static IEnumerable<string> ModSources() =>
+        Directory.GetFiles(ModDir, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !Path.GetRelativePath(ModDir, f).Split(Path.DirectorySeparatorChar)[0].Equals("bin", StringComparison.OrdinalIgnoreCase)
+                && !Path.GetRelativePath(ModDir, f).Split(Path.DirectorySeparatorChar)[0].Equals("obj", StringComparison.OrdinalIgnoreCase));
+
     private static string FindRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -125,7 +131,7 @@ public class TranslationTests
     private static HashSet<string> UsedSources()
     {
         var used = new HashSet<string>();
-        foreach (var file in Directory.GetFiles(ModDir, "*.cs"))
+        foreach (var file in ModSources())
         {
             foreach (Match m in Regex.Matches(File.ReadAllText(file), @"Lang\.[TM]\(\s*""((?:[^""\\]|\\.)*)"""))
             {
@@ -182,7 +188,7 @@ public class TranslationTests
         // 界面代码里写死的中文都要经过 Lang.T / Lang.M；注释、日志（Logger.Log / Warning / Error）不算。
         // 中文的全角标点也算（2026-11-19 第二轮评审：文件名列表写死顿号，英、韩、日界面里也是「、」）
         var problems = new List<string>();
-        foreach (var file in Directory.GetFiles(ModDir, "*.cs"))
+        foreach (var file in ModSources())
         {
             var text = File.ReadAllText(file);
             text = Regex.Replace(text, @"//[^\n]*", string.Empty); // 注释（含 ///）
@@ -206,7 +212,7 @@ public class TranslationTests
     public void TranslatedSentencesAreNotInterpolated()
     {
         // Lang.T($"…{x}…") 每次的原文都不一样，查不到表：要写成 Lang.T("…{0}…", x)；Lang.M 同理
-        var bad = Directory.GetFiles(ModDir, "*.cs").Where(f => Regex.IsMatch(File.ReadAllText(f), @"Lang\.[TM]\(\s*\$")).ToList();
+        var bad = ModSources().Where(f => Regex.IsMatch(File.ReadAllText(f), @"Lang\.[TM]\(\s*\$")).ToList();
 
         Assert.Empty(bad);
     }

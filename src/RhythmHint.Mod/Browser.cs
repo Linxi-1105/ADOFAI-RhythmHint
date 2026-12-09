@@ -21,20 +21,29 @@ internal static class Browser
             return;
         }
 
+        Shell(url, url);
+    }
+
+    /// <summary>
+    /// 交给 explorer.exe 打开网页地址或本地文件夹（理由见类说明）；不是 Windows、explorer 起不来时改用 Application.OpenURL(fallbackUrl)。
+    /// explorer.exe 也能运行程序，target 由调用处核对过（网页只开 https，本地只开 Mod 自己的文件夹或 Mod 在文档里建的文件夹）。
+    /// </summary>
+    internal static void Shell(string target, string fallbackUrl)
+    {
         if (Application.platform != RuntimePlatform.WindowsPlayer)
         {
-            Application.OpenURL(url);
+            Application.OpenURL(fallbackUrl);
             return;
         }
 
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{url}\"") { UseShellExecute = false });
+            using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false });
         }
         catch (Win32Exception ex)
         {
-            Main.Mod.Logger.Warning($"用 explorer.exe 打开网页失败，改用 Application.OpenURL：{ex.Message}");
-            Application.OpenURL(url);
+            Main.Mod.Logger.Warning($"用 explorer.exe 打开 {target} 失败，改用 Application.OpenURL：{ex.Message}");
+            Application.OpenURL(fallbackUrl);
         }
     }
 }

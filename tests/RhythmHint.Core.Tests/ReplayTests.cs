@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using RhythmHint.Core;
+using Xunit;
+
+namespace RhythmHint.Core.Tests;
+
+public class ReplayTests
+{
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void SongTimeAndTickRoundTrip(double pitch)
+    {
+        const long offset = 123_456_789;
+        const double zero = 5_000.25, calibration = 0.032;
+        var tick = ReplayTiming.Tick(42.4567891, offset, zero, calibration, pitch);
+        var back = ReplayTiming.SongTime(tick, offset, zero, calibration, pitch);
+        // 时间戳 100 纳秒一格，换回来的误差在半格以内（换成歌曲时间再乘 pitch）
+        Assert.InRange(Math.Abs(back - 42.4567891), 0, 0.5e-7 * pitch + 1e-12);
+    }
+
+    [Fact]
+    public void JudgementOffsetDoesNotDependOnReplayClock()
+    {
+        // 录制：玩家在歌曲时间 10.020 按下，砖块在 10.000，pitch 1 → 偏慢 20 毫秒
+        const double entry = 10.0;
+        var recordedTick = ReplayTiming.Tick(10.020, 900, 3.5, 0.010, 1.0);
+        var t = ReplayTiming.SongTime(recordedTick, 900, 3.5, 0.010, 1.0);
+
+        // 回放：输入偏移、起点、offsetTick 都不同，游戏用自己的公式算偏差，得到的仍是同一个歌曲时间差
+        const long offset2 = 77_000_000;
+        const double zero2 = 812.75, cal2 = -0.015;
+        var replayTick = ReplayTiming.Tick(t, offset2, zero2, cal2, 1.0);
+        var gameDiffSeconds = (replayTick - offset2) / (double)ReplayTiming.TicksPerSecond - (entry / 1.0 + zero2 + cal2);
+        Assert.Equal(0.020, gameDiffSeconds, 6);
+    }
+
+    [Fact]
+    public void HalfSpeedDoublesRealTimeButKeepsSongTime()
+    {
+        const double entry = 10.0;
+        var tick = ReplayTiming.Tick(10.020, 0, 1.0, 0.0, 0.5);
+        var gameDiffSeconds = tick / (double)ReplayTiming.TicksPerSecond - (entry / 0.5 + 1.0);
+        Assert.Equal(0.040, gameDiffSeconds, 6);
+        Assert.Equal(20.0, ReplayTiming.OffsetMs(10.020, entry, 1.0), 6);
+    }
+
+    private static ReplayRecording Sample()
+    {
+        var recording = new ReplayRecording { StartFloor = 0, Pitch = 1 };
+        // 第 1、2 块单押，第 3、4 块伪双押（同一时刻两个键），第 5 块单押
+        recording.Keys.AddRange(new[]
+        {
+            new ReplayKey { T = 1.00, Down = true, Key = 1, Label = "J" },
+            new ReplayKey { T = 1.05, Down = false, Key = 1, Label = "J" },
+            new ReplayKey { T = 1.50, Down = true, Key = 2, Label = "F" },
+            new ReplayKey { T = 1.55, Down = false, Key = 2, Label = "F" },
+            new ReplayKey { T = 2.00, Down = true, Key = 1, Label = "J" },
+            new ReplayKey { T = 2.00, Down = true, Key = 3, Label = "K" },
+            new ReplayKey { T = 2.06, Down = false, Key = 1, Label = "J" },
+            new ReplayKey { T = 2.07, Down = false, Key = 3, Label = "K" },
+            new ReplayKey { T = 2.50, Down = true, Key = 2, Label = "F" },
+        });
+        recording.Hits.AddRange(new[]
+        {
+            new ReplayHit { Floor = 1, T = 1.00, Ms = 3, Margin = "Perfect", Advanced = true, KeyIndex = 0 },
+            new ReplayHit { Floor = 2, T = 1.50, Ms = -5, Margin = "Perfect", Advanced = true, KeyIndex = 2 },
+            new ReplayHit { Floor = 3, T = 2.00, Ms = 1, Margin = "Perfect", Advanced = true, KeyIndex = 4 },
+            new ReplayHit { Floor = 4, T = 2.00, Ms = -18, Margin = "EarlyPerfect", Advanced = true, KeyIndex = 5 },
+            new ReplayHit { Floor = 5, T = 2.50, Ms = 30, Margin = "LatePerfect", Advanced = true, KeyIndex = 8 },
+        });
+        return recording;
+    }
+
+    [Fact]
+    public void FirstKeyFromStartIsZero() => Assert.Equal(0, ReplayPlan.FirstKeyFrom(Sample(), 0));
+
+    [Fact]
+    public void FirstKeySkipsThePressThatLandedOnTheStartFloor()
+    {
+        // 从第 2 块重开：让星球落到第 2 块的是第 2 个事件（F 按下），从它的下一个（F 松开）开始送
+        Assert.Equal(3, ReplayPlan.FirstKeyFrom(Sample(), 2));
+    }
+
+    [Fact]
+    public void FirstKeySkipsBothKeysOfAChordButKeepsReleases()
+    {
+        // 从第 4 块（伪双押的第二块）重开：两个同时按下的键都跳过，松开照常送
+        Assert.Equal(6, ReplayPlan.FirstKeyFrom(Sample(), 4));
+    }
+
+    [Fact]
+    public void SeekFloorPicksTheLastHitBeforeTheTime()
+    {
+        var recording = Sample();
+        Assert.Equal(2, ReplayPlan.SeekFloor(recording, 1.9));
+        Assert.Equal(4, ReplayPlan.SeekFloor(recording, 2.2));
+        Assert.Equal(0, ReplayPlan.SeekFloor(recording, 0.5));
+    }
+
+    [Fact]
+    public void CompareFindsDifferentAndMissingHits()
+    {
+        var recording = Sample();
+        var replayed = new List<ReplayHit>
+        {
+            new() { Floor = 3, T = 2.00, Ms = 1.0004, Margin = "Perfect", Advanced = true },
+            new() { Floor = 4, T = 2.00, Ms = -18, Margin = "VeryEarly", Advanced = true },
+            new() { Floor = 5, T = 2.49, Ms = -100, Margin = "TooEarly", Advanced = false },
+        };
+        var result = ReplayPlan.Compare(recording.Hits, replayed, 2);
+        Assert.Equal(2, result.Matched);
+        Assert.Single(result.Different);
+        Assert.Equal(4, result.Different[0].Recorded.Floor);
+        Assert.Single(result.Missing);
+        Assert.Equal(5, result.Missing[0].Floor);
+        Assert.InRange(result.MaxMsError, 0.0003, 0.0005);
+    }
+
+    [Fact]
+    public void ExpectationsFollowTheInjectedKey()
+    {
+        var expectations = new ReplayExpectations(Sample());
+        // 伪双押：同一个时间戳注入两个按下（第 4、5 个按键），游戏先判第 3 块、再判第 4 块
+        expectations.Injected(500, 4);
+        expectations.Injected(500, 5);
+        Assert.Equal("Perfect", expectations.Take(500, 3)?.Margin);
+        Assert.Equal("EarlyPerfect", expectations.Take(500, 4)?.Margin);
+        Assert.Null(expectations.Take(500, 5));
+        Assert.Null(expectations.Take(999, 5));
+    }
+
+    [Fact]
+    public void ExpectationsFallBackWhenTheFloorDiffers()
+    {
+        var expectations = new ReplayExpectations(Sample());
+        expectations.Injected(100, 8);
+        Assert.Equal("LatePerfect", expectations.Take(100, 7)?.Margin);
+    }
+
+    [Fact]
+    public void RecordingRoundTripsThroughJson()
+    {
+        var recording = Sample();
+        recording.Title = "Artist - Song";
+        var back = ReplayRecording.FromJson(recording.ToJson());
+        Assert.Equal(ReplayRecording.FormatName, back.Format);
+        Assert.Equal(recording.Keys.Count, back.Keys.Count);
+        Assert.Equal("K", back.Keys[5].Label);
+        Assert.Equal(-18, back.Hits[3].Ms);
+        Assert.Contains("\"schemaVersion\":1", recording.ToJson());
+    }
+
+    [Fact]
+    public void RejectsOtherFormatsAndNewerSchemas()
+    {
+        Assert.Throws<System.IO.InvalidDataException>(() => ReplayRecording.FromJson("{\"format\":\"rhythmhint-fingering\"}"));
+        Assert.Throws<System.IO.InvalidDataException>(() => ReplayRecording.FromJson("{\"format\":\"rhythmhint-replay\",\"schemaVersion\":99}"));
+    }
+}

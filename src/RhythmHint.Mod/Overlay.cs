@@ -20,6 +20,9 @@ internal sealed class Overlay : MonoBehaviour
     private readonly PresenceAnimator _presence = new();
     private readonly KeyInput _keys = new();
     private GameViewport _viewport = null!;
+
+    /// <summary>提示面板从游戏画面四边让出去的宽度（像素）；回放的控制栏和卡片画在剩下的游戏画面里。</summary>
+    internal ScreenMargins GameMargins => _viewport?.Freed ?? default;
     private readonly SettingsWindow _window = new();
     private string _hotkeyText = string.Empty;
     private KeyCode _hotkey = KeyCode.None;

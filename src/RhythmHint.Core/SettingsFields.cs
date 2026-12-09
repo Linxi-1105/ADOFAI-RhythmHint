@@ -140,6 +140,15 @@ public sealed partial class Settings
     /// <summary>打开 / 关闭独立设置窗口的按键（Unity 按键名）。</summary>
     public string SettingsHotkey = "F8";
 
+    /// <summary>
+    /// 回放（试验性，2.0.0 起）：每一局结束时把回放存进「文档\RhythmHint\Replays」（2026-12-09 用户：应该自动保存所有回放）。
+    /// 关掉后只留在内存里，退出游戏前仍可观看刚才这一局。
+    /// </summary>
+    public bool AutoSaveReplays = true;
+
+    /// <summary>观看刚才这一局的按键（Unity 按键名，默认 F7：游戏不把 F1–F12 当作游戏按键，死亡画面按它不会重开）。</summary>
+    public string ReplayHotkey = "F7";
+
     /// <summary>界面语言代码（见 Core 的 Languages.All）；空 = 跟随游戏的语言。</summary>
     public string Language = string.Empty;
 
@@ -431,6 +440,7 @@ public sealed partial class Settings
         }
 
         SettingsHotkey = Fix(nameof(SettingsHotkey), SettingsHotkey, d.SettingsHotkey, changed);
+        ReplayHotkey = Fix(nameof(ReplayHotkey), ReplayHotkey, d.ReplayHotkey, changed);
         Language = Fix(nameof(Language), Language, d.Language, changed);
         LatestVersion = Fix(nameof(LatestVersion), LatestVersion, d.LatestVersion, changed);
         FingeringChoices = Fix(nameof(FingeringChoices), FingeringChoices, d.FingeringChoices, changed);
@@ -551,6 +561,14 @@ public sealed partial class Settings
         var d = new Settings();
         AutoUpdate = d.AutoUpdate;
         NativeFramePacing = d.NativeFramePacing; // 2.0.0 起「对齐屏幕刷新」放在通用这一类
+    }
+
+    /// <summary>回放：自动保存、观看刚才这一局的按键。</summary>
+    public void ResetReplay()
+    {
+        var d = new Settings();
+        AutoSaveReplays = d.AutoSaveReplays;
+        ReplayHotkey = d.ReplayHotkey;
     }
 
     /// <summary>

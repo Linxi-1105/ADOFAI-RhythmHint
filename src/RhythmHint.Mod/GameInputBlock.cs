@@ -64,7 +64,8 @@ internal static class GameInputBlock
     /// <summary>返回 false 时游戏这一帧不读按键。</summary>
     private static bool UpdateInputPrefix()
     {
-        if (!Capturing)
+        // 回放进行中游戏要照常读按键（回放的补丁也挂在 UpdateInput 上，在这里把录下的按键送进游戏），这时不挡
+        if (!Capturing || ReplayPlayer.Active)
         {
             return true;
         }
