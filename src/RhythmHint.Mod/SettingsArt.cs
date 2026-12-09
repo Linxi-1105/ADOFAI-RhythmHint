@@ -166,7 +166,7 @@ internal static class SettingsArt
             var tail = left * speed;
             Painter.Rect(new Rect(x + inset + (noteW * 0.25f), judgeY - tail, noteW * 0.5f, tail), color.WithAlpha(0.85f), 3 * s);
             Painter.Rect(new Rect(x + inset + (noteW * 0.42f), judgeY - tail, noteW * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * s);
-            var head = new Rect(x + inset, judgeY - (8 * s), noteW, 16 * s);
+            var head = new Rect(x + inset, judgeY - (16 * s), noteW, 16 * s);
             Painter.Rect(head, Color.Lerp(color, Color.white, 0.35f * pulse), 4 * s);
             Painter.Border(head, Color.white, Mathf.Max(1, 2 * s), 4 * s);
         }
@@ -191,7 +191,7 @@ internal static class SettingsArt
                     Painter.Rect(new Rect(x + (noteW * 0.25f), y - tail, noteW * 0.5f, tail), color.WithAlpha(0.6f), 3 * s);
                 }
 
-                var bar = new Rect(x, y - (barH / 2), noteW, barH);
+                var bar = new Rect(x, y - barH, noteW, barH); // 下沿压在判定线上（同 LaneView）
                 Painter.Rect(bar, color, 4 * s);
                 Painter.Border(bar, outline, Mathf.Max(1, 2 * s), 4 * s);
             }

@@ -241,7 +241,7 @@ internal sealed partial class SettingsWindow
         PageHeader(Page.Look, Lang.T("修改后，后方的演示会立即显示效果。"));
 
         _ui.BeginCard("notes", "lanes", Lang.T("音符样式"));
-        var bar = (Title: Lang.T("横条"), Desc: Lang.T("音符为横条，按键框为方形。"));
+        var bar = (Title: Lang.T("横条"), Desc: Lang.T("音符为横条，按键框为方形。横条下沿到达判定线时按下。"));
         var round = (Title: Lang.T("圆形"), Desc: Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"));
         var w = (_ui.Width - (Ui.Pad * 2) - 12) / 2;
         var h = Mathf.Max(Ui.OptionHeight(w, bar.Desc, 160), Ui.OptionHeight(w, round.Desc, 160));

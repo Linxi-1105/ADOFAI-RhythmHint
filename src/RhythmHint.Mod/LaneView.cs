@@ -6,7 +6,7 @@ namespace RhythmHint;
 
 /// <summary>
 /// 下落面板（4、6、8 条轨道）：不透明底色、节拍线、橙色单押 / 蓝色双押 / 紫色三押和四押音符，判定线和按键框。
-/// 音符有两种样式：横条（配方形按键框），或圆形（和顶部太鼓条一样的球，配判定圈，判定点在判定圈圆心）。
+/// 音符有两种样式：横条（配方形按键框，横条下沿碰到判定线时按），或圆形（和顶部太鼓条一样的球，配判定圈，判定点在判定圈圆心）。
 /// </summary>
 internal static class LaneView
 {
@@ -212,7 +212,7 @@ internal static class LaneView
 
     /// <summary>
     /// 按住中的长按：长条下端钉在判定线上、从下往上被逐渐吃掉，轨道持续发亮并随时间轻微脉动，
-    /// 判定线上留一个发光的头，松开时自然消失。
+    /// 判定线上方留一个发光的头（下沿压在判定线上，同横条音符），松开时自然消失。
     /// </summary>
     private static void DrawActiveHolds(List<ActiveHold> holds, OverlayLayout l, float judgeY, float speed)
     {
@@ -231,12 +231,16 @@ internal static class LaneView
             Painter.Rect(new Rect(x + inset + (w * 0.42f), judgeY - tail, w * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * l.Scale);
 
             var headH = 16 * l.Scale;
-            var head = new Rect(x + inset, judgeY - (headH / 2), w, headH);
+            var head = new Rect(x + inset, judgeY - headH, w, headH);
             Painter.Rect(head, Color.Lerp(color, Color.white, 0.35f * pulse), 4 * l.Scale);
             Painter.Border(head, Color.white, 2 * l.Scale, 4 * l.Scale);
         }
     }
 
+    /// <summary>
+    /// 横条音符：到点时横条下沿正好压在判定线上（2026-12-08 用户：原来中线对齐判定线，很多玩家看到下沿碰线就按，按早了；
+    /// osu!mania 的音符也按下沿对齐）。只改画的位置，判定不变；之后横条钻进判定线和按键框下面。
+    /// </summary>
     private static void DrawNotes(OverlayFrame f, OverlayLayout l, float judgeY, float speed, double lookAhead)
     {
         var barH = 16 * l.Scale;
@@ -267,7 +271,7 @@ internal static class LaneView
                     Painter.Rect(new Rect(x + (w * 0.25f), y - tail, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
                 }
 
-                var bar = new Rect(x, y - (barH / 2), w, barH);
+                var bar = new Rect(x, y - barH, w, barH);
                 NoteSprites.Bar(bar, color, l.Scale);
             }
         }
