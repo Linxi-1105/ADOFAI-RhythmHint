@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using RhythmHint.Core;
 using UnityEngine;
@@ -156,8 +157,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var key = KeyBindings.Display(Main.Settings.ReplayHotkey.Trim());
         var text = Lang.T("观看这一局");
         var size = Font(12.5f);
-        var keyWidth = Mathf.Max(S(26), WindowSkin.Measure(key, Font(11.5f), WindowSkin.Face.Display, true).x + S(14));
-        var w = WindowSkin.Measure(text, size).x + keyWidth + S(34);
+        var keyWidth = Mathf.Max(S(26), MeasureText(key, Font(11.5f), WindowSkin.Face.Display, true).x + S(14));
+        var w = MeasureText(text, size).x + keyWidth + S(34);
         var r = new Rect(area.center.x - (w / 2), area.yMax - S(64), w, S(34));
         WindowSkin.Alpha = 0.92f;
         WindowSkin.Shadow(r, S(10), 0.35f, S(3));
@@ -165,23 +166,23 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var cap = new Rect(r.x + S(8), r.y + S(6), keyWidth, S(22));
         WindowSkin.Fill(cap, Tint2, S(6));
         WindowSkin.Stroke(cap, new Color(1, 1, 1, 0.16f), S(1), S(6));
-        WindowSkin.Label(cap, key, Font(11.5f), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
-        WindowSkin.Label(new Rect(cap.xMax + S(10), r.y, r.xMax - cap.xMax - S(10), r.height), text, size, Text1);
+        Text(cap, key, Font(11.5f), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+        Text(new Rect(cap.xMax + S(10), r.y, r.xMax - cap.xMax - S(10), r.height), text, size, Text1);
     }
 
     private void DrawNotice(Rect area, string text)
     {
         var size = Font(12.5f);
-        var w = WindowSkin.Measure(text, size).x + S(32);
+        var w = MeasureText(text, size).x + S(32);
         var r = new Rect(area.center.x - (w / 2), area.y + S(20), w, S(32));
         WindowSkin.Shadow(r, S(10), 0.35f, S(3));
         WindowSkin.Fill(r, Surface2, S(10));
-        WindowSkin.Label(r, text, size, Text1, anchor: TextAnchor.MiddleCenter);
+        Text(r, text, size, Text1, anchor: TextAnchor.MiddleCenter);
     }
 
     private void Draw(Rect area, ReplayRecording recording, ReplayAnalysis analysis)
     {
-        var now = ReplayPlayer.Busy ? ReplayPlayer.PendingTime : ReplayApi.SongPosition();
+        var now = ReplayPlayer.Now;
         var length = Math.Max(recording.SongLength, recording.EndT + 1);
 
         var bar = BarRect(area);
@@ -207,7 +208,56 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private float S(float v) => v * _s;
 
-    private int Font(float size) => Mathf.RoundToInt(size * _s * 1.5f); // WindowSkin 的字号按 1080p 像素算
+    /// <summary>字号（按 1280×720 设计，跟画面一起缩放成屏幕像素）。</summary>
+    private int Font(float size) => Mathf.Max(8, Mathf.RoundToInt(size * _s));
+
+    private static readonly GUIContent TextContent = new();
+    private static readonly Dictionary<(string, int, WindowSkin.Face, bool), Vector2> TextSizes = new();
+    private static GUIStyle? _textStyle;
+
+    /// <summary>
+    /// 回放界面的字：借设置窗口的字体，按屏幕像素的字号画（不用 WindowSkin.Label：它把字号归到窗口的几档，
+    /// 正文最大 15、标题直接跳到 25、52，回放界面按屏幕缩放后正文变小、数字变大，2026-12-09 实测控制栏的倍速挤在一起）。
+    /// </summary>
+    private static GUIStyle TextStyle(int size, WindowSkin.Face face, bool bold, TextAnchor anchor)
+    {
+        _textStyle ??= new GUIStyle(GUI.skin.label) { padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0), wordWrap = false, clipping = TextClipping.Overflow, richText = false };
+        _textStyle.font = WindowSkin.FontOf(face) ?? GUI.skin.font;
+        _textStyle.fontSize = size;
+        _textStyle.fontStyle = bold || face == WindowSkin.Face.Display ? FontStyle.Bold : FontStyle.Normal;
+        _textStyle.alignment = anchor;
+        return _textStyle;
+    }
+
+    private static void Text(Rect r, string text, int size, Color color, WindowSkin.Face face = WindowSkin.Face.Body, bool bold = false, TextAnchor anchor = TextAnchor.MiddleLeft)
+    {
+        if (!WindowSkin.Repaint || text.Length == 0)
+        {
+            return;
+        }
+
+        var style = TextStyle(size, face, bold, anchor);
+        style.normal.textColor = WindowSkin.Fade(color);
+        TextContent.text = text;
+        style.Draw(r, TextContent, false, false, false, false);
+    }
+
+    private static Vector2 MeasureText(string text, int size, WindowSkin.Face face = WindowSkin.Face.Body, bool bold = false)
+    {
+        var key = (text, size, face, bold);
+        if (TextSizes.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (TextSizes.Count > 2000)
+        {
+            TextSizes.Clear();
+        }
+
+        TextContent.text = text;
+        return TextSizes[key] = TextStyle(size, face, bold, TextAnchor.MiddleLeft).CalcSize(TextContent);
+    }
 
     private Rect BarRect(Rect area)
     {
@@ -238,7 +288,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var total = 0f;
         for (var i = 0; i < items.Count; i++)
         {
-            widths[i] = WindowSkin.Measure(items[i].Text, size).x + S(items[i].Dot ? 38 : 24);
+            widths[i] = MeasureText(items[i].Text, size).x + S(items[i].Dot ? 38 : 24);
             total += widths[i] + (i > 0 ? S(8) : 0);
         }
 
@@ -256,7 +306,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
                 textX += S(14);
             }
 
-            WindowSkin.Label(new Rect(textX, r.y, r.xMax - textX, r.height), items[i].Text, size, items[i].Fore);
+            Text(new Rect(textX, r.y, r.xMax - textX, r.height), items[i].Text, size, items[i].Fore);
             x += widths[i] + S(8);
         }
 
@@ -265,12 +315,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
             var text = ReplayPlayer.PendingSpeedChange
                 ? Lang.T("正在切换到 {0}", Speed(ReplayPlayer.Speed))
                 : Lang.T("正在跳转到 {0}", Clock(ReplayPlayer.PendingTime));
-            var w = WindowSkin.Measure(text, size).x + S(44);
+            var w = MeasureText(text, size).x + S(44);
             var r = new Rect(area.center.x - (w / 2), y + S(40), w, S(32));
             WindowSkin.Fill(r, Surface2, S(10));
             var angle = Time.unscaledTime * 360f;
             WindowSkin.Icon(new Vector2(r.x + S(18), r.center.y), S(12), "spinner", Accent, angle);
-            WindowSkin.Label(new Rect(r.x + S(32), r.y, w - S(36), r.height), text, size, Text1);
+            Text(new Rect(r.x + S(32), r.y, w - S(36), r.height), text, size, Text1);
         }
     }
 
@@ -312,8 +362,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
         x = play.xMax + S(14);
         var timeText = Clock(now) + " / " + Clock(length);
         var timeSize = Font(14);
-        var timeWidth = WindowSkin.Measure(timeText, timeSize, WindowSkin.Face.Display, true).x;
-        WindowSkin.Label(new Rect(x, row.y, timeWidth + S(4), row.height), timeText, timeSize, Text1, WindowSkin.Face.Display, true);
+        var timeWidth = MeasureText(timeText, timeSize, WindowSkin.Face.Display, true).x;
+        Text(new Rect(x, row.y, timeWidth + S(4), row.height), timeText, timeSize, Text1, WindowSkin.Face.Display, true);
         x += timeWidth + S(14);
 
         // 上一处 / 下一处失误（2026-12-09 用户：紧跟在时间右边）
@@ -323,7 +373,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         // 右边：倍速档位 | 退出回放
         var right = row.xMax;
         var exitText = Lang.T("退出回放");
-        var exitWidth = WindowSkin.Measure(exitText, Font(12.5f)).x + S(42);
+        var exitWidth = MeasureText(exitText, Font(12.5f)).x + S(42);
         var exit = new Rect(right - exitWidth, row.center.y - S(16), exitWidth, S(32));
         Button(exit, exitText, "exit", ReplayPlayer.Exit);
         right = exit.x - S(10);
@@ -354,7 +404,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
                 WindowSkin.Fill(c, Tint2, S(8));
             }
 
-            WindowSkin.Label(c, Speed(speed), Font(12.5f), current ? new Color(0.07f, 0.07f, 0.09f) : usable ? Text2 : Text3, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+            Text(c, Speed(speed), Font(12.5f), current ? new Color(0.07f, 0.07f, 0.09f) : usable ? Text2 : Text3, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
             if (usable && !current && Clicked(c))
             {
                 ReplayPlayer.SetSpeed(speed);
@@ -364,7 +414,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private static void JumpMistake(ReplayAnalysis analysis, int direction)
     {
-        var now = ReplayApi.SongPosition();
+        var now = ReplayPlayer.Now;
         // 跳过去时停在失误前 1.2 秒；再按一次要越过刚才那一处
         if (analysis.NextMistake(now + (direction > 0 ? 1.2 : -1.2), direction) is double t)
         {
@@ -376,13 +426,13 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private float Chip(Vector2 leftCenter, string text, string icon, bool iconFirst, Action action)
     {
         var size = Font(12.5f);
-        var w = WindowSkin.Measure(text, size).x + S(40);
+        var w = MeasureText(text, size).x + S(40);
         var r = new Rect(leftCenter.x, leftCenter.y - S(16), w, S(32));
         WindowSkin.Fill(r, Hover(r) ? Tint2 : Tint, S(10));
         var iconX = iconFirst ? r.x + S(16) : r.xMax - S(16);
         WindowSkin.Icon(new Vector2(iconX, r.center.y), S(14), icon, Hover(r) ? Text1 : Text2);
         var textX = iconFirst ? r.x + S(28) : r.x + S(12);
-        WindowSkin.Label(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
+        Text(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
         if (Clicked(r))
         {
             action();
@@ -395,7 +445,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
     {
         WindowSkin.Fill(r, Hover(r) ? Tint2 : Tint, S(10));
         WindowSkin.Icon(new Vector2(r.x + S(17), r.center.y), S(16), icon, Text1);
-        WindowSkin.Label(new Rect(r.x + S(30), r.y, r.width - S(34), r.height), text, Font(12.5f), Text1);
+        Text(new Rect(r.x + S(30), r.y, r.width - S(34), r.height), text, Font(12.5f), Text1);
         if (Clicked(r))
         {
             action();

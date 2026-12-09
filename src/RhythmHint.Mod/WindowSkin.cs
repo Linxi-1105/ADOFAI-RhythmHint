@@ -376,6 +376,17 @@ internal static class WindowSkin
         return _text;
     }
 
+    /// <summary>
+    /// 窗口用的那套字体（正文、标题、等宽；没有时 null，用 IMGUI 默认字体）。回放的界面按屏幕像素画字，字号不归档，
+    /// 只借这几种字体（见 ReplayHud.Text）。
+    /// </summary>
+    public static Font? FontOf(Face face) => face switch
+    {
+        Face.Display => _display ?? _body,
+        Face.Mono => _mono,
+        _ => _body,
+    };
+
     /// <summary>写一段字（只在绘制事件里画）。wrap 时在 r 的宽度内换行。</summary>
     public static void Label(Rect r, string text, int size, Color color, Face face = Face.Body, bool bold = false,
         TextAnchor anchor = TextAnchor.MiddleLeft, bool wrap = false)

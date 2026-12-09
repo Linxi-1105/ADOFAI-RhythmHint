@@ -74,10 +74,10 @@ internal sealed partial class ReplayHud
         var color = GameJudgments.Color(press.Judgment);
         var value = press.Judgment == Judgment.Miss ? GameJudgments.Text(press.Judgment) : Signed(press.Ms, 0);
         var size = Font(13);
-        var valueWidth = WindowSkin.Measure(value, size, WindowSkin.Face.Display, true).x;
+        var valueWidth = MeasureText(value, size, WindowSkin.Face.Display, true).x;
         var sub = press.Ghost ? Lang.T("未命中 {0}", press.Key) : press.Key;
         var subSize = Font(10.5f);
-        var subWidth = withKey ? WindowSkin.Measure(sub, subSize).x : 0;
+        var subWidth = withKey ? MeasureText(sub, subSize).x : 0;
         var w = Mathf.Max(valueWidth + S(24), subWidth + S(16));
         var h = withKey ? S(36) : S(22);
         var r = new Rect(center.x - (w / 2), center.y - S(11), w, h);
@@ -91,10 +91,10 @@ internal sealed partial class ReplayHud
         }
 
         WindowSkin.Circle(new Vector2(r.x + S(9.5f), r.y + S(11)), S(2.6f), color);
-        WindowSkin.Label(new Rect(r.x + S(16), r.y, valueWidth + S(4), S(22)), value, size, color, WindowSkin.Face.Display, true);
+        Text(new Rect(r.x + S(16), r.y, valueWidth + S(4), S(22)), value, size, color, WindowSkin.Face.Display, true);
         if (withKey && sub.Length > 0)
         {
-            WindowSkin.Label(new Rect(r.x, r.y + S(18), r.width, S(16)), sub, subSize, new Color(1, 1, 1, 0.62f), anchor: TextAnchor.MiddleCenter);
+            Text(new Rect(r.x, r.y + S(18), r.width, S(16)), sub, subSize, new Color(1, 1, 1, 0.62f), anchor: TextAnchor.MiddleCenter);
         }
 
         WindowSkin.Alpha = saved;

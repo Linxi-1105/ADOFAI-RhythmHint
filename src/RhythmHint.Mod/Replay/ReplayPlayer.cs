@@ -30,6 +30,18 @@ internal static class ReplayPlayer
 
     private static bool _waitingForStart;
 
+    private static bool _startPressed;
+
+    private static string _state = string.Empty;
+
+    /// <summary>
+    /// 重开后游戏停在「按任意键开始」（scrController.WaitForStartCo 一直等 AnyValidInputWasTriggered）。回放里玩家的按键都被扔掉、
+    /// 这个方法也被补丁压成 false，所以由回放替玩家按这一下（每次重开一次），游戏才会接着倒计时、开始重演（2026-12-09 实测卡在这里）。
+    /// </summary>
+    public static bool StartPressDue => Active && _waitingForStart && !_startPressed && _state == "Start";
+
+    public static void ConsumeStartPress() => _startPressed = true;
+
     private static int _forcedCount;
 
     private static int _forcedChanged;
@@ -101,9 +113,15 @@ internal static class ReplayPlayer
         }
 
         Speed = speed;
-        var now = Ended ? Recording.EndT : ReplayApi.SongPosition();
+        var now = Now;
         RestartAt(ReplayPlan.SeekFloor(Recording, now), now, RestartReason.Speed);
     }
+
+    /// <summary>
+    /// 回放现在播到的歌曲时间。正在重开（擦黑、等开始）时游戏的歌曲进度还是旧的或乱的，用要跳去的时间
+    /// （2026-12-09 日志：卡在开始前时点倍速，按游戏的进度从第 1132 块重开了）；播完时是这一局结束的时间。
+    /// </summary>
+    public static double Now => !Active || Recording == null ? ReplayApi.SongPosition() : Busy ? PendingTime : Ended ? Recording.EndT : ReplayApi.SongPosition();
 
     /// <summary>游戏暂停着（回放中暂停复用游戏自己的暂停；玩家按 Esc 暂停也算）。</summary>
     public static bool Paused => Active && ReplayApi.Paused();
@@ -131,7 +149,7 @@ internal static class ReplayPlayer
             return;
         }
 
-        var now = ReplayApi.SongPosition();
+        var now = Now;
         var current = Analysis.LastAt(now);
         if (direction > 0)
         {
@@ -183,6 +201,7 @@ internal static class ReplayPlayer
         _cursor = _firstKey;
         _expectations = new ReplayExpectations(Recording!);
         _waitingForStart = true;
+        _startPressed = false;
         Ended = false;
         PendingTime = songTime;
         PendingSpeedChange = reason == RestartReason.Speed;
@@ -198,6 +217,7 @@ internal static class ReplayPlayer
     /// <summary>每帧由 ReplayController 调：等重开完成；播到录制结尾时停住。</summary>
     public static void Tick(string state)
     {
+        _state = state;
         if (!Active || Recording == null)
         {
             return;

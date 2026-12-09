@@ -28,8 +28,8 @@ internal sealed partial class ReplayHud
             WindowSkin.Fill(new Rect(px, line.y, end - px, line.height), new Color(0, 0, 0, 0.35f));
         }
 
-        WindowSkin.Label(new Rect(line.x + S(8), line.y + S(2), S(60), S(14)), Lang.T("偏快"), Font(9), Text3);
-        WindowSkin.Label(new Rect(line.x + S(8), line.yMax - S(16), S(60), S(14)), Lang.T("偏慢"), Font(9), Text3);
+        Text(new Rect(line.x + S(8), line.y + S(2), S(60), S(14)), Lang.T("偏快"), Font(9), Text3);
+        Text(new Rect(line.x + S(8), line.yMax - S(16), S(60), S(14)), Lang.T("偏慢"), Font(9), Text3);
 
         // 拖动、点击跳转：按下开始拖，松开时跳过去（游戏不支持中途换位置，每次跳转都要重开，拖动过程中只显示放大图）
         var e = Event.current;
@@ -106,9 +106,9 @@ internal sealed partial class ReplayHud
         var from = t - MagnifySpan;
         var to = t + MagnifySpan;
         var near = analysis.Presses.LastOrDefault(p => p.Advanced && p.T <= t);
-        WindowSkin.Label(new Rect(r.x + S(14), r.y + S(10), S(120), S(18)), Clock(t), Font(13), Text1, WindowSkin.Face.Display, true);
+        Text(new Rect(r.x + S(14), r.y + S(10), S(120), S(18)), Clock(t), Font(13), Text1, WindowSkin.Face.Display, true);
         var right = t > recording.EndT ? Lang.T("尚未到达此处") : near != null ? Lang.T("第 {0} 块", near.Floor) : Lang.T("开始之前");
-        WindowSkin.Label(new Rect(r.x + S(14), r.y + S(10), w - S(28), S(18)), right, Font(12), Text2, anchor: TextAnchor.MiddleRight);
+        Text(new Rect(r.x + S(14), r.y + S(10), w - S(28), S(18)), right, Font(12), Text2, anchor: TextAnchor.MiddleRight);
 
         var plot = new Rect(r.x + S(14), r.y + S(36), w - S(28), S(84) - S(4));
         var mid = plot.center.y;
@@ -116,8 +116,8 @@ internal sealed partial class ReplayHud
         WindowSkin.Fill(new Rect(plot.x, Y(-17), plot.width, Y(17) - Y(-17)), new Color(1, 1, 1, 0.05f), S(4));
         WindowSkin.Fill(new Rect(plot.x, mid - S(0.5f), plot.width, S(1)), new Color(1, 1, 1, 0.2f));
         WindowSkin.Fill(new Rect(plot.center.x - S(0.5f), plot.y, S(1), plot.height), new Color(1, 1, 1, 0.4f));
-        WindowSkin.Label(new Rect(plot.x + S(2), plot.y, S(60), S(12)), Lang.T("偏快"), Font(8.5f), Text3);
-        WindowSkin.Label(new Rect(plot.x + S(2), plot.yMax - S(12), S(60), S(12)), Lang.T("偏慢"), Font(8.5f), Text3);
+        Text(new Rect(plot.x + S(2), plot.y, S(60), S(12)), Lang.T("偏快"), Font(8.5f), Text3);
+        Text(new Rect(plot.x + S(2), plot.yMax - S(12), S(60), S(12)), Lang.T("偏慢"), Font(8.5f), Text3);
         var bad = 0;
         var ghosts = 0;
         double sum = 0;
@@ -159,10 +159,10 @@ internal sealed partial class ReplayHud
         }
 
         var left = count + ghosts == 0 ? Lang.T("此段没有按键") : ghosts > 0 ? Lang.T("不完美 {0} 下　未命中砖 {1} 下", bad, ghosts) : Lang.T("不完美 {0} 下", bad);
-        WindowSkin.Label(new Rect(r.x + S(14), r.yMax - S(26), w - S(28), S(18)), left, Font(11.5f), Text2);
+        Text(new Rect(r.x + S(14), r.yMax - S(26), w - S(28), S(18)), left, Font(11.5f), Text2);
         if (count > 0)
         {
-            WindowSkin.Label(new Rect(r.x + S(14), r.yMax - S(26), w - S(28), S(18)), Lang.T("平均 {0} 毫秒", Signed(sum / count, 1)), Font(11.5f), Text2, anchor: TextAnchor.MiddleRight);
+            Text(new Rect(r.x + S(14), r.yMax - S(26), w - S(28), S(18)), Lang.T("平均 {0} 毫秒", Signed(sum / count, 1)), Font(11.5f), Text2, anchor: TextAnchor.MiddleRight);
         }
     }
 

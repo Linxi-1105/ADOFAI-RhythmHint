@@ -166,12 +166,12 @@ internal sealed class ReplayController : MonoBehaviour
             }
             else
             {
-                ReplayPlayer.SeekTo(ReplayApi.SongPosition() + 5 * direction);
+                ReplayPlayer.SeekTo(ReplayPlayer.Now + (5 * direction));
             }
         }
         else if ((Input.GetKeyDown(KeyCode.RightBracket) || Input.GetKeyDown(KeyCode.LeftBracket)) && analysis != null)
         {
-            var target = analysis.NextMistake(ReplayApi.SongPosition() + (Input.GetKeyDown(KeyCode.LeftBracket) ? -1.2 : 1.2), Input.GetKeyDown(KeyCode.RightBracket) ? 1 : -1);
+            var target = analysis.NextMistake(ReplayPlayer.Now + (Input.GetKeyDown(KeyCode.LeftBracket) ? -1.2 : 1.2), Input.GetKeyDown(KeyCode.RightBracket) ? 1 : -1);
             if (target is double t)
             {
                 ReplayPlayer.SeekTo(t - 1.2);
