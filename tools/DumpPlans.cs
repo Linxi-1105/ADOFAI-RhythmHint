@@ -99,6 +99,7 @@ foreach (var (name, path) in levels)
     foreach (var (variant, options) in variants)
     {
         options.Keys = keys;
+        options.LevelBeat = level.Crotchet; // 和游戏里一样带上关卡起始一拍（认加速画的多押）
         var notes = NotePlanner.Plan(hits, options);
         var text = new StringBuilder();
         foreach (var n in notes)

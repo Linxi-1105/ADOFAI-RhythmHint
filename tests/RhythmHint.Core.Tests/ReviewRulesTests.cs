@@ -71,12 +71,13 @@ public sealed class ReviewRulesTests
     [Fact]
     public void MediumPhraseReplacesStateInducedDfWithAlternatingIndices()
     {
-        // A reduced review example: the legacy look-ahead produces J D F at 117.188 ms.
+        // A reduced review example: the legacy look-ahead produced J D F at 117.188 ms.
+        // 标准排法 2026-11-30 起也不再这样排：连打里双押跟着轮到的那只手，前面的单押不让手（FollowsStream）
         var hits = Chart((1, true), (1.234375, false), (1.46875, false),
             (1.5859375, false), (1.703125, false), (1.9375, true));
         var legacy = NotePlanner.Plan(hits, new FingeringOptions());
         var revised = NotePlanner.Plan(hits, Experimental());
-        Assert.Equal(new[] { "J", "D", "F" }, Shape(legacy.Skip(2).Take(3)));
+        Assert.Equal(new[] { "J+K", "F", "J", "F", "J", "D+F" }, Shape(legacy));
         Assert.Equal(new[] { "J", "F", "J" }, Shape(revised.Skip(2).Take(3)));
         SameStructure(legacy, revised);
     }
@@ -113,11 +114,13 @@ public sealed class ReviewRulesTests
     {
         // Four alternating singles cannot start and end on the left. Do not repair
         // only the middle and create a J→JK jack at the far boundary.
+        // 交替优先这时保留时间重置法原来的排法（双押优先右手、前面的单押让手）；标准排法 2026-11-30 起在连打里让双押跟着轮到的手，
+        // 排成 J+K F J F J D+F，不再拿它对照
         var moments = new List<(double, bool)> { (1, true) };
         moments.AddRange(Enumerable.Range(1, 4).Select(i => (1 + i / 15.0, false)));
         moments.Add((1 + 5 / 15.0, true));
         var hits = Chart(moments.ToArray());
-        SamePlan(NotePlanner.Plan(hits, new FingeringOptions()), NotePlanner.Plan(hits, Experimental()));
+        Assert.Equal(new[] { "J+K", "F", "J", "D", "F", "J+K" }, Shape(NotePlanner.Plan(hits, Experimental())));
     }
 
     [Theory]

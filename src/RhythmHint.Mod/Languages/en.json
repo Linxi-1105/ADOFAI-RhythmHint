@@ -115,7 +115,7 @@
   "极快时同手轮指": "Roll within one hand when very fast",
   "外侧手指先按": "Outer finger first",
   "同一个键两次按下至少相隔此值；当前相当于 {0} BPM 的直线。": "The same key is never pressed twice within this gap. This equals a straight path at {0} BPM.",
-  "相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒时，当作同时按下的多押；连续 5 块以上算连打。": "Adjacent tiles that turn by at most this angle and are at most {0} ms apart are treated as one chord pressed together; 5 or more in a row count as a stream.",
+  "相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒（谱面为此加速时为 {1} 毫秒）时，当作同时按下的多押；连续 5 块以上算连打。": "Adjacent tiles that turn by at most this angle and are at most {0} ms apart ({1} ms when the chart speeds up for them) are treated as one chord pressed together; 5 or more in a row count as a stream.",
   "重新排键": "Re-plan fingering",
   "打开下载页": "Open download page",
   "可在 UMM 安装器的 Mods 页右键本 Mod，选择 Update 一键更新；也可从交流 QQ 群的群文件下载。": "In the UMM installer's Mods tab, right-click this mod and choose Update to update in one click. It is also available in the QQ group's files.",

@@ -49,8 +49,44 @@ public class MultiChordTests
     [Fact]
     public void SmallAngleChordAtLowBpmStillMerges()
     {
-        // 120 BPM 下 15° 是 41.7 ms，超过旧的 35 ms 窗口，但谱师画的就是双押
-        var notes = NotePlanner.Plan(Tiles((500, 180), (41.7, 15), (500, 180)), Fingering);
+        // 120 BPM 下 15° 是 41.7 ms，超过旧的 35 ms 窗口，但谱师画的就是双押（不到起始 BPM 的 1/12 拍）
+        var options = new FingeringOptions { LevelBeat = 0.5 };
+
+        var notes = NotePlanner.Plan(Tiles((500, 180), (41.7, 15), (500, 180)), options);
+
+        Assert.Equal(new[] { 1, 2, 1 }, Sizes(notes));
+    }
+
+    [Fact]
+    public void SlowSmallAngleRunIsNotAChord()
+    {
+        // 复现（fallingCB，Crossing Notes 工坊 3748910317）：160 BPM 不加速，22.5° 的之字形三块砖各隔 46.9 ms（32 分音符），
+        // 转角小、又在 60 ms 以内，被合成三押。同一关同样的节奏别处画成 320 BPM 下 45°，本来就是连打
+        var options = new FingeringOptions { LevelBeat = 60.0 / 160 };
+
+        var notes = NotePlanner.Plan(Tiles((281.25, 135), (46.875, 22.5), (46.875, 22.5), (375, 180)), options);
+
+        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, Sizes(notes));
+    }
+
+    [Fact]
+    public void SpedUpSmallAngleChordStillMerges()
+    {
+        // 谱师加速画的伪双押（TUF 14）：起始 114 BPM，加速到 2 倍后转 30°（换算到起始 BPM 是 15°），相隔 43.9 ms，仍是双押
+        var options = new FingeringOptions { LevelBeat = 60.0 / 114 };
+
+        var notes = NotePlanner.Plan(Tiles((263.16, 180), (43.86, 30), (219.3, 150)), options);
+
+        Assert.Equal(new[] { 1, 2, 1 }, Sizes(notes));
+    }
+
+    [Fact]
+    public void CloseSmallAngleChordMergesWithoutSpeedUp()
+    {
+        // 不加速、但挨得很近（不超过 35 ms）照常合：300 BPM 下 30° 是 33.3 ms
+        var options = new FingeringOptions { LevelBeat = 0.2 };
+
+        var notes = NotePlanner.Plan(Tiles((200, 180), (33.3, 30), (200, 180)), options);
 
         Assert.Equal(new[] { 1, 2, 1 }, Sizes(notes));
     }

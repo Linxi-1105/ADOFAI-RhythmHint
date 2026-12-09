@@ -4,6 +4,11 @@
 
 What changed in each version, newest first.
 
+## Unreleased
+
+- Fixed: small turns drawn without a speed-up were treated as chords. For example, a 22.5° zigzag at 160 BPM, three tiles about 47 ms apart, is a run of 32nd notes but used to be merged into a triple. Tiles that turn by at most 30° still count as one chord within 35 ms; from 35 to 60 ms only when the chart speeds up for them (no more than 1/12 of a beat at the level's starting BPM). No per-song setting is needed
+- Changed: in the Standard style, medium-speed runs mixing singles and doubles (65–130 ms apart) no longer break the left-right alternation to hand off around doubles. For example, a run 125 ms apart of a single, a double, four singles, two doubles and two singles used to be F JK F J D F JK DF J F (D and F both on the left hand) and is now F JK F J F J DF JK F J: each double goes to whichever hand is next. A single and the double next to it still never share a hand, and the first double after a pause still prefers the right hand. Same in 6K and 8K; the other three styles are unchanged
+
 ## 1.5.1 · 2026-11-28
 
 - Fixed: on game versions before 3.4.0, 1.5.0 reported an error and disabled itself as soon as the Appearance settings were opened or a level started, so neither the four-lane panel nor the taiko bar showed. Judgment hints used the judgment text setting and colors that only arrived in game 3.4.0; they no longer do. If the game lacks something needed to read judgments, only judgment hints are turned off and everything else works; F8 → Appearance → Falling panel explains why

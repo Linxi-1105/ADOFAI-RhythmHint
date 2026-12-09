@@ -9,7 +9,9 @@ namespace RhythmHint;
 /// <summary>设置窗口：排键和专属手序两页。键数、键位和快捷键在 SettingsWindow.Keys.cs。</summary>
 internal sealed partial class SettingsWindow
 {
-    /// <summary>多押里相邻两块最多隔多久（毫秒），只读 FingeringOptions 的默认值，不在设置里调。</summary>
+    /// <summary>多押里相邻两块最多隔多久（毫秒）：平常、谱面为此加速时。只读 FingeringOptions 的默认值，不在设置里调。</summary>
+    private static readonly int CloseChordGapMs = Mathf.RoundToInt((float)(new FingeringOptions().ChordCloseGap * 1000));
+
     private static readonly int MaxChordGapMs = Mathf.RoundToInt((float)(new FingeringOptions().ChordMaxGap * 1000));
 
     private bool _advanced; // 「高级参数」展开了没有
@@ -219,7 +221,8 @@ internal sealed partial class SettingsWindow
 
             _ui.EndFold();
             s.ChordAngleDeg = _ui.SliderInt("angle", "angle", Lang.T("合成多押的转角"),
-                Lang.T("相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒时，当作同时按下的多押；连续 5 块以上算连打。", MaxChordGapMs), s.ChordAngleDeg, 0, 60, 1,
+                Lang.T("相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒（谱面为此加速时为 {1} 毫秒）时，当作同时按下的多押；连续 5 块以上算连打。",
+                    CloseChordGapMs, MaxChordGapMs), s.ChordAngleDeg, 0, 60, 1,
                 v => v.ToString(CultureInfo.InvariantCulture) + "°");
             _ui.EndCard();
 

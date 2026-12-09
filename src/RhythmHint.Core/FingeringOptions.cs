@@ -52,9 +52,23 @@ public sealed class FingeringOptions
 
     /// <summary>
     /// 小转角也要相隔不超过它才合并（秒），免得慢歌里转角小、实际隔得很开的两下被合成多押。
-    /// 默认 60 ms：要盖住 120 BPM 下 15° 的伪双押（41.7 ms）；取 45、60、80 ms 在本机关卡上结果几乎一样。
+    /// 默认 60 ms：要盖住 120 BPM 下 15° 的伪双押（41.7 ms）。超过 ChordCloseGap 的只有谱面为此加速画的才合。
     /// </summary>
     public double ChordMaxGap { get; set; } = 0.06;
+
+    /// <summary>
+    /// 不加速时多押的间隔上限（秒）：转角小、相隔不超过它的照常合。超过它、到 ChordMaxGap 为止的，只有谱面为此加速画的才合，
+    /// 即相隔不超过关卡起始 BPM 的 1/12 拍（换算到起始 BPM 转角不超过 15°，见 LevelBeat）。
+    /// 复现（2026-11-30 fallingCB，Crossing Notes 工坊 3748910317）：160 BPM 不加速、22.5° 的之字形三块砖各隔 46.9 ms（32 分音符）
+    /// 被合成三押；同一关同样的节奏别处画成 320 BPM 下 45°，本来就是连打。数据见 docs/开发说明.md「排键规则」第 11 条。
+    /// </summary>
+    public double ChordCloseGap { get; set; } = 0.035;
+
+    /// <summary>
+    /// 关卡起始 BPM 下一拍的秒数（游戏里 GameReader.Crotchet），用来认谱面为多押加速画的砖（ChordCloseGap）。
+    /// 不知道时是 NaN：35–60 ms 的小转角照旧都合，和 1.5.1 及以前一样。
+    /// </summary>
+    public double LevelBeat { get; set; } = double.NaN;
 
     /// <summary>
     /// 主手重置间隔 R：和上一下隔得比它久，就回到右手食指（一根手指点得过来）；

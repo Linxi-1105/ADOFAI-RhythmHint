@@ -255,8 +255,9 @@ public class PlannerTests
     public void NoteBeforeYieldingToRightIndexStartsOnOuterFinger()
     {
         // 下一下要让给右手食指 J（后面是左手双押）、又挨得太近：这一下先用 K，K→J 从外向内；
-        // 不然这一下 J、下一下只能改 K，成了 J→K（用户：不要有 21 式）
-        var tiles = new List<TileHit> { new(1, 1.0), new(2, 1.1), new(3, 1.3), new(4, 1.31) };
+        // 不然这一下 J、下一下只能改 K，成了 J→K（用户：不要有 21 式）。
+        // 两下隔 140 ms：超过 R 不算连打（R 以内时双押跟着轮到的手、不让手，见 ChordsInAStreamFollowTheAlternation），又不到 JackWindow
+        var tiles = new List<TileHit> { new(1, 1.0), new(2, 1.14), new(3, 1.3), new(4, 1.31) };
 
         var notes = NotePlanner.Plan(tiles, new FingeringOptions { ChordsOnOtherHand = true });
 
@@ -398,6 +399,86 @@ public class PlannerTests
 
         Assert.Equal(chordsOnOtherHand ? new[] { 0, 1 } : new[] { 2, 3 }, notes[0].Lanes.Keys.ToArray());
         Assert.True(notes.Zip(notes.Skip(1), (a, b) => Lanes.HandOf(a.Lanes.Keys.First()) != Lanes.HandOf(b.Lanes.Keys.First())).All(x => x));
+    }
+
+    /// <summary>一串 gap 一下的音符：S 是单押，D 是双押（两块砖相隔 15 ms）。第一下在 1 秒处，前面没有别的砖。</summary>
+    private static List<TileHit> SinglesAndDoubles(string pattern, double gap)
+    {
+        var tiles = new List<TileHit>();
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var t = 1.0 + (i * gap);
+            tiles.Add(new TileHit(tiles.Count + 1, t));
+            if (pattern[i] == 'D')
+            {
+                tiles.Add(new TileHit(tiles.Count + 1, t + 0.015));
+            }
+        }
+
+        return tiles;
+    }
+
+    private static string KeyNames(IEnumerable<PlannedNote> notes) =>
+        string.Join(" ", notes.Select(n => string.Concat(n.Lanes.Keys.OrderBy(k => k).Select(k => "DFJK"[k]))));
+
+    [Theory]
+    [InlineData(false, "F JK F J F J DF JK F J")]
+    [InlineData(true, "J DF J F J F JK DF J F")]
+    public void ChordsInAStreamFollowTheAlternation(bool chordsOnOtherHand, string expected)
+    {
+        // 复现（fallingCB，Feral [Hard]）：125 ms 一下的单押、双押交替（单 双 单 单 单 单 双 双 单 单）。原来双押固定优先右手，
+        // 紧挨在前面的单押被挪去左手，排成 F JK F J D F JK DF J F，D F 连着两下左手。连打里的双押跟着轮到的那只手，
+        // 左右严格交替；停顿后起手的第一个双押仍放偏好的手，单押和双押仍不在同一只手
+        var options = new FingeringOptions { ChordsOnOtherHand = chordsOnOtherHand };
+
+        var notes = NotePlanner.Plan(SinglesAndDoubles("SDSSSSDDSS", 0.125), options);
+
+        Assert.Equal(expected, KeyNames(notes));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlowingDownAfterAStreamChordDoesNotOverlap(bool chordsOnOtherHand)
+    {
+        // 全库统计（TUF 10057）：97 ms 的连打里双押跟着轮到的手放到了另一只手，紧接着节奏慢到 194 ms 的「双 单 双 单 双」。
+        // 中间的单押两头都挨着双押，按原来的规则让给后面偏好手上的双押，就和前面的双押同手（叠键）；
+        // 现在让给刚按的双押，后面的双押跟着这个单押换手
+        var tiles = new List<TileHit>();
+        foreach (var (time, chord) in new[] { (1.0, true), (1.194, false), (1.291, false), (1.388, false), (1.485, false), (1.582, true),
+            (1.776, false), (1.97, true), (2.164, false), (2.358, true), (2.552, false) })
+        {
+            tiles.Add(new TileHit(tiles.Count + 1, time));
+            if (chord)
+            {
+                tiles.Add(new TileHit(tiles.Count + 1, time + 0.015));
+            }
+        }
+
+        var options = new FingeringOptions { ChordsOnOtherHand = chordsOnOtherHand };
+        var notes = NotePlanner.Plan(tiles, options);
+
+        for (var i = 1; i < notes.Count; i++)
+        {
+            if (notes[i].IsChord != notes[i - 1].IsChord && notes[i].Time - notes[i - 1].Time <= options.ChordFocusWindow)
+            {
+                var (single, chord) = notes[i].IsChord ? (notes[i - 1], notes[i]) : (notes[i], notes[i - 1]);
+                Assert.NotEqual(chord.PairHand, Lanes.HandOf(single.Lanes.Keys.Single()));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void ManyKeysChordsInAStreamFollowTheAlternation(int keys)
+    {
+        // 同上，6K、8K 也一样：每一下左右手轮流
+        var layout = KeyLayout.Of(keys);
+        var notes = NotePlanner.Plan(SinglesAndDoubles("SDSSSSDDSS", 0.125), new FingeringOptions { Keys = keys });
+
+        var hands = notes.Select(n => n.Lanes.Keys.Count(l => layout.HandOf(l) == 1) * 2 > n.Lanes.Count ? 'R' : 'L');
+        Assert.Equal("LRLRLRLRLR", string.Concat(hands));
     }
 
     [Fact]

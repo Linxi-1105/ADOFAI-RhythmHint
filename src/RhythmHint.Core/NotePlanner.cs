@@ -8,14 +8,16 @@ namespace RhythmHint.Core;
 /// 把关卡的砖块变成要画的音符。只看这一关自己的砖块之间的间隔，不读任何外部谱面、不看 BPM 和小节。
 /// 思路来自 LaneReader 的「时间重置法」，和原版「全节奏提示」作者的实际按法一致（见 docs/开发说明.md）：
 /// <list type="number">
-/// <item>同时到的砖合成一个「时刻」：相邻两块转角不超过 ChordAngle、相隔不超过 ChordMaxGap（读不到转角时和第一块相隔不到 ChordWindow），
-/// 最多四块。双押只在 0+1 或 2+3；三押是双押那只手两个键加另一只手一个键；四押四个键。
+/// <item>同时到的砖合成一个「时刻」：相邻两块转角不超过 ChordAngle、相隔不超过 ChordCloseGap（谱面为此加速画的放宽到 ChordMaxGap；
+/// 读不到转角时和第一块相隔不到 ChordWindow），最多四块。双押只在 0+1 或 2+3；三押是双押那只手两个键加另一只手一个键；四押四个键。
 /// 双押砖（关卡事件 Multitap）一块砖要按几下就算几块</item>
 /// <item>每个单押只看和前面几下的间隔（R = ResetWindow）：慢（&gt; R）右手食指连点；R/2–R 两只手食指轮流；
 /// R/2 以内同一只手两根手指轮指；停下来（&gt; R）总是回到右手食指</item>
 /// <item>轮指默认外侧手指先落：K J D F（用户习惯的 4312）</item>
 /// <item>双押优先右手（J K），ChordsOnOtherHand 时优先左手（D F）；那只手刚按过来不及才放另一只手</item>
-/// <item>紧挨着双押、隔得不超过 ChordFocusWindow 的单押放另一只手，让按双押的手专心按双押</item>
+/// <item>紧挨着双押、隔得不超过 ChordFocusWindow 的单押放另一只手，让按双押的手专心按双押。
+/// 左右手食指正在一下一下轮流时（双押前的单押和它前一下隔 R/2–R）这个单押不让，双押放另一只手（FollowsStream）；
+/// 单押要让的那只手刚按过双押时改让给它，后面的双押跟着这个单押换手（TakesPreviousChord、FollowsSingle）</item>
 /// <item>同一只手不出现「食指→外侧手指」（F→D、J→K，用户说的 21 式）：外轮换不了顺序时改按另一只手的食指，
 /// 下一下要让给某根食指时这一下先用同一只手的外侧手指（D→F 或 K→J）</item>
 /// <item>同一条轨道不在 JackWindow 内连续按两下</item>
@@ -36,6 +38,9 @@ public static partial class NotePlanner
     /// 卡在 30° 的门槛上时有的三押合上、有的合不上。谱师用的转角都是整数度，0.1° 足够吸收误差又不会把 31° 算进来。
     /// </summary>
     private const double AngleTolerance = 0.1;
+
+    /// <summary>谱面为多押加速画的：相隔换算到关卡起始 BPM 的转角不超过它（度），即不超过 1/12 拍（见 FingeringOptions.ChordCloseGap）。</summary>
+    private const double SpedUpChordAngle = 15;
 
     // 四个键：D（左手外侧）F（左手食指）J（右手食指）K（右手外侧）
     private const int LeftOuter = 0;
@@ -96,7 +101,9 @@ public static partial class NotePlanner
             var last = notes.Count > 0 ? notes[notes.Count - 1] : null;
             if (moment.Count > 1)
             {
-                var chordHand = ChordHand(preferredChordHand, time, last, options);
+                // 前面紧挨着的单押没让给它（左右手正在轮流，或已经让给了更前面的多押）：放这个单押的另一只手
+                var wanted = FollowsSingle(moments, focus, i, options) ? 1 - Lanes.HandOf(last!.Lanes.Keys.First()) : preferredChordHand;
+                var chordHand = ChordHand(wanted, time, last, options);
                 notes.Add(BuildChord(moment, chordHand, last, options));
                 rolled.Add(false);
             }
@@ -107,6 +114,13 @@ public static partial class NotePlanner
                 {
                     // 前面的双押已经排好（一个时刻一个音符，序号相同）；后面的还没排，按偏好的手算
                     var chordHand = focus[i] < i ? notes[focus[i]].PairHand : preferredChordHand;
+                    if (last is { IsChord: true } && TakesPreviousChord(focus, i, time - last.Time, last.PairHand, chordHand, options))
+                    {
+                        // 刚按的多押就在要让的那只手上：改让给它，后面的多押再跟着这个单押换手（FollowsSingle），两边都不叠键
+                        chordHand = last.PairHand;
+                        focus[i] = i - 1;
+                    }
+
                     // 用户：右手单押接右手双押，食指、中指配合不过来。双押附近的单押放另一只手，让那只手专心按双押
                     (lane, roll) = (FocusLane(1 - chordHand, time, last, options), false);
                 }
@@ -253,7 +267,7 @@ public static partial class NotePlanner
             var time = moments[i][0].Time;
             var before = i > 0 && moments[i - 1].Count > 1 ? time - moments[i - 1][0].Time : double.PositiveInfinity;
             var after = i + 1 < n && moments[i + 1].Count > 1 ? moments[i + 1][0].Time - time : double.PositiveInfinity;
-            if (after <= focusWindow + Epsilon && after <= before + Epsilon)
+            if (after <= focusWindow + Epsilon && after <= before + Epsilon && !FollowsStream(moments, i + 1, o))
             {
                 focus[i] = i + 1;
             }
@@ -265,6 +279,47 @@ public static partial class NotePlanner
 
         return focus;
     }
+
+    /// <summary>
+    /// 这个多押是不是跟着左右手的轮流走（2026-11-30 fallingCB 反馈 Feral [Hard]，用户同意）：紧挨在前面的是单押、这个单押和它自己的前一下
+    /// 隔 R/2–R（左右手食指正在一下一下轮流；R/2 以内是同一只手轮指，不算），多押又在 ChordFocusWindow 以内。这时单押照常排、不让手，多押放这个单押的另一只手。
+    /// 复现：125 ms 一下的「单 双 单 单 单 单 双 双 单 单」原来排成 F JK F J D F JK DF J F（第 6 下双押先定在右手，第 5 下让到 F，
+    /// 第 4 下为了不连按 F F 又挪到 D，D F 两下都在左手），现在是 F JK F J F J DF JK F J。停顿后起手的单押照旧让手，多押仍优先偏好的手。
+    /// 只用于标准排法：交替优先、按拍分手、右手稳拍有自己的规则。
+    /// </summary>
+    private static bool FollowsStream(List<List<TileHit>> moments, int chord, FingeringOptions o)
+    {
+        if (o.Style != FingeringStyle.TimeReset || chord < 2 || moments[chord].Count < 2 || moments[chord - 1].Count > 1)
+        {
+            return false;
+        }
+
+        // 只看左右手一下一下轮流的中速（R/2–R）；R/2 以内是同一只手轮指，照旧让手
+        var single = moments[chord - 1][0].Time;
+        var lead = single - moments[chord - 2][0].Time;
+        return lead > (o.ResetWindow / 2) + Epsilon && lead <= o.ResetWindow + Epsilon
+            && moments[chord][0].Time - single <= o.ChordFocusWindow + Epsilon;
+    }
+
+    /// <summary>
+    /// 多押前面紧挨着的单押（ChordFocusWindow 以内）没让给它：左右手正在轮流（FollowsStream），或已经让给了更前面的多押。
+    /// 这时多押放这个单押的另一只手，不叠键。只用于标准排法。
+    /// </summary>
+    private static bool FollowsSingle(List<List<TileHit>> moments, int[] focus, int chord, FingeringOptions o) =>
+        o.Style == FingeringStyle.TimeReset && chord > 0 && moments[chord - 1].Count == 1 && focus[chord - 1] != chord
+        && moments[chord][0].Time - moments[chord - 1][0].Time <= o.ChordFocusWindow + Epsilon;
+
+    /// <summary>
+    /// 单押本来要让给后面的多押（放 1 − nextHand 那只手），可刚按的多押（ChordFocusWindow 以内）就在那只手上，会和它叠键：
+    /// 改让给刚按的多押。连打里的多押跟着轮到的手放到另一只手后，节奏一慢「多押 单 多押」两头都挨着（2026-11-30 全库统计），
+    /// 这样后面的多押也跟着换手，直到停顿。只用于标准排法。
+    /// </summary>
+    /// <param name="sincePrevious">和前一下（刚按的多押）相隔多久。</param>
+    /// <param name="previousHand">刚按的多押在哪只手。</param>
+    /// <param name="nextHand">后面的多押按偏好算在哪只手。</param>
+    private static bool TakesPreviousChord(int[] focus, int single, double sincePrevious, int previousHand, int nextHand, FingeringOptions o) =>
+        o.Style == FingeringStyle.TimeReset && focus[single] == single + 1 && single > 0
+        && sincePrevious <= o.ChordFocusWindow + Epsilon && previousHand == 1 - nextHand;
 
     /// <summary>
     /// 审核偏好：按完整单押片段选择交互相位。中速用两食指，符合可配置边界的短轮指段才尝试改成交互。
@@ -439,7 +494,19 @@ public static partial class NotePlanner
     private static bool SamePress(List<TileHit> group, TileHit tile, FingeringOptions o) =>
         double.IsNaN(tile.Angle)
             ? tile.Time - group[0].Time < o.ChordWindow
-            : tile.Angle <= o.ChordAngle + AngleTolerance && tile.Time - group[group.Count - 1].Time <= o.ChordMaxGap + Epsilon;
+            : ChordLink(tile.Angle, tile.Time - group[group.Count - 1].Time, o);
+
+    /// <summary>
+    /// 有转角时，相邻两块（转过 angle 度、相隔 gap 秒）是不是同一下：转角小，而且挨得很近（ChordCloseGap），
+    /// 或者是谱面为此加速画的（相隔不超过关卡起始 BPM 的 1/12 拍）、又不超过 ChordMaxGap。
+    /// 不加速的小转角是在画节奏（160 BPM 下 22.5° 是 32 分音符），隔开 35 ms 以上就是连打（2026-11-30 fallingCB 反馈）。
+    /// 不知道关卡起始 BPM（LevelBeat 是 NaN）时不看加速，照旧到 ChordMaxGap 为止都合。
+    /// </summary>
+    private static bool ChordLink(double angle, double gap, FingeringOptions o)
+    {
+        var spedUp = !(o.LevelBeat > 0) || 180 * gap / o.LevelBeat <= SpedUpChordAngle + AngleTolerance;
+        return angle <= o.ChordAngle + AngleTolerance && gap <= o.ChordMaxGap + Epsilon && (gap <= o.ChordCloseGap + Epsilon || spedUp);
+    }
 
     /// <summary>
     /// 用户：双押优先右手（J K）；双押选了另一只手时优先左手（D F）。偏好的手上一下刚按过、来不及时才放另一只手。

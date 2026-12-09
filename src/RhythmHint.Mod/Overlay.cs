@@ -466,7 +466,7 @@ internal sealed class Overlay : MonoBehaviour
         {
             if (!plans.TryGetValue(keys, out var notes))
             {
-                notes = NotePlanner.Plan(hits, settings.ToFingering(keys), rhythm);
+                notes = NotePlanner.Plan(hits, settings.ToFingering(keys, crotchet), rhythm);
                 plans[keys] = notes;
             }
 
@@ -482,7 +482,7 @@ internal sealed class Overlay : MonoBehaviour
                 Keys = keyChoice.Keys,
             };
         var bpm = tempo.ConvertAll(t => (t.Time, 60 / t.SecondsPerBeat));
-        return new LevelSnapshot(hits, chosen, info, beats, bpm, tier);
+        return new LevelSnapshot(hits, chosen, info, beats, bpm, tier, crotchet);
     }
 
     /// <summary>

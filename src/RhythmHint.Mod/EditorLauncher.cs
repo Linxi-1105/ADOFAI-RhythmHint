@@ -14,7 +14,8 @@ namespace RhythmHint;
 /// <summary>Mod 正显示的这一关：编辑本关手序时交给编辑器的东西。</summary>
 internal sealed class LevelSnapshot
 {
-    public LevelSnapshot(List<TileHit> hits, FingeringResult fingering, LevelInfo info, List<BeatLine> beats, List<(double, double)> tempo, int tier)
+    public LevelSnapshot(List<TileHit> hits, FingeringResult fingering, LevelInfo info, List<BeatLine> beats, List<(double, double)> tempo, int tier,
+        double levelBeat)
     {
         Tier = tier;
         Hits = hits;
@@ -22,9 +23,13 @@ internal sealed class LevelSnapshot
         Info = info;
         Beats = beats;
         Tempo = tempo;
+        LevelBeat = levelBeat;
     }
 
     public List<TileHit> Hits { get; }
+
+    /// <summary>关卡起始 BPM 下一拍的秒数（GameReader.Crotchet），排键认加速画的多押要用（FingeringOptions.LevelBeat）。</summary>
+    public double LevelBeat { get; }
 
     /// <summary>估算难度档位（1–60），0 表示估不出。</summary>
     public int Tier { get; }
@@ -94,7 +99,7 @@ internal static class EditorLauncher
 
         var rhythm = new FingeringRhythm(start, tempo, FingeringRhythm.IncomingDirections(path), steadyBeats);
         var main = Keyed(snapshot, source, snapshot.Fingering, rhythm);
-        List<PlannedNote> AutoFor(int keys) => NotePlanner.Plan(snapshot.Hits, settings.ToFingering(keys), rhythm);
+        List<PlannedNote> AutoFor(int keys) => NotePlanner.Plan(snapshot.Hits, settings.ToFingering(keys, snapshot.LevelBeat), rhythm);
         var variants = new List<SessionVariant>();
         foreach (var keys in KeyLayout.Modes)
         {
@@ -175,9 +180,9 @@ internal static class EditorLauncher
             UsedFile = usedFile,
             FileName = usedFile.Length > 0 ? usedFile : fingering.SuggestedFileName(),
             KeyLabels = labels.Length == keys ? labels : KeyBindings.Split(new Settings().KeyLabelsFor(keys), keys),
-            Standard = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.TimeReset, keys)),
-            Alternate = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.ReviewPreferenceV1, keys)),
-            Steady = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.SteadyHands, keys), rhythm),
+            Standard = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.TimeReset, keys, snapshot.LevelBeat)),
+            Alternate = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.ReviewPreferenceV1, keys, snapshot.LevelBeat)),
+            Steady = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.SteadyHands, keys, snapshot.LevelBeat), rhythm),
         };
     }
 
@@ -241,9 +246,9 @@ internal static class EditorLauncher
     }
 
     /// <summary>玩家现在的排键设置，只换排法（编辑器里两种排法对照）。</summary>
-    private static FingeringOptions WithStyle(FingeringStyle style, int keys)
+    private static FingeringOptions WithStyle(FingeringStyle style, int keys, double levelBeat)
     {
-        var options = Main.Settings.ToFingering(keys);
+        var options = Main.Settings.ToFingering(keys, levelBeat);
         options.Style = style;
         return options;
     }

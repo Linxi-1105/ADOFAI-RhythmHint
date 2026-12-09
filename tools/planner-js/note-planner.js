@@ -10,6 +10,7 @@
   'use strict';
   const Epsilon = 1e-6;
   const AngleTolerance = 0.1;
+  const SpedUpChordAngle = 15; // C# NotePlanner.SpedUpChordAngle: 1/12 of a beat at the level's starting BPM
   const LinkGap = 0.3; // C# LayoutStats.DefaultLinkGap
   const revision = '054fe9cd6a8961afbf0c8f9c181bd3dcedb12b18';
   const LeftOuter = 0, LeftIndex = 1, RightIndex = 2, RightOuter = 3;
@@ -17,6 +18,8 @@
     ChordWindow: 0.035,
     ChordAngle: 30,
     ChordMaxGap: 0.06,
+    ChordCloseGap: 0.035,
+    LevelBeat: null, // seconds per beat at the level's starting BPM; null = unknown (C# NaN)
     ResetWindow: 0.13,
     ChordFocusWindow: 0.45,
     JackWindow: 0.15,
@@ -65,13 +68,16 @@
     for (let i = 0; i < moments.length; i++) {
       const moment = moments[i], time = moment[0].time, last = notes.length ? notes[notes.length - 1] : null;
       if (moment.length > 1) {
-        const chordHand = ChordHand(preferredChordHand, time, last, o);
+        const chordHand = ChordHand(FollowsSingle(moments, focus, i, o) ? 1 - handOf(firstLane(last)) : preferredChordHand, time, last, o);
         notes.push(BuildChord(moment, chordHand, last, o));
         rolled.push(false);
       } else {
         let [lane, roll] = hands.Next(time, o);
         if (focus[i] >= 0) {
-          const chordHand = focus[i] < i ? pairHand(notes[focus[i]]) : preferredChordHand;
+          let chordHand = focus[i] < i ? pairHand(notes[focus[i]]) : preferredChordHand;
+          if (last && isChord(last) && TakesPreviousChord(focus, i, time - last.time, pairHand(last), chordHand, o)) {
+            chordHand = pairHand(last); focus[i] = i - 1;
+          }
           [lane, roll] = [FocusLane(1 - chordHand, time, last, o), false];
         }
         if (lane === yieldIndex && i + 1 < moments.length && focus[i + 1] === i + 2
@@ -112,7 +118,8 @@
       const lastHand = hands.length ? hands[hands.length - 1] : 1;
       const recent = last !== null && time - last.time <= o.ResetWindow + Epsilon;
       if (moment.length > 1) {
-        const presses = ChordPresses(moment, layout), hand = ManyChordHand(preferred, presses.length, time, last, layout, o);
+        const presses = ChordPresses(moment, layout);
+        const hand = ManyChordHand(FollowsSingle(moments, focus, i, o) ? 1 - lastHand : preferred, presses.length, time, last, layout, o);
         notes.push(BuildManyChord(moment, presses, hand, last, layout, o));
         hands.push(hand);
         continue;
@@ -129,7 +136,10 @@
       }
       let lane;
       if (focus[i] >= 0) {
-        const chordHand = focus[i] < i ? hands[focus[i]] : preferred;
+        let chordHand = focus[i] < i ? hands[focus[i]] : preferred;
+        if (last && isChord(last) && TakesPreviousChord(focus, i, time - last.time, hands[i - 1], chordHand, o)) {
+          chordHand = hands[i - 1]; focus[i] = i - 1;
+        }
         lane = IndexOrMiddle(1 - chordHand, time, last, layout, o);
         if (focus[i] > i && Blocked(lane, time, last, o) && !Blocked(layout.lane(chordHand, 0), time, last, o)
           && moments[i + 1][0].time - time < o.JackWindow - Epsilon) lane = layout.lane(chordHand, 0);
@@ -416,10 +426,31 @@
       const time = moments[i][0].time;
       const before = i > 0 && moments[i - 1].length > 1 ? time - moments[i - 1][0].time : Infinity;
       const after = i + 1 < moments.length && moments[i + 1].length > 1 ? moments[i + 1][0].time - time : Infinity;
-      if (after <= focusWindow + Epsilon && after <= before + Epsilon) focus[i] = i + 1;
+      if (after <= focusWindow + Epsilon && after <= before + Epsilon && !FollowsStream(moments, i + 1, o)) focus[i] = i + 1;
       else if (before <= focusWindow + Epsilon) focus[i] = i - 1;
     }
     return focus;
+  }
+
+  // C# FollowsSingle: the single right before a chord did not yield to it, so the chord takes the single's other hand. Standard style only.
+  function FollowsSingle(moments, focus, chord, o) {
+    return o.Style === 'TimeReset' && chord > 0 && moments[chord - 1].length === 1 && focus[chord - 1] !== chord
+      && moments[chord][0].time - moments[chord - 1][0].time <= o.ChordFocusWindow + Epsilon;
+  }
+
+  // C# TakesPreviousChord: the chord just played sits on the hand this single would yield to, so it yields to that chord instead.
+  function TakesPreviousChord(focus, single, sincePrevious, previousHand, nextHand, o) {
+    return o.Style === 'TimeReset' && focus[single] === single + 1 && single > 0
+      && sincePrevious <= o.ChordFocusWindow + Epsilon && previousHand === 1 - nextHand;
+  }
+
+  // C# FollowsStream: a chord right after a single that is R/2–R after the note before it (the index fingers are alternating)
+  // takes the other hand from that single instead of pulling it away. Standard style only.
+  function FollowsStream(moments, chord, o) {
+    if (o.Style !== 'TimeReset' || chord < 2 || moments[chord].length < 2 || moments[chord - 1].length > 1) return false;
+    const single = moments[chord - 1][0].time, lead = single - moments[chord - 2][0].time;
+    return lead > o.ResetWindow / 2 + Epsilon && lead <= o.ResetWindow + Epsilon
+      && moments[chord][0].time - single <= o.ChordFocusWindow + Epsilon;
   }
 
   function FocusLane(hand, time, last, o) {
@@ -433,7 +464,7 @@
       const group = moments[moments.length - 1];
       const samePress = group && (Number.isNaN(tile.angle)
         ? tile.time - group[0].time < o.ChordWindow
-        : tile.angle <= o.ChordAngle + AngleTolerance && tile.time - group[group.length - 1].time <= o.ChordMaxGap + Epsilon);
+        : ChordLink(tile.angle, tile.time - group[group.length - 1].time, o));
       if (samePress) group.push(tile);
       else moments.push([tile]);
     }
@@ -445,6 +476,12 @@
       return out;
     };
     return moments.flatMap(group => group.reduce((sum, tile) => sum + presses(tile), 0) > 4 ? group.map(tile => expand([tile])) : [expand(group)]);
+  }
+
+  // C# ChordLink: a small turn that is either very close or drawn sped up (within 1/12 beat at the level's starting BPM).
+  function ChordLink(angle, gap, o) {
+    const spedUp = !(o.LevelBeat > 0) || 180 * gap / o.LevelBeat <= SpedUpChordAngle + AngleTolerance;
+    return angle <= o.ChordAngle + AngleTolerance && gap <= o.ChordMaxGap + Epsilon && (gap <= o.ChordCloseGap + Epsilon || spedUp);
   }
 
   function ChordHand(preferred, time, last, o) {
@@ -552,9 +589,11 @@
 
   function validateInput(hits, options) {
     if (!Array.isArray(hits)) throw new Error('排键输入必须为击打数组');
-    for (const field of ['ChordWindow', 'ChordAngle', 'ChordMaxGap', 'ResetWindow', 'ChordFocusWindow', 'JackWindow']) {
+    for (const field of ['ChordWindow', 'ChordAngle', 'ChordMaxGap', 'ChordCloseGap', 'ResetWindow', 'ChordFocusWindow', 'JackWindow']) {
       if (typeof options[field] !== 'number' || !Number.isFinite(options[field]) || options[field] < 0) throw new Error('排键参数无效：' + field);
     }
+    if (options.LevelBeat != null && (typeof options.LevelBeat !== 'number' || !Number.isFinite(options.LevelBeat) || options.LevelBeat <= 0))
+      throw new Error('排键参数无效：LevelBeat');
     for (const field of ['UseRoll', 'OuterRoll', 'LeftHanded', 'ChordsOnOtherHand']) {
       if (typeof options[field] !== 'boolean') throw new Error('排键参数无效：' + field);
     }
@@ -579,5 +618,5 @@
     }
   }
 
-  return { defaults, plan, revision, algorithmFor, version: algorithmFor(defaults) };
+  return { defaults, plan, chordLink: ChordLink, revision, algorithmFor, version: algorithmFor(defaults) };
 });

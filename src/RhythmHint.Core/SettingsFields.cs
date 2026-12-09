@@ -281,11 +281,15 @@ public sealed partial class Settings
         return true;
     }
 
-    /// <summary>排键参数；<paramref name="keys"/> 是这一关按几键显示（<see cref="KeyCountFor"/>）。</summary>
-    public FingeringOptions ToFingering(int keys = 4)
+    /// <summary>
+    /// 排键参数；<paramref name="keys"/> 是这一关按几键显示（<see cref="KeyCountFor"/>），<paramref name="levelBeat"/> 是这一关起始 BPM 下一拍的秒数
+    /// （认谱面为多押加速画的砖，见 <see cref="FingeringOptions.LevelBeat"/>；不传时不看加速）。
+    /// </summary>
+    public FingeringOptions ToFingering(int keys = 4, double levelBeat = double.NaN)
     {
         var options = PlanInputs.Of(this).ToOptions();
         options.Keys = keys;
+        options.LevelBeat = levelBeat;
         return options;
     }
 

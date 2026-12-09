@@ -114,11 +114,14 @@ if (labOutput != null)
     File.WriteAllText(labOutput, Newtonsoft.Json.JsonConvert.SerializeObject(export));
     Console.WriteLine($"已导出 {tiles.Count} 块砖、{labBeats.Count} 条节拍线到 {labOutput}");
 }
+// 认加速画的多押要知道关卡起始 BPM（和游戏里 GameReader.Crotchet 一样）
+options.LevelBeat = crotchet;
 var notes = NotePlanner.Plan(tiles, options);
 static FingeringOptions With(FingeringOptions o, int keys) => new()
 {
     Style = o.Style, LeftHanded = o.LeftHanded, ChordsOnOtherHand = o.ChordsOnOtherHand, UseRoll = o.UseRoll, OuterRoll = o.OuterRoll,
     ResetWindow = o.ResetWindow, ChordFocusWindow = o.ChordFocusWindow, JackWindow = o.JackWindow, ChordAngle = o.ChordAngle, Keys = keys,
+    LevelBeat = o.LevelBeat,
 };
 if (sessionFolder != null)
 {
@@ -128,8 +131,8 @@ if (sessionFolder != null)
     fingering.Song = (string?)levelSettings["song"] ?? Path.GetFileNameWithoutExtension(files[0]);
     fingering.Artist = (string?)levelSettings["artist"] ?? "";
     fingering.Charter = (string?)levelSettings["author"] ?? "";
-    var standard = new FingeringOptions { Style = FingeringStyle.TimeReset, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys };
-    var alternate = new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys };
+    var standard = new FingeringOptions { Style = FingeringStyle.TimeReset, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys, LevelBeat = crotchet };
+    var alternate = new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys, LevelBeat = crotchet };
     Directory.CreateDirectory(sessionFolder);
     var id = SessionLibrary.IdOf(fingering);
     var pitch = (double?)levelSettings["pitch"] ?? 100;

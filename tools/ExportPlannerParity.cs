@@ -21,7 +21,10 @@ void Add(string name, List<TileHit> hits, FingeringOptions options)
         algorithm = "NotePlanner/" + BaselineRevision + "/" + options.Style + (options.Keys != 4 ? $"/{options.Keys}K" : ""),
         options = new
         {
-            options.ChordWindow, options.ChordAngle, options.ChordMaxGap, options.ResetWindow, options.ChordFocusWindow,
+            options.ChordWindow, options.ChordAngle, options.ChordMaxGap, options.ChordCloseGap,
+            // 不知道关卡起始 BPM 是 NaN，JSON 里写 null（JS 读 null 为不知道）
+            LevelBeat = double.IsNaN(options.LevelBeat) ? (double?)null : options.LevelBeat,
+            options.ResetWindow, options.ChordFocusWindow,
             options.JackWindow, options.UseRoll, options.OuterRoll, options.LeftHanded, options.ChordsOnOtherHand,
             Style = options.Style.ToString(), options.ReviewShortMinGap, options.ReviewShortMaxGap,
             options.ReviewShortMinNotes, options.ReviewShortMaxNotes, options.ReviewTimingTolerance, options.Keys,
@@ -47,6 +50,20 @@ void Add(string name, List<TileHit> hits, FingeringOptions options)
 }
 List<TileHit> Run(double gap, int count, double start = 1) =>
     Enumerable.Range(0, count).Select(i => new TileHit(i + 1, start + i * gap)).ToList();
+// 一串 gap 一下的单押（S）和双押（D，两块砖 15° 相隔 15 ms），第一下在 1 秒处
+List<TileHit> Stream(string pattern, double gap)
+{
+    var hits = new List<TileHit>();
+    for (var i = 0; i < pattern.Length; i++)
+    {
+        hits.Add(new TileHit(hits.Count + 1, 1 + i * gap, 0, 180));
+        if (pattern[i] == 'D') hits.Add(new TileHit(hits.Count + 1, 1 + i * gap + .015, 0, 15));
+    }
+
+    return hits;
+}
+var streamPatterns = new[] { "SDSSSSDDSS", "SSSDSSSDSSDSDSS", "DSDSDSSD", "SSSSDDDSSSSD" };
+var streamGaps = new[] { .05, .1, .125, .13 - 2e-6, .13, .13 + 2e-6, .2, .45 + 2e-6 };
 // 浏览器排键（note-planner.js）只有标准、交替优先两种；双手稳拍、时间稳拍（试验性，Linxi-1105）只在 C# 里，不比对
 var jsStyles = new[] { FingeringStyle.TimeReset, FingeringStyle.ReviewPreferenceV1 };
 var thresholdGaps = new[] { .035 - 1e-7, .035, .035 + 1e-7, .046875, .060 - 2e-6, .060,
@@ -61,10 +78,22 @@ foreach (var style in jsStyles)
         foreach (var gap in new[] { .035, .060 - 2e-6, .060, .060 + 1e-6, .060 + 2e-6 })
             foreach (var count in new[] { 2, 3, 4, 5 })
                 Add($"angle-{angle:R}-{gap:R}-{count}-{style}", Run(gap, count).Select((h, i) => h with { Angle = i == 0 ? double.NaN : angle }).ToList(), new() { Style = style });
+    // 知道关卡起始一拍时：35 ms 以上只有加速画的（不超过 1/12 拍，换算到起始 BPM ≤ 15°）才合（2026-11-30 Crossing Notes）
+    foreach (var beat in new[] { .375, .5, 60.0 / 114 })
+        foreach (var angle in new[] { 15, 22.5, 30 })
+            foreach (var gap in new[] { .035 - 1e-7, .035, .035 + 1e-7, beat / 12 - 1e-4, beat / 12, beat / 12 + 1e-3, .046875, .060 })
+                foreach (var count in new[] { 2, 3, 4 })
+                    Add($"spedup-{beat:R}-{angle:R}-{gap:R}-{count}-{style}", Run(gap, count).Select((h, i) => h with { Angle = i == 0 ? double.NaN : angle }).ToList(),
+                        new() { Style = style, LevelBeat = beat });
+    // 连打里的双押跟着轮到的那只手（2026-11-30 fallingCB，Feral [Hard]）
+    foreach (var pattern in streamPatterns)
+        foreach (var gap in streamGaps)
+            foreach (var other in new[] { false, true })
+                Add($"stream-{pattern}-{gap:R}-{other}-{style}", Stream(pattern, gap), new() { Style = style, ChordsOnOtherHand = other });
     for (var mask = 0; mask < 16; mask++)
     {
         var options = new FingeringOptions { Style = style, LeftHanded = (mask & 1) != 0, ChordsOnOtherHand = (mask & 2) != 0,
-            UseRoll = (mask & 4) != 0, OuterRoll = (mask & 8) != 0 };
+            UseRoll = (mask & 4) != 0, OuterRoll = (mask & 8) != 0, LevelBeat = mask % 3 == 0 ? double.NaN : mask % 3 == 1 ? .375 : .6 };
         foreach (var holds in new[] { false, true })
         {
             var rng = new Random(1911 + mask);
@@ -136,7 +165,7 @@ foreach (var keys in new[] { 6, 8 })
         for (var mask = 0; mask < 16; mask++)
         {
             var options = new FingeringOptions { Style = style, Keys = keys, LeftHanded = (mask & 1) != 0, ChordsOnOtherHand = (mask & 2) != 0,
-                UseRoll = (mask & 4) != 0, OuterRoll = (mask & 8) != 0 };
+                UseRoll = (mask & 4) != 0, OuterRoll = (mask & 8) != 0, LevelBeat = mask % 3 == 0 ? double.NaN : mask % 3 == 1 ? .375 : .6 };
             foreach (var holds in new[] { false, true })
             {
                 var rng = new Random(2211 + mask + keys);
@@ -159,6 +188,9 @@ foreach (var keys in new[] { 6, 8 })
             }
             Add($"keys{keys}-multitap-{mask}-{style}", taps8, options);
         }
+        foreach (var pattern in streamPatterns)
+            foreach (var gap in streamGaps)
+                Add($"keys{keys}-stream-{pattern}-{gap:R}-{style}", Stream(pattern, gap), new() { Style = style, Keys = keys });
         // 重置间隔调到 300 ms 时交替优先的短串（35 ms 起）落进 R/4（75 ms）以内：交替优先改过的不再改成多指轮
         var wide = new FingeringOptions { Style = style, Keys = keys, ResetWindow = .3, ReviewShortMinGap = .035 };
         foreach (var count in new[] { 4, 5, 6, 9 })

@@ -16,7 +16,7 @@ public static partial class NotePlanner
     /// （2026-11-25 用户：轮指少换手、尽量在一边轮完、不要跨越中间）。6K 两下 K J、三下 L K J、四下 L K J F；
     /// 再长两只手整手轮流（6K L K J S D F，8K ; L K J A S D F）。前一下在 R 以内就从另一只手起，否则右手起；轮指关掉时只用两根食指</item>
     /// <item>多押：手指够就整组放在一只手上，从食指往外（6K 三押 J K L，8K 四押 J K L ;），不够的从另一只手的食指往外补。
-    /// 优先右手（多押用手选另一只手时左手），那只手刚按过、来不及才换手</item>
+    /// 优先右手（多押用手选另一只手时左手），那只手刚按过、来不及才换手；左右手正在轮流时跟着轮到的那只手（同 4K）</item>
     /// <item>和 4K 一样：紧挨着多押的单押放另一只手的食指，前一下先用中指让开（不出现食指→中指）；
     /// 上一下的长按还按着时换另一只手接；同一条轨道不在 JackWindow 内连按</item>
     /// </list>
@@ -42,7 +42,8 @@ public static partial class NotePlanner
             if (moment.Count > 1)
             {
                 var presses = ChordPresses(moment, layout);
-                var hand = ManyChordHand(preferred, presses.Count, time, last, layout, o);
+                // 前面紧挨着的单押没让给它时放这个单押的另一只手（同 4K，FollowsSingle）
+                var hand = ManyChordHand(FollowsSingle(moments, focus, i, o) ? 1 - lastHand : preferred, presses.Count, time, last, layout, o);
                 notes.Add(BuildManyChord(moment, presses, hand, last, layout, o));
                 hands.Add(hand);
                 continue;
@@ -69,6 +70,13 @@ public static partial class NotePlanner
             {
                 // 前面的多押已经排好；后面的还没排，按偏好的手算。按多押的手专心按多押，这一下放另一只手
                 var chordHand = focus[i] < i ? hands[focus[i]] : preferred;
+                if (last is { IsChord: true } && TakesPreviousChord(focus, i, time - last.Time, hands[i - 1], chordHand, o))
+                {
+                    // 刚按的多押就在要让的那只手上：改让给它（同 4K）
+                    chordHand = hands[i - 1];
+                    focus[i] = i - 1;
+                }
+
                 lane = IndexOrMiddle(1 - chordHand, time, last, layout, o);
                 if (focus[i] > i && Blocked(lane, time, last, o) && !Blocked(layout.Lane(chordHand, 0), time, last, o)
                     && moments[i + 1][0].Time - time < o.JackWindow - Epsilon)

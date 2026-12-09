@@ -27,7 +27,7 @@ function layoutContext(html, planner) {
   vm.runInContext(params[0] + '\nconst EPS=1e-6, ANGLE_TOL=.1;\n' + parts.join('\n') + '\nglobalThis.parameters=P;', context);
   return context;
 }
-const fields = { ChordWindow:'chordWindow', ChordAngle:'chordAngle', ChordMaxGap:'chordGap', ResetWindow:'reset',
+const fields = { ChordWindow:'chordWindow', ChordAngle:'chordAngle', ChordMaxGap:'chordGap', ChordCloseGap:'chordClose', LevelBeat:'levelBeat', ResetWindow:'reset',
   ChordFocusWindow:'focus', JackWindow:'jack', UseRoll:'roll', OuterRoll:'outer', LeftHanded:'left', ChordsOnOtherHand:'chordOther',
   Style:'style', ReviewShortMinGap:'reviewShortMinGap', ReviewShortMaxGap:'reviewShortMaxGap', ReviewShortMinNotes:'reviewShortMinNotes',
   ReviewShortMaxNotes:'reviewShortMaxNotes', ReviewTimingTolerance:'reviewTimingTolerance', Keys:'keys' };
