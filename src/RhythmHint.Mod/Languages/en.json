@@ -99,6 +99,8 @@
   "面板底色不透明度": "Panel background opacity",
   "音符不透明度": "Note opacity",
   "作用于下落面板和太鼓条上的音符，不影响判定线与按键框。": "Applies to notes on the falling panel and the taiko bar; the judgment line and key boxes are not affected.",
+  "对齐屏幕刷新": "Align frames to screen refresh",
+  "在刷新率不低于 120 Hz 的 Windows 显示器上，按屏幕刷新时刻安排每帧的开始时间，使音符移动更均匀。游戏帧率可能降至屏幕刷新率附近，输入采样频率随之降低。关闭后音符仍按小数像素位置绘制。": "On Windows displays of 120 Hz or higher, schedules the start of each frame by the screen refresh timing so that notes move more evenly. Game FPS may drop to around the refresh rate, which also lowers the input sampling rate. When disabled, notes are still drawn at subpixel positions.",
   "自适应游戏画幅": "Fit game view beside panel",
   "面板显示时，游戏画面和界面文字缩到面板以外的区域。": "While the panel is shown, the game view and its UI text shrink into the area outside the panel.",
   "右手": "Right",

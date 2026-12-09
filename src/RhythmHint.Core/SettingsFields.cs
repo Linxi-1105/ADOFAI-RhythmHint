@@ -34,6 +34,12 @@ public sealed partial class Settings
 
     public bool ShowLanes = true;
 
+    /// <summary>
+    /// 对齐屏幕刷新（试验性，2026-12-08）：Windows 120 Hz 以上、窗口化或无边框、没开垂直同步时，按 DWM 报的刷新时刻在每帧开头最多等 2.5 ms，
+    /// 让提示画完的时刻落在两次刷新之间，音符移动更均匀；代价是游戏帧率降到刷新率附近。关掉后音符仍按小数像素绘制（见 Mod 的 NativePacing、NoteSprites）。
+    /// </summary>
+    public bool NativeFramePacing = true;
+
     /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条和方形按键框。</summary>
     public bool RoundNotes;
 
@@ -465,6 +471,7 @@ public sealed partial class Settings
     {
         var d = new Settings();
         ShowLanes = d.ShowLanes;
+        NativeFramePacing = d.NativeFramePacing;
         RoundNotes = d.RoundNotes;
         ShowTaiko = d.ShowTaiko;
         LanesOnRight = d.LanesOnRight;

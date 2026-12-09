@@ -120,7 +120,7 @@ internal static class TopBarView
             var measure = f.Beats[i].IsMeasure;
             var w = (measure ? 2f : 1f) * l.Scale;
             var c = measure ? new Color(0.38f, 0.38f, 0.42f) : new Color(0.2f, 0.2f, 0.23f);
-            Painter.Rect(new Rect(x - (w / 2), 6 * l.Scale, w, area.height - (12 * l.Scale)), c);
+            NoteSprites.Beat(new Rect(x - (w / 2), 6 * l.Scale, w, area.height - (12 * l.Scale)), c);
         }
 
         DrawJudgeCircle(f, l, new Vector2(judgeX, cy));
@@ -192,7 +192,7 @@ internal static class TopBarView
                 BallSkin.Tail(new Rect(x, cy - (r * 0.55f), len, r * 1.1f), color.WithAlpha(0.6f));
             }
 
-            BallSkin.Note(new Vector2(x, cy), r, color, 4 * l.Scale);
+            NoteSprites.Ball(new Vector2(x, cy), r, color, 4 * l.Scale);
             if (chordCount)
             {
                 BallSkin.ChordCount(new Vector2(x, cy), r, note.Lanes.Count);

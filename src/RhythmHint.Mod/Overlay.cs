@@ -42,6 +42,7 @@ internal sealed class Overlay : MonoBehaviour
     private readonly FingeringSource _fingerings = new();
     private readonly JudgmentReader _judgments = new();
     private bool _playing; // 上一帧在打歌（关卡显示中、没暂停、没开设置窗口）：手序文件夹少看几次
+    private bool _pacing; // 这一帧对齐屏幕刷新（音符在动就对齐，设置窗口开着也一样，见 FrameCadence.Wanted）
     private LevelSnapshot? _snapshot;
     private bool _levelActive;
     private (int, int, int, double, bool)? _waitingPrint; // 还没开始的那一关：读过的指纹、排键设置和快照
@@ -176,8 +177,11 @@ internal sealed class Overlay : MonoBehaviour
         _viewport = new GameViewport(transform);
     }
 
+    private void OnDisable() => NativePacing.Stop();
+
     private void OnDestroy()
     {
+        NoteSprites.Clear();
         // Mod 被关掉时把游戏画面还原；自动更新的协程跟着停了，把卡在中间的状态复位
         _viewport.Restore();
         AutoUpdater.Abort();
@@ -208,6 +212,7 @@ internal sealed class Overlay : MonoBehaviour
             }
 
             Tick();
+            NativePacing.Update(_pacing);
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮
             _shield.Cover(_window.ScreenRect);
@@ -215,6 +220,7 @@ internal sealed class Overlay : MonoBehaviour
         catch (Exception ex)
         {
             // 游戏更新后接口变了之类的意外：记一次完整日志后停用叠加层，避免每帧刷屏、拖慢游戏
+            NativePacing.Stop();
             _failed = true;
             _demo.Stop();
             _viewport.Restore();
@@ -358,6 +364,7 @@ internal sealed class Overlay : MonoBehaviour
         var paused = levelShown && level.Controller.paused;
         var pausedHide = paused && !_window.Visible;
         _playing = levelShown && !paused && !_window.Visible;
+        _pacing = FrameCadence.Wanted(settings.NativeFramePacing, settings.ShowLanes || settings.ShowTaiko, levelShown, paused, demoRunning);
         Frame.Presence = (float)_presence.Update((levelShown && !pausedHide) || preview, Time.unscaledDeltaTime);
         Frame.Judgments.Expire(Time.unscaledTime);
 
@@ -694,11 +701,13 @@ internal sealed class Overlay : MonoBehaviour
     private void OnGUI()
     {
         GUI.depth = 100; // 让 UMM 设置窗口等其它界面盖在上面
+        var drawn = false;
         if (Frame.Presence > 0 && Event.current.type == EventType.Repaint)
         {
             try
             {
                 DrawOverlay();
+                drawn = true;
             }
             catch (Exception ex) when (ex is not ExitGUIException)
             {
@@ -714,11 +723,18 @@ internal sealed class Overlay : MonoBehaviour
         }
 
         // 设置窗口要处理鼠标、键盘等所有事件，不能只在 Repaint 时画；关掉后还要画完淡出动画
-        if (_window.NeedsDraw && !_failed)
+        var drawWindow = _window.NeedsDraw && !_failed;
+        if (drawWindow)
         {
             _window.Draw(this);
         }
-        else if (!_failed)
+
+        if (drawn)
+        {
+            NativePacing.Drawn(); // 对齐屏幕刷新按「开帧到画完」估开销：设置窗口盖在面板上，开着时算到窗口画完
+        }
+
+        if (!drawWindow && !_failed)
         {
             _window.Prewarm(this); // 还没打开过：趁游戏载入时在后台把每一页排一遍，打开、换页时不卡
         }

@@ -304,6 +304,9 @@ internal sealed partial class SettingsWindow
         s.PanelOpacity = _ui.Slider("opacity", "opacity", Lang.T("面板底色不透明度"), null, s.PanelOpacity, 0f, 1f, 0.05f, Percent);
         s.NoteOpacity = _ui.Slider("noteOpacity", "opacity", Lang.T("音符不透明度"), Lang.T("作用于下落面板和太鼓条上的音符，不影响判定线与按键框。"),
             s.NoteOpacity, 0.1f, 1f, 0.05f, Percent);
+        s.NativeFramePacing = _ui.Switch("nativeFramePacing", "monitor", Lang.T("对齐屏幕刷新"),
+            Lang.T("在刷新率不低于 120 Hz 的 Windows 显示器上，按屏幕刷新时刻安排每帧的开始时间，使音符移动更均匀。游戏帧率可能降至屏幕刷新率附近，输入采样频率随之降低。关闭后音符仍按小数像素位置绘制。"),
+            s.NativeFramePacing, Lang.T("试验性"));
         _ui.EndCard();
 
         ResetFooter(overlay, "look", s.ResetDisplay, null);

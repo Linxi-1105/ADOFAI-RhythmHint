@@ -189,7 +189,7 @@ internal static class LaneView
             var y = hitY - (float)(dt * speed);
             var h = (beat.IsMeasure ? 2f : 1f) * l.Scale;
             var c = beat.IsMeasure ? new Color(0.36f, 0.36f, 0.4f) : new Color(0.2f, 0.2f, 0.23f);
-            Painter.Rect(new Rect(l.Padding, y - (h / 2), width, h), c);
+            NoteSprites.Beat(new Rect(l.Padding, y - (h / 2), width, h), c);
         }
     }
 
@@ -241,7 +241,6 @@ internal static class LaneView
     {
         var barH = 16 * l.Scale;
         var inset = 6 * l.Unit;
-        var outline = new Color(1f, 1f, 1f, 0.85f);
         for (var i = f.NextNote; i < f.Notes.Count; i++)
         {
             var note = f.Notes[i];
@@ -269,8 +268,7 @@ internal static class LaneView
                 }
 
                 var bar = new Rect(x, y - (barH / 2), w, barH);
-                Painter.Rect(bar, color, 4 * l.Scale);
-                Painter.Border(bar, outline, 2 * l.Scale, 4 * l.Scale);
+                NoteSprites.Bar(bar, color, l.Scale);
             }
         }
     }
@@ -397,7 +395,7 @@ internal static class LaneView
                     BallSkin.HoldBody(x, y, y - (float)(kv.Value * speed), r, color, BallRim * l.Scale);
                 }
 
-                BallSkin.Note(new Vector2(x, y), r, color, BallRim * l.Scale);
+                NoteSprites.Ball(new Vector2(x, y), r, color, BallRim * l.Scale);
             }
         }
     }
