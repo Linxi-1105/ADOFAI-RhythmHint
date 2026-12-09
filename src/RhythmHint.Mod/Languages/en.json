@@ -500,7 +500,6 @@
   "每一局结束时保存回放，文件夹可用下方按钮打开；关闭后仍可在退出游戏前观看刚才这一局。": "Saves a replay at the end of every run; use the button below to open the folder. When off, the last run can still be watched until you quit the game.",
   "打开回放文件夹": "Open replay folder",
   "观看刚才这一局": "Watch the last run",
-  "进入关卡后可用。": "Available inside a level.",
   "死亡或通关后按 {0} 观看这一局；回放须开启游戏的异步输入。回放中按空格播放或暂停，按 ← → 前后跳转 5 秒（暂停时逐下前进或后退），按 [ ] 跳到上一处或下一处失误，按 Tab 收起或展开右侧卡片。": "After dying or clearing, press {0} to watch the run. Replays require the game's async input. During a replay, Space plays or pauses; ← → jump 5 seconds back or forward (one hit at a time while paused); [ ] jump to the previous or next mistake; Tab hides or shows the side card.",
   "按关卡分组，新的在前。": "Grouped by level, newest first.",
   "尚无回放。开启自动保存后，每一局结束时都会保存回放。": "No replays yet. With automatic saving on, a replay is saved at the end of every run.",
@@ -510,8 +509,13 @@
   "中途退出": "Quit midway",
   "{0} 已被占用，不能用作观看回放的快捷键。": "{0} is already in use and cannot be the replay hotkey.",
   "最近一局：{0}": "Last run: {0}",
-  "只能观看当前所在关卡的回放。": "Only replays of the level you are in can be watched.",
   "这一局的回放文件无法读取。": "The replay file of this run cannot be read.",
   "调整音符速度": "Adjust note speed",
-  "音符太快、看不清时调低；音符太挤、来不及分辨时调高。修改即时生效，后方会描边显示正在调整的部分。": "Lower it if notes are too fast to read; raise it if notes are too crowded to tell apart. Changes apply immediately, and the part being adjusted is outlined behind the window."
+  "音符太快、看不清时调低；音符太挤、来不及分辨时调高。修改即时生效，后方会描边显示正在调整的部分。": "Lower it if notes are too fast to read; raise it if notes are too crowded to tell apart. Changes apply immediately, and the part being adjusted is outlined behind the window.",
+  "不在那一关时先载入那一关。": "Loads that level first if you are not in it.",
+  "尚无回放。": "No replays yet.",
+  "须先退出关卡编辑器，才能观看其他关卡的回放。": "Exit the level editor first to watch replays of other levels.",
+  "找不到这一局的关卡文件，可能已被移动或删除。": "The level file for this run could not be found. It may have been moved or deleted.",
+  "正在载入关卡：{0}": "Loading level: {0}",
+  "关卡未能载入，已取消回放。": "The level did not load, so the replay was canceled."
 }

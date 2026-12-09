@@ -50,7 +50,8 @@ internal static class ReplayPatches
         // PauseMenu.Show：回放里暂停复用游戏自己的暂停（停音乐、停时间），但不弹暂停菜单
         var pause = Try("PauseMenu.Show", () => Prefix(PauseMenuShowTarget(), nameof(ReplayHooks.PauseMenuShowPrefix)));
         // scrPlayerManager.AnyValidInputWasTriggered：死亡、通关画面「按任意键重来 / 继续」用它。回放中返回 false，
-        // 免得玩家按回放的快捷键时游戏自己重开这一关（游戏操作的按键在回放里已经被扔掉，用不到它）。
+        // 免得玩家按回放的快捷键时游戏自己重开这一关（游戏操作的按键在回放里已经被扔掉，用不到它）；
+        // 鼠标停在死亡画面的「观看这一局」按钮上时也返回 false（鼠标键在游戏里也算按键，点按钮不能同时重来）。
         // 回放每次重开后游戏停在「按任意键开始」，这时返回一次 true 替玩家开始（见 ReplayPlayer.StartPressDue）
         var anyKey = Try("scrPlayerManager.AnyValidInputWasTriggered", () => Postfix(AnyValidInputTarget(), nameof(ReplayHooks.AnyValidInputPostfix)));
         // scrMistakesManager.SaveCustom：自制关卡死亡、通关时游戏用它写最佳进度、首次通关、速度试炼记录。非补不可：
@@ -187,7 +188,7 @@ internal static class ReplayHooks
             return;
         }
 
-        if (ReplayPlayer.Active)
+        if (ReplayPlayer.Active || ReplayHud.PointerOverButton)
         {
             __result = false;
         }

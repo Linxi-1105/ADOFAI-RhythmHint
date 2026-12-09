@@ -35,6 +35,47 @@ internal static class ReplayApi
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool AsyncInputActive() => AsyncInputManager.isActive && Persistence.GetChosenAsynchronousInput();
 
+    /// <summary>游戏设置里选了异步输入（不在关卡里时只能看设置，异步输入要进关卡后才真正开着）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool AsyncInputChosen() => Persistence.GetChosenAsynchronousInput();
+
+    /// <summary>正在关卡编辑器里（这时换场景会丢掉没保存的改动，不从这里载入别的关卡）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool InLevelEditor() => ADOBase.isLevelEditor;
+
+    /// <summary>
+    /// 载入一个自制关卡（播回放库里别的关卡的回放用）：同自制关卡选关界面开始一关的做法（scrController.LoadCustomLevel，
+    /// 擦黑后进 scnGame），先把速度试炼、练习模式、检查点清回原速从头。没有 scrController 的场景直接让 scrLoader 换场景。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void LoadCustomLevel(string levelPath)
+    {
+        GCS.speedTrialMode = false;
+        GCS.practiceMode = false;
+        GCS.nextSpeedRun = 1f;
+        GCS.checkpointNum = 0;
+        GCS.customLevelIndex = 0;
+        if (ADOBase.audioManager != null)
+        {
+            ADOBase.audioManager.StopLoadingMP3File();
+        }
+
+        var controller = scrController.instance;
+        if (controller != null)
+        {
+            controller.LoadCustomLevel(levelPath);
+            return;
+        }
+
+        GCS.sceneToLoad = "scnGame";
+        GCS.customLevelPaths = new[] { levelPath };
+        ADOBase.loader.LoadSceneWithTransition(WipeDirection.StartsFromRight);
+    }
+
+    /// <summary>这一关的砖块都已生成（刚载入的关卡可以开始重演了）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool LevelReady() => ADOBase.lm != null && ADOBase.lm.listFloors != null && ADOBase.lm.listFloors.Count > 1;
+
     /// <summary>换算时间戳要用的四个量：offsetTick、dspTimeSongPosZero、输入偏移（秒）、歌曲 pitch。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static (long Offset, double Zero, double Calibration, double Pitch) Clock()

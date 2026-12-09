@@ -35,6 +35,10 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private InputShield? _barShield;
     private InputShield? _cardShield;
+    private InputShield? _hintShield;
+    private Rect? _hintRect;
+    private float _hintSince = -1;
+    private bool _cursorForced;
     private Texture2D? _timeline;
     private ReplayRecording? _timelineFor;
     private int _timelineWidth;
@@ -60,7 +64,14 @@ internal sealed partial class ReplayHud : MonoBehaviour
     {
         _barShield = new InputShield(transform);
         _cardShield = new InputShield(transform);
+        _hintShield = new InputShield(transform);
     }
+
+    /// <summary>
+    /// 鼠标正停在死亡、通关画面的「观看这一局」按钮上：这时游戏的「按任意键重来」不算（点按钮的这一下鼠标也是游戏按键，
+    /// 见 ReplayHooks.AnyValidInputPostfix）。
+    /// </summary>
+    internal static bool PointerOverButton { get; private set; }
 
     private void OnDestroy()
     {
@@ -72,11 +83,22 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private void Update()
     {
+        var hint = !ReplayPlayer.Active && WantsHint();
+        _hintSince = hint ? (_hintSince < 0 ? Time.unscaledTime : _hintSince) : -1;
+        if (!hint)
+        {
+            _hintRect = null;
+        }
+
+        _hintShield?.Cover(_hintRect);
+        var mouse = Input.mousePosition;
+        PointerOverButton = _hintRect is Rect r && r.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
         if (!ReplayPlayer.Active)
         {
             _shown = 0;
             _barShield?.Cover(null);
             _cardShield?.Cover(null);
+            ShowCursor(hint);
             return;
         }
 
@@ -89,6 +111,25 @@ internal sealed partial class ReplayHud : MonoBehaviour
         // 鼠标不动 2.5 秒后控制栏和标题淡出；暂停、播完、正在拖进度条时一直显示
         var wantShown = ReplayPlayer.Paused || ReplayPlayer.Ended || ReplayPlayer.Busy || _dragging || Time.unscaledTime - _lastActivity < 2.5f;
         _shown = Mathf.MoveTowards(_shown, wantShown ? 1 : 0, Time.unscaledDeltaTime / 0.3f);
+        ShowCursor(wantShown);
+    }
+
+    /// <summary>
+    /// 回放的控制栏、死亡画面的按钮要用鼠标点：游戏设置了「游玩时隐藏光标」时关卡里看不到光标，这时由这里显示出来，
+    /// 控制栏淡出、离开回放和死亡画面后再藏回去（只藏这里显示出来的，游戏自己显示的不动）。
+    /// </summary>
+    private void ShowCursor(bool wanted)
+    {
+        if (wanted && !Cursor.visible)
+        {
+            Cursor.visible = true;
+            _cursorForced = true;
+        }
+        else if (!wanted && _cursorForced)
+        {
+            Cursor.visible = false;
+            _cursorForced = false;
+        }
     }
 
     private void OnGUI()
@@ -144,31 +185,72 @@ internal sealed partial class ReplayHud : MonoBehaviour
         return new Rect((float)margins.Left, (float)margins.Top, Screen.width - (float)(margins.Left + margins.Right), Screen.height - (float)(margins.Top + margins.Bottom));
     }
 
-    /// <summary>死亡、通关画面上提示可以按 F7 观看这一局（这一关录到了一局、快捷键有效、回放能用时）。</summary>
+    /// <summary>死亡、通关画面上放「观看这一局」按钮（这一关刚录到一局、回放能用时）。</summary>
     private static bool WantsHint() =>
         ReplayController.State is "Fail" or "Fail2" or "Won"
         && ReplayPatches.PlayReady
-        && ReplayController.Hotkey != KeyCode.None
         && ReplayRecorder.Last is { AsyncInput: true } last
         && string.Equals(last.LevelPath, ReplayController.LevelPath, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 死亡、通关画面的「观看这一局」按钮（2026-12-09 用户：原来底部居中的小提示位置不好、要能用鼠标点、样子要好看；
+    /// 看了效果图选了方案 B）：游戏画面下方居中一颗橙色胶囊按钮（播放三角、标题、快捷键键帽），下面一行小字写这一局怎么结束的。
+    /// 进死亡画面后稍等一下再从下往上淡入。
+    /// </summary>
     private void DrawHint(Rect area)
     {
-        var key = KeyBindings.Display(Main.Settings.ReplayHotkey.Trim());
-        var text = Lang.T("观看这一局");
-        var size = Font(12.5f);
-        var keyWidth = Mathf.Max(S(26), MeasureText(key, Font(11.5f), WindowSkin.Face.Display, true).x + S(14));
-        var w = MeasureText(text, size).x + keyWidth + S(34);
-        var r = new Rect(area.center.x - (w / 2), area.yMax - S(64), w, S(34));
-        WindowSkin.Alpha = 0.92f;
-        WindowSkin.Shadow(r, S(10), 0.35f, S(3));
-        WindowSkin.Fill(r, Surface, S(11));
-        var cap = new Rect(r.x + S(8), r.y + S(6), keyWidth, S(22));
-        WindowSkin.Fill(cap, Tint2, S(6));
-        WindowSkin.Stroke(cap, new Color(1, 1, 1, 0.16f), S(1), S(6));
-        Text(cap, key, Font(11.5f), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
-        Text(new Rect(cap.xMax + S(10), r.y, r.xMax - cap.xMax - S(10), r.height), text, size, Text1);
+        var last = ReplayRecorder.Last!;
+        var age = Time.unscaledTime - _hintSince;
+        var t = Mathf.Clamp01((age - 0.35f) / 0.3f);
+        var ease = 1 - ((1 - t) * (1 - t));
+        if (t <= 0)
+        {
+            _hintRect = null;
+            return;
+        }
+
+        var title = Lang.T("观看这一局");
+        var sub = last.Result.StartsWith("died", StringComparison.Ordinal)
+            ? Lang.T("死亡于第 {0} 块", last.EndFloor) + Gap + Lang.T("进度 {0}%", (Progress(last) * 100).ToString("0.0", CultureInfo.InvariantCulture))
+            : last.Accuracy > 0 ? Lang.T("已通关") + Gap + Lang.T("准确率") + " " + (last.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%" : Lang.T("已通关");
+        var key = ReplayController.Hotkey != KeyCode.None ? KeyBindings.Display(Main.Settings.ReplayHotkey.Trim()) : string.Empty;
+        var titleSize = Font(15);
+        var keySize = Font(11.5f);
+        var subSize = Font(11.5f);
+        var titleWidth = MeasureText(title, titleSize, WindowSkin.Face.Body, true).x;
+        var keyWidth = key.Length > 0 ? MeasureText(key, keySize, WindowSkin.Face.Display, true).x + S(20) : 0;
+        var h = S(46);
+        var w = S(18) + S(11) + S(10) + titleWidth + (keyWidth > 0 ? S(10) + keyWidth + S(8) : S(18));
+        var lift = S(8) * (1 - ease);
+        var r = new Rect(area.center.x - (w / 2), area.yMax - S(96) - h + lift, w, h);
+        _hintRect = r;
+        var hover = Hover(r);
+        var ink = new Color(0.1f, 0.05f, 0.01f);
+        WindowSkin.Alpha = ease;
+        WindowSkin.Glow(new Rect(r.x - S(18), r.y - S(14), r.width + S(36), r.height + S(28)), new Color(Accent.r, Accent.g, Accent.b, hover ? 0.6f : 0.42f));
+        WindowSkin.Shadow(r, S(20), 0.5f, S(6));
+        WindowSkin.Fill(r, hover ? Accent2 : Accent, h / 2);
+        WindowSkin.Icon(new Vector2(r.x + S(18) + S(5.5f), r.center.y), S(15), "play", ink);
+        var textX = r.x + S(18) + S(11) + S(10);
+        Text(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
+        if (keyWidth > 0)
+        {
+            var cap = new Rect(r.xMax - S(8) - keyWidth, r.center.y - S(15), keyWidth, S(30));
+            WindowSkin.Fill(cap, new Color(ink.r, ink.g, ink.b, 0.18f), S(15));
+            WindowSkin.Stroke(cap, new Color(ink.r, ink.g, ink.b, 0.28f), S(1), S(15));
+            Text(cap, key, keySize, ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+        }
+
+        var subWidth = MeasureText(sub, subSize).x;
+        Text(new Rect(area.center.x - (subWidth / 2) - S(2), r.yMax + S(8), subWidth + S(4), S(18)), sub, subSize, Text2);
+        if (Clicked(r))
+        {
+            ReplayController.StartLast();
+        }
     }
+
+    private static double Progress(ReplayRecording recording) =>
+        recording.FloorCount > 1 ? Math.Min(1, recording.EndFloor / (double)(recording.FloorCount - 1)) : 0;
 
     private void DrawNotice(Rect area, string text)
     {

@@ -10,7 +10,7 @@ namespace RhythmHint;
 
 /// <summary>
 /// 设置窗口：回放这一类（试验性，2.0.0 起；回放本身见 Mod 的 Replay/）。上面是回放库（按关卡分组，新的在前，
-/// 现在所在这一关的每一局能直接观看），下面左边保存（自动保存、回放文件夹），右边快捷键（观看刚才这一局的键、回放中的按键）。
+/// 每一局随时都能观看：不在那一关时先载入那一关，2026-12-09 用户要求），下面左边保存（自动保存、回放文件夹），右边快捷键（观看刚才这一局的键、回放中的按键）。
 /// 首页另有「最近一局」拼板，「遇到问题」里有「刚才哪里出错了」。
 /// </summary>
 internal sealed partial class SettingsWindow
@@ -26,7 +26,7 @@ internal sealed partial class SettingsWindow
     /// <summary>正在录观看回放的快捷键（游戏这时收不到按键）。</summary>
     private bool RecordingReplayKey => _recordingReplayKey && GameInputBlock.Ready;
 
-    /// <summary>现在在自制关卡里时那一关的文件，不在关卡里为空：回放只能在那一关里播。</summary>
+    /// <summary>现在在自制关卡里时那一关的文件，不在关卡里为空（回放库里给这一关标「当前关卡」）。</summary>
     private static string CurrentReplayLevel => ReplayController.State.Length > 0 ? ReplayController.LevelPath : string.Empty;
 
     private void ReplayPage(Settings s)
@@ -49,9 +49,9 @@ internal sealed partial class SettingsWindow
         _ui.BeginCard("replayKeys", "keyboard", Lang.T("快捷键"), stretch: true);
         ReplayHotkeyRow(s);
         var watch = Lang.T("观看这一局");
-        var level = CurrentReplayLevel;
-        r = _ui.Row("play", Lang.T("观看刚才这一局"), level.Length > 0 ? null : Lang.T("进入关卡后可用。"), Ui.ButtonWidth(watch, "play"), 36, id: "watchlast");
-        if (level.Length > 0 && _ui.Button("watchLast", r, watch, "play", ButtonKind.Primary))
+        var any = ReplayRecorder.Last != null || ReplayLibrary.List(ReplayRecorder.ReplayFolder, 1).Count > 0;
+        r = _ui.Row("play", Lang.T("观看刚才这一局"), any ? Lang.T("不在那一关时先载入那一关。") : Lang.T("尚无回放。"), Ui.ButtonWidth(watch, "play"), 36, id: "watchlast");
+        if (any && ReplayPatches.PlayReady && _ui.Button("watchLast", r, watch, "play", ButtonKind.Primary))
         {
             Close();
             ReplayController.StartLast();
@@ -72,7 +72,7 @@ internal sealed partial class SettingsWindow
             : folder;
     }
 
-    /// <summary>回放库：按关卡分组（最近玩过的关卡在前），每组列最近几局；现在所在这一关的那一组能直接观看。</summary>
+    /// <summary>回放库：按关卡分组（最近玩过的关卡在前），每组列最近几局，每一局都能观看。</summary>
     private void LibraryCard()
     {
         _ui.BeginCard("library", "repeat", Lang.T("回放库"), note: Lang.T("按关卡分组，新的在前。"));
@@ -109,7 +109,7 @@ internal sealed partial class SettingsWindow
             Ui.Chip(new Vector2(x, head.y + 6), count);
             for (var i = 0; i < group.Count && i < LibraryRunsPerGroup; i++)
             {
-                RunRow("run" + g + "_" + i, group[i], current && ReplayPatches.PlayReady);
+                RunRow("run" + g + "_" + i, group[i], ReplayPatches.PlayReady);
             }
 
             _ui.Gap(8);
