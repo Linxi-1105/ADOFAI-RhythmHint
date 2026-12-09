@@ -330,19 +330,41 @@ public sealed class SettingsFileTests : IDisposable
         Assert.True(load.Value.MigrateDefaults()); // 新装：第一次启动记下默认值版本
     }
 
+    // 2026-12-08 起默认值版本是 3（显示完美判定改成默认开），1.5.x 以前的设置文件都还要迁移一次
     [Theory]
-    [InlineData("v1.2.1/default.xml", 130, true)] // 1.2.x 的老默认 165 换成新默认
-    [InlineData("v1.2.1/custom.xml", 180, true)] // 自己调过的不动
-    [InlineData("v1.3.0/default.xml", 130, false)]
-    [InlineData("v1.3.1/custom.xml", 180, false)]
-    public void OldDefaultsMigrateOnce(string sample, int reset, bool migrates)
+    [InlineData("v1.2.1/default.xml", 130)] // 1.2.x 的老默认 165 换成新默认
+    [InlineData("v1.2.1/custom.xml", 180)] // 自己调过的不动
+    [InlineData("v1.3.0/default.xml", 130)]
+    [InlineData("v1.3.1/custom.xml", 180)]
+    public void OldDefaultsMigrateOnce(string sample, int reset)
     {
         var settings = SettingsFile.Load<Settings>(Copy(sample), Now).Value;
 
-        Assert.Equal(migrates, settings.MigrateDefaults());
+        Assert.True(settings.MigrateDefaults());
         Assert.Equal(reset, settings.ResetWindowMs);
         Assert.False(settings.MigrateDefaults());
     }
+
+    // 2026-12-08 用户：显示完美判定默认开启。1.5.0、1.5.1 默认关，老设置文件里还是关的换成开，只换一次
+    [Theory]
+    [InlineData("v1.2.1/default.xml")] // 那时还没有这个字段
+    [InlineData("v1.3.2/custom.xml")]
+    [InlineData("v1.5.0/default.xml")] // 关着（旧默认）
+    [InlineData("v1.5.0/custom.xml")] // 本来就开着
+    public void PerfectJudgmentsTurnOnOnce(string sample)
+    {
+        var settings = SettingsFile.Load<Settings>(Copy(sample), Now).Value;
+
+        Assert.True(settings.MigrateDefaults());
+        Assert.True(settings.ShowPerfectJudgments);
+
+        settings.ShowPerfectJudgments = false; // 迁移之后玩家自己关掉的，不再改回去
+        Assert.False(settings.MigrateDefaults());
+        Assert.False(settings.ShowPerfectJudgments);
+    }
+
+    [Fact]
+    public void NewInstallShowsPerfectJudgments() => Assert.True(new Settings().ShowPerfectJudgments);
 
     // ---------- 读完修正（Normalize） ----------
 

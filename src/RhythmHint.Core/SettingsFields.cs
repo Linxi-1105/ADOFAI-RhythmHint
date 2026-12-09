@@ -80,8 +80,11 @@ public sealed partial class Settings
     /// </summary>
     public bool ShowJudgments = true;
 
-    /// <summary>判定提示里完美的也显示（默认只显示不完美的：大部分按键都是完美，全写出来太密）。</summary>
-    public bool ShowPerfectJudgments;
+    /// <summary>
+    /// 判定提示里完美的也显示。1.5.0、1.5.1 默认关（只显示不完美的，怕太密），2026-12-08 用户改成默认开；
+    /// 老设置文件里还是关的由 <see cref="MigrateDefaults"/> 换成开一次。
+    /// </summary>
+    public bool ShowPerfectJudgments = true;
 
     /// <summary>四轨面板放在屏幕右边（默认左边）。</summary>
     public bool LanesOnRight;
@@ -283,20 +286,22 @@ public sealed partial class Settings
     /// <summary>
     /// 默认值改过时，把老设置文件里的旧默认换成新默认，每次改动只换一次（之后玩家自己调的不动）。返回有没有改。
     /// 2：主手重置间隔默认 165 → 130 ms，还是 165 的换成 130。（1 是 1.3.0 测试版里已删掉的拍点交替用过的，跳过）
+    /// 3：显示完美判定默认关 → 开（2026-12-08 用户），还是关的换成开。
     /// </summary>
     public bool MigrateDefaults()
     {
-        if (DefaultsRevision >= 2)
+        if (DefaultsRevision >= 3)
         {
             return false;
         }
 
-        if (ResetWindowMs == 165)
+        if (DefaultsRevision < 2 && ResetWindowMs == 165)
         {
             ResetWindowMs = 130;
         }
 
-        DefaultsRevision = 2;
+        ShowPerfectJudgments = true;
+        DefaultsRevision = 3;
         return true;
     }
 

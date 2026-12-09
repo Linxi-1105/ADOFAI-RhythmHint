@@ -29,7 +29,7 @@ public static class Main
         if (Settings.MigrateDefaults())
         {
             Settings.Save(modEntry);
-            modEntry.Logger.Log($"设置：默认值已更新（主手重置间隔 {Settings.ResetWindowMs} 毫秒）");
+            modEntry.Logger.Log($"设置：默认值已更新（主手重置间隔 {Settings.ResetWindowMs} 毫秒，显示完美判定 {(Settings.ShowPerfectJudgments ? "开" : "关")}）");
         }
 
         modEntry.OnToggle = OnToggle;
