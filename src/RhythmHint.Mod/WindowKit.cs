@@ -52,6 +52,7 @@ internal sealed class Ui
     private readonly Dictionary<string, float> _measured = new();
     private readonly Stack<Block> _blocks = new();
     private readonly Stack<Group> _groups = new();
+    private readonly Stack<(string Key, float Top, float Width, Rect Art)> _splits = new();
 
     /// <summary>当前这一栏的左边、宽度和游标（往下排）。</summary>
     public float X { get; set; }
@@ -71,6 +72,43 @@ internal sealed class Ui
 
     /// <summary>最近一行（<see cref="Row"/>）的整行矩形：开关行点整行都能切换。</summary>
     public Rect LastRow { get; private set; }
+
+    /// <summary>这一页控件的主色（2026-12-09 设置窗口改版：每一类设置一种颜色，开关、滑块、选中的卡片跟着这一类的颜色）。</summary>
+    public Color Hue { get; set; } = Accent;
+
+    /// <summary>主色亮一档（选中的字、悬停）。</summary>
+    public Color HueLight => Color.Lerp(Hue, Color.white, 0.22f);
+
+    /// <summary>
+    /// 要闪一下的那一行（从搜索结果、「遇到问题」跳过来）：id 和控件的 id 一样，闪到 <see cref="FlashUntil"/>。
+    /// 画到这一行时记下它在滚动区里的位置（<see cref="FlashContentY"/>），页面据此滚过去。
+    /// </summary>
+    public HashSet<string> FlashIds { get; } = new();
+
+    public float FlashUntil { get; set; }
+
+    /// <summary>这一帧画到要闪的那一行时，它在滚动内容里的纵坐标；没画到为 null。</summary>
+    public float? FlashContentY { get; private set; }
+
+    /// <summary>接下来画的几行改的是后方哪一块（悬停时在后方描出来）。</summary>
+    public OverlayPart Point { get; set; }
+
+    /// <summary>这一帧鼠标停在哪一块对应的行上。</summary>
+    public OverlayPart Pointed { get; private set; }
+
+    // 当前组（滚动区、折叠段）的原点在滚动区可见范围里的纵坐标、滚动区已滚过的距离：算闪烁那一行在内容里的位置
+    private float _originY;
+    private float _scrolled;
+
+    // 两列：开始时的游标、每列不算拉伸的末尾、这一列拉伸过的高度
+    private string _columns = string.Empty;
+    private float _colTop;
+    private float _colX;
+    private float _colWidth;
+    private float _colGap;
+    private float _colStretch;
+    private float _colEnd0;
+    private float _colActual0;
 
     private string Key(string id) => Scope + id;
 
@@ -160,7 +198,7 @@ internal sealed class Ui
     /// note 是标题旁边的一句灰色说明，放不下时换到标题下面。
     /// </summary>
     public void BeginCard(string id, string? icon = null, string? title = null, Color? fill = null, Color? border = null, Color? bar = null,
-        string? note = null)
+        string? note = null, bool stretch = false)
     {
         var key = Key("card:" + id);
         var top = Y;
@@ -174,7 +212,7 @@ internal sealed class Ui
             Fill(new Rect(r.x, r.y, 3, r.height), color, new Vector4(12, 0, 0, 12));
         }
 
-        _blocks.Push(new Block(key, top));
+        _blocks.Push(new Block(key, top) { Stretch = stretch });
         if (title == null)
         {
             Gap(4);
@@ -212,15 +250,133 @@ internal sealed class Ui
     {
         Gap(4);
         var b = _blocks.Pop();
-        _measured[b.Key] = Y - b.Top;
+        var natural = Y - b.Top;
+        var height = natural;
+        if (b.Stretch && _columns.Length > 0 && _measured.TryGetValue(Key("cols:" + _columns), out var tall))
+        {
+            // 两列里这一列的最后一张卡片拉长到和另一列一样高（上一帧量到的高度，不算拉长的部分，免得只增不减）
+            height = Mathf.Max(natural, _colTop + tall - CardGap - b.Top);
+            _colStretch += height - natural;
+            Y = b.Top + height;
+        }
+
+        _measured[b.Key] = height;
         Gap(CardGap);
+    }
+
+    /// <summary>
+    /// 开始并排两列（和 <see cref="NextColumn"/>、<see cref="EndColumns"/> 配对）：当前宽度对半分，先排左列。
+    /// 每列最后一张卡片用 BeginCard(stretch: true) 时拉长到两列一样高，底边对齐。不能嵌套。
+    /// </summary>
+    public void BeginColumns(string id, float gap = CardGap)
+    {
+        _columns = id;
+        _colTop = Y;
+        _colX = X;
+        _colWidth = Width;
+        _colGap = gap;
+        _colStretch = 0;
+        Width = (Width - gap) / 2;
+    }
+
+    public void NextColumn()
+    {
+        _colEnd0 = Y - _colStretch;
+        _colActual0 = Y;
+        _colStretch = 0;
+        X = _colX + Width + _colGap;
+        Y = _colTop;
+    }
+
+    public void EndColumns()
+    {
+        var end1 = Y - _colStretch;
+        _measured[Key("cols:" + _columns)] = Mathf.Max(_colEnd0, end1) - _colTop;
+        Y = Mathf.Max(_colActual0, Y);
+        X = _colX;
+        Width = _colWidth;
+        _columns = string.Empty;
+    }
+
+    /// <summary>
+    /// 卡片里左右分栏：左边排设置行，右边一张插图（宽 artWidth、按 aspect 定高，不留黑边）。返回插图的矩形，调用方自己画；和 <see cref="EndSplit"/> 配对。
+    /// 行比插图高时插图上下居中（用上一帧量到的行高）。
+    /// </summary>
+    public Rect BeginSplit(string id, float artWidth, float aspect, float gap = 22)
+    {
+        var key = Key("split:" + id);
+        _measured.TryGetValue(key, out var rows);
+        var h = artWidth / aspect;
+        var art = new Rect(X + Width - Pad - artWidth, Y + Mathf.Max(12, (rows - h) / 2), artWidth, h);
+        _splits.Push((key, Y, Width, art));
+        Width -= artWidth + gap;
+        return art;
+    }
+
+    public void EndSplit()
+    {
+        var (key, top, width, art) = _splits.Pop();
+        _measured[key] = Y - top;
+        Width = width;
+        Y = Mathf.Max(Y, art.yMax + 12);
+    }
+
+    /// <summary>
+    /// 一行画完时调用：鼠标停在这一行上时记下它改的是后方哪一块（<see cref="Point"/>）；它是要闪的那一行时画一圈闪烁、记下位置。
+    /// 自己排的行（不经过 <see cref="Row"/>）也调它。
+    /// </summary>
+    public void Mark(string? id, Rect r)
+    {
+        if (Point != OverlayPart.None && Over(r))
+        {
+            Pointed = Point;
+        }
+
+        if (id == null || Time.unscaledTime > FlashUntil || !FlashIds.Contains(id))
+        {
+            return;
+        }
+
+        FlashContentY = Mathf.Min(FlashContentY ?? float.MaxValue, _originY + r.y + _scrolled);
+        var left = Mathf.Clamp01((FlashUntil - Time.unscaledTime) / 0.6f);
+        var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 7f));
+        var box = new Rect(r.x + 4, r.y + 3, r.width - 8, r.height - 6);
+        Fill(box, With(Hue, left * (0.08f + (0.1f * pulse))), 9);
+        Stroke(box, With(Hue, left * (0.45f + (0.4f * pulse))), 1.5f, 9);
+    }
+
+    /// <summary>
+    /// 输入框（搜索）：IMGUI 的 TextField，字体跟窗口一样，光标和选中的底色用主色。focused 是这一帧有没有键盘焦点。
+    /// 打字时游戏收不到按键靠 <see cref="GameInputBlock"/>；补丁没装上时调用方不放输入框。
+    /// </summary>
+    public string TextField(string name, Rect r, string text, int size, out bool focused)
+    {
+        var result = text;
+        if (Interactive)
+        {
+            GUI.SetNextControlName(name);
+            var skin = GUI.skin.settings;
+            var (cursor, selection) = (skin.cursorColor, skin.selectionColor);
+            skin.cursorColor = Hue;
+            skin.selectionColor = With(Hue, 0.35f);
+            result = GUI.TextField(r, text, InputStyle(size, Text));
+            skin.cursorColor = cursor;
+            skin.selectionColor = selection;
+        }
+        else
+        {
+            Label(r, text, size, Text);
+        }
+
+        focused = Interactive && GUI.GetNameOfFocusedControl() == name;
+        return result;
     }
 
     /// <summary>
     /// 卡片里的一行：左边图标、名字和一句说明（可没有），右边留给控件，返回控件的矩形（右对齐、上下居中）。
     /// 名字和说明在左边那一栏里换行，英文、韩文长一些也放得下。
     /// </summary>
-    public Rect Row(string? icon, string title, string? sub, float controlWidth, float controlHeight, string? tag = null, Color? tagColor = null)
+    public Rect Row(string? icon, string title, string? sub, float controlWidth, float controlHeight, string? tag = null, Color? tagColor = null, string? id = null)
     {
         var textX = X + Pad + (icon != null ? 34 : 0);
         var textW = Width - (textX - X) - Pad - controlWidth - (controlWidth > 0 ? 18 : 0);
@@ -231,6 +387,7 @@ internal sealed class Ui
         var content = titleH + (subH > 0 ? subH + 2 : 0);
         var r = Take(Mathf.Max(RowMin, Mathf.Max(content, controlHeight) + 20));
         LastRow = r;
+        Mark(id, r);
         if (_blocks.Count > 0)
         {
             var block = _blocks.Peek();
@@ -288,7 +445,8 @@ internal sealed class Ui
         var t = Motion.Ease(key + ":t", open ? 1 : 0, 0.26f);
         _measured.TryGetValue(key, out var height);
         var visible = new Rect(X, Y, Width, Mathf.Round(height * t));
-        _groups.Push(new Group(key, X, Y + visible.height, Clip, Alpha, visible.position, t));
+        _groups.Push(new Group(key, X, Y + visible.height, Clip, Alpha, visible.position, t) { OriginY = _originY });
+        _originY += visible.y;
         GUI.BeginGroup(visible);
         Clip = Intersect(new Rect(Clip.x - visible.x, Clip.y - visible.y, Clip.width, Clip.height), new Rect(0, 0, visible.width, visible.height));
         X -= visible.x;
@@ -302,6 +460,13 @@ internal sealed class Ui
     {
         _groups.Clear();
         _blocks.Clear();
+        _splits.Clear();
+        Pointed = OverlayPart.None;
+        Point = OverlayPart.None;
+        FlashContentY = null;
+        _originY = 0;
+        _scrolled = 0;
+        _columns = string.Empty;
     }
 
     /// <summary>
@@ -326,6 +491,7 @@ internal sealed class Ui
     {
         var g = _groups.Pop();
         _measured[g.Key] = Y;
+        _originY = g.OriginY;
         GUI.EndGroup();
         X = g.X;
         Y = g.After;
@@ -358,7 +524,9 @@ internal sealed class Ui
         }
 
         var shown = Motion.Ease(key, target, 0.14f);
-        _groups.Push(new Group(key, X, Y, Clip, Alpha, viewport.position, shown) { Width = Width, Viewport = viewport, Max = max });
+        _groups.Push(new Group(key, X, Y, Clip, Alpha, viewport.position, shown) { Width = Width, Viewport = viewport, Max = max, OriginY = _originY });
+        _originY = 0;
+        _scrolled = shown;
         GUI.BeginGroup(viewport);
         Clip = Intersect(new Rect(Clip.x - viewport.x, Clip.y - viewport.y, Clip.width, Clip.height), new Rect(0, 0, viewport.width, viewport.height));
         X = padX;
@@ -372,6 +540,7 @@ internal sealed class Ui
         var shown = g.T;
         _measured[g.Key] = Y + shown + padBottom;
         DrawScrollbar(g);
+        _originY = g.OriginY;
         GUI.EndGroup();
         X = g.X;
         Y = g.After;
@@ -443,7 +612,7 @@ internal sealed class Ui
     /// <summary>一行：名字和开关。点整行都能切换（和以前一样，点名字也行）。</summary>
     public bool Switch(string id, string? icon, string title, string? sub, bool value, string? tag = null)
     {
-        var r = Row(icon, title, sub, 44, 24, tag);
+        var r = Row(icon, title, sub, 44, 24, tag, id: id);
         return SwitchControl(id, r, LastRow, value);
     }
 
@@ -458,7 +627,7 @@ internal sealed class Ui
         var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 4.6f, 0.62f);
         var hover = Hover("sw:" + id, hit);
         var on = Mathf.Clamp01(t);
-        var track = Mix(Mix(Border2, Accent, on), Color.white, hover * 0.07f);
+        var track = Mix(Mix(Border2, Hue, on), Color.white, hover * 0.07f);
         Fill(r, track, r.height / 2);
         var knobW = 18 + (pressed ? 5 : 0);
         var x = Mathf.LerpUnclamped(r.x + 3, r.xMax - 3 - knobW, t);
@@ -505,13 +674,13 @@ internal sealed class Ui
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(new Rect(pill.x, pill.y + 1, pill.width, pill.height), With(Color.black, 0.25f), 7);
             Fill(pill, Surface3, 7);
-            Stroke(pill, With(Accent, 0.55f), 1, 7);
+            Stroke(pill, With(Hue, 0.55f), 1, 7);
         }
 
         for (var i = 0; i < labels.Length; i++)
         {
             var hover = Hover("seg:" + id + i, items[i]);
-            var color = i == selected ? Accent2 : Mix(Text2, Text, hover);
+            var color = i == selected ? HueLight : Mix(Text2, Text, hover);
             Label(items[i], labels[i], 14, color, bold: i == selected, anchor: TextAnchor.MiddleCenter);
         }
 
@@ -521,7 +690,7 @@ internal sealed class Ui
     /// <summary>一行：名字和分段选择。</summary>
     public int Choice(string id, string? icon, string title, string? sub, int selected, params string[] options)
     {
-        var r = Row(icon, title, sub, SegmentedWidth(options), 36);
+        var r = Row(icon, title, sub, SegmentedWidth(options), 36, id: id);
         return Segmented(id, r, options, selected);
     }
 
@@ -529,10 +698,16 @@ internal sealed class Ui
     public bool Choice(string id, string? icon, string title, string? sub, bool value, string no, string yes) =>
         Choice(id, icon, title, sub, value ? 1 : 0, no, yes) == 1;
 
-    /// <summary>一行：名字和滑块。</summary>
+    /// <summary>这一行的 id 是不是正要闪的（从搜索、遇到问题跳过来），用来自动展开它所在的折叠段。</summary>
+    public bool Flashing(params string[] ids) => Time.unscaledTime < FlashUntil && Array.Exists(ids, FlashIds.Contains);
+
+    /// <summary>让滚动区滚到内容里的 y（下一帧起平滑滚过去）。</summary>
+    public void ScrollTo(string id, float y) => _measured["scroll:" + id + ":target"] = Mathf.Max(0, y);
+
+    /// <summary>一行：名字和滑块。窄的地方（两列、拼板）滑块跟着缩短，名字至少留四成宽。</summary>
     public float Slider(string id, string? icon, string title, string? sub, float value, float min, float max, float step, Func<float, string> format)
     {
-        var r = Row(icon, title, sub, SliderWidth, 30);
+        var r = Row(icon, title, sub, Mathf.Min(SliderWidth, (Width - (Pad * 2)) * 0.58f), 30, id: id);
         return Slider(id, r, value, min, max, step, format);
     }
 
@@ -624,9 +799,9 @@ internal sealed class Ui
         var hover = dragging ? 1 : Hover("sl:" + id, track);
         var line = new Rect(track.x, cy - 2, track.width, 4);
         Fill(line, Border2, 2);
-        Fill(new Rect(line.x, line.y, line.width * shown, 4), Accent, 2);
+        Fill(new Rect(line.x, line.y, line.width * shown, 4), Hue, 2);
         var knob = new Vector2(track.x + (track.width * shown), cy);
-        Circle(knob, 8 + (hover * 5), With(Accent, 0.25f * hover));
+        Circle(knob, 8 + (hover * 5), With(Hue, 0.25f * hover));
         Circle(new Vector2(knob.x, knob.y + 1), 8, With(Color.black, 0.35f));
         Circle(knob, 8 + (hover * 0.8f), Color.white);
 
@@ -660,8 +835,8 @@ internal sealed class Ui
         switch (kind)
         {
             case ButtonKind.Primary:
-                Glow(new Rect(body.x - 18, body.y - 6, body.width + 36, body.height + 30), With(Accent, 0.22f + (0.14f * hover)));
-                Fill(body, Mix(Accent, Accent2, hover), 9);
+                Glow(new Rect(body.x - 18, body.y - 6, body.width + 36, body.height + 30), With(Hue, 0.22f + (0.14f * hover)));
+                Fill(body, Mix(Hue, HueLight, hover), 9);
                 text = Ink;
                 break;
             case ButtonKind.Ghost:
@@ -786,11 +961,11 @@ internal sealed class Ui
         var card = new Rect(r.x, r.y - lift, r.width, r.height);
         if (sel > 0)
         {
-            Stroke(new Rect(card.x - 4, card.y - 4, card.width + 8, card.height + 8), With(Accent, 0.12f * sel), 4, 15);
+            Stroke(new Rect(card.x - 4, card.y - 4, card.width + 8, card.height + 8), With(Hue, 0.12f * sel), 4, 15);
         }
 
-        Fill(card, Mix(Mix(Surface2, Surface3, hover), new Color(0.145f, 0.133f, 0.122f), sel), 11);
-        Stroke(card, Mix(Mix(Border, Border2, hover), Accent, sel), 1 + (sel * 0.6f), 11);
+        Fill(card, Mix(Mix(Surface2, Surface3, hover), Mix(Surface2, Hue, 0.08f), sel), 11);
+        Stroke(card, Mix(Mix(Border, Border2, hover), Hue, sel), 1 + (sel * 0.6f), 11);
         var y = card.y + 12;
         if (artHeight > 0 && art != null)
         {
@@ -812,7 +987,7 @@ internal sealed class Ui
         if (pop > 0.01f)
         {
             var c = new Vector2(card.xMax - 20, card.y + 20);
-            Circle(c, 11 * pop, Accent);
+            Circle(c, 11 * pop, Hue);
             Icon(c, 14 * pop, "check", Ink);
         }
 
@@ -848,14 +1023,14 @@ internal sealed class Ui
         var hover = state == KeyState.Blocked ? 0 : Hover("kc:" + id, r);
         var sel = Motion.Ease(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, 0.14f);
         var sink = pressed ? 2 : 0;
-        Fill(new Rect(r.x, r.y + 3, r.width, r.height - 3), Mix(new Color(0.09f, 0.1f, 0.11f), new Color(0.6f, 0.28f, 0.08f), sel), 7);
+        Fill(new Rect(r.x, r.y + 3, r.width, r.height - 3), Mix(new Color(0.09f, 0.1f, 0.11f), Color.Lerp(Hue, Color.black, 0.55f), sel), 7);
         var face = new Rect(r.x, r.y + sink, r.width, r.height - 3);
-        Fill(face, Mix(Mix(Surface3, new Color(0.2f, 0.22f, 0.25f), hover), Accent, sel), 7);
+        Fill(face, Mix(Mix(Surface3, new Color(0.2f, 0.22f, 0.25f), hover), Hue, sel), 7);
         Stroke(face, With(Color.white, 0.05f + (0.05f * hover)), 1, 7);
         var color = state switch
         {
             KeyState.Selected => Ink,
-            KeyState.InUse => Accent2,
+            KeyState.InUse => HueLight,
             KeyState.Blocked => With(Text3, 0.55f),
             _ => Text,
         };
@@ -883,6 +1058,9 @@ internal sealed class Ui
         public float Top { get; }
 
         public int Rows { get; set; }
+
+        /// <summary>两列里拉长到和另一列一样高。</summary>
+        public bool Stretch { get; set; }
     }
 
     /// <summary>折叠段或滚动区：进去前的游标、可见区和透明度，出来时还原。</summary>
@@ -920,5 +1098,8 @@ internal sealed class Ui
         public Rect Viewport { get; set; }
 
         public float Max { get; set; }
+
+        /// <summary>进去前的 <see cref="Ui._originY"/>。</summary>
+        public float OriginY { get; set; }
     }
 }

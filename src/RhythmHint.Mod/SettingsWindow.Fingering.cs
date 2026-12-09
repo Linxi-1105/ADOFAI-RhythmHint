@@ -1,12 +1,12 @@
+using System;
 using System.Globalization;
-using System.Linq;
 using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
 
 namespace RhythmHint;
 
-/// <summary>设置窗口：排键和专属手序两页。键数、键位和快捷键在 SettingsWindow.Keys.cs。</summary>
+/// <summary>设置窗口：排键和专属手序两类的详情页。键数、键位和快捷键在 SettingsWindow.Keys.cs。</summary>
 internal sealed partial class SettingsWindow
 {
     /// <summary>多押里相邻两块最多隔多久（毫秒）：平常、谱面为此加速时。只读 FingeringOptions 的默认值，不在设置里调。</summary>
@@ -14,43 +14,58 @@ internal sealed partial class SettingsWindow
 
     private static readonly int MaxChordGapMs = Mathf.RoundToInt((float)(new FingeringOptions().ChordMaxGap * 1000));
 
-    private bool _advanced; // 「高级参数」展开了没有
-
     /// <summary>间隔（毫秒）相当于多少 BPM 的直线：180° 直线每块砖一拍，BPM = 60000 / 毫秒。</summary>
     private static int StraightBpm(int ms) => Mathf.RoundToInt(60000f / Mathf.Max(1, ms));
 
+    private static (string Main, string Other, string Right, string Left) Hands(Settings s)
+    {
+        var (right, left) = (Lang.T("右手"), Lang.T("左手"));
+        return s.LeftHanded ? (left, right, right, left) : (right, left, right, left);
+    }
+
     // ---------- 排键 ----------
 
+    /// <summary>
+    /// 排键：排法四张卡片（交替优先的参数在下面展开）、节奏分界（设置左、刻度尺右）、惯用手与多押（设置左、键位图右），
+    /// 轮指和几个毫秒参数收在「更多设置」。按拍分手不读节奏分界、多押前后让手、同键最短间隔，选它时这几项收起（2026-11-26 用户）。
+    /// </summary>
     private void RulesPage(Settings s, Overlay overlay)
     {
-        PageHeader(Page.Rules, Lang.T("自动排键只看本关的砖块间隔，不针对任何谱面特化；修改后立即重新排键。"));
-        var (right, left) = (Lang.T("右手"), Lang.T("左手"));
-        var (main, other) = s.LeftHanded ? (left, right) : (right, left);
+        var (main, other, right, left) = Hands(s);
+        _ui.Point = OverlayPart.Lanes;
         StyleCard(s, main, other);
 
-        // 按拍分手（Linxi-1105）用自己写死的间隔，不读节奏分界、多押前后让手、同键最短间隔：选它时这几项收起来不显示（2026-11-26 用户）
         var ownGaps = s.ActiveStyle == FingeringStyle.SteadyHands;
         if (_ui.BeginFold("rhythmCard", !ownGaps))
         {
-            RhythmCard(s, main);
+            // 节奏分界：2026-11-25 用户让放在外面，单手连点跟不上时第一个要调的就是它
+            _ui.BeginCard("rhythm", "gauge", Lang.T("节奏分界"));
+            var ruler = _ui.BeginSplit("rhythm", 420, 420f / 104f);
+            var alternate = Lang.T("左右交替");
+            SettingsArt.Ruler(ruler, s.ResetWindowMs, s.UseRoll ? Lang.T("同手轮指") : alternate, alternate, Lang.T("{0}食指单点", main), Lang.T("相邻两块砖的间隔"));
+            s.ResetWindowMs = _ui.SliderInt("reset", "clock", Lang.T("换手间隔"),
+                Lang.T("两下间隔超过此值时{0}食指连点，短于此值时左右手交替；当前相当于 {1} BPM 的直线。", main, StraightBpm(s.ResetWindowMs)), s.ResetWindowMs, 100, 300, 5, v => Ms(v));
+            _ui.Hint(Lang.T("单点连打难以跟上时可调大此值，更多音符将改为左右交替。"), 10);
+            _ui.EndSplit();
+            _ui.EndCard();
         }
 
         _ui.EndFold();
 
-        // 惯用手与多押：两个选择 + 键位图（主手橙框、多押用的键蓝光，左撇子是整套左右镜像）。
-        // 原来下面还有一大段说明，键位图已经画清楚了，2026-11-22 重新分组时删掉
+        // 惯用手与多押：两个选择 + 键位图（主手橙框、多押用的键蓝光，左撇子是整套左右镜像）
         _ui.BeginCard("hands", "keyboard", Lang.T("惯用手与多押"));
-        s.LeftHanded = _ui.Choice("hand", "hand", Lang.T("惯用手"), null, s.LeftHanded, right, left);
-        s.ChordsOnOtherHand = _ui.Choice("chordHand", "chord", Lang.T("多押用手"), null, s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
+        var map = _ui.BeginSplit("hands", 420, 420f / 112f);
         var chordLeft = s.LeftHanded != s.ChordsOnOtherHand;
-        var map = _ui.Take(124);
-        SettingsArt.HandMap(new Rect(map.x, map.y + 12, map.width, 104), KeyBindings.Split(s.KeyLabels), s.LeftHanded, chordLeft, left, right, Lang.T("主手"));
-        Legend(Lang.T("主手：慢速单点、停顿后起手"), Lang.T("多押优先使用"));
-        _ui.Gap(8);
+        SettingsArt.HandMap(map, KeyBindings.Split(s.KeyLabels), s.LeftHanded, chordLeft, left, right, Lang.T("主手"));
+        s.LeftHanded = _ui.Choice("hand", "hand", Lang.T("惯用手"), Lang.T("主手：慢速单点、停顿后起手"), s.LeftHanded, right, left);
+        s.ChordsOnOtherHand = _ui.Choice("chordhand", "chord", Lang.T("多押用手"), Lang.T("多押优先使用"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
+        _ui.EndSplit();
         _ui.EndCard();
 
-        AdvancedCard(s, ownGaps);
+        var ids = ownGaps ? new[] { "roll", "outer", "angle" } : new[] { "roll", "outer", "focus", "jack", "angle" };
+        More(Lang.T("轮指{0}", s.UseRoll ? Lang.T("开启") : Lang.T("关闭")), ids, () => AdvancedRows(s, ownGaps));
 
+        _ui.Point = OverlayPart.None;
         var label = Lang.T("重新排键");
         var row = _ui.Take(36);
         if (_ui.Button("rebuild", new Rect(row.x, row.y, Ui.ButtonWidth(label, "refresh"), 36), label, "refresh"))
@@ -60,42 +75,26 @@ internal sealed partial class SettingsWindow
 
         _ui.Gap(10);
         _ui.Feedback(overlay.Feedback, Overlay.RulesArea, 0);
-        _ui.Gap(6);
-        ResetFooter(overlay, "rules", s.ResetFingering, Lang.T("惯用手和多押用手保持不变。"));
     }
 
-    /// <summary>排法：四张卡片（双手稳拍、时间稳拍是 Linxi-1105 的试验性排法）；选了交替优先，它自己的参数在下面展开（左边一道黄条，看得出是它专属的）。</summary>
+    /// <summary>排法：四张卡片一排（按拍分手、右手稳拍是 Linxi-1105 的试验性排法）；选了交替优先，它自己的参数在下面展开（左边一道黄条）。</summary>
     private void StyleCard(Settings s, string main, string other)
     {
         _ui.BeginCard("style", "hand", Lang.T("排法"));
-        // 四种排法排成两行两列，卡片一样高（2026-11-26 用户：下面两张别单独占整行）
-        var options = new[]
+        var styles = new[] { FingeringStyle.TimeReset, FingeringStyle.ReviewPreferenceV1, FingeringStyle.SteadyHands, FingeringStyle.ReviewedTime };
+        var picked = Options("rstyle", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Id: "standard", Style: FingeringStyle.TimeReset, Title: Lang.T("标准"), Tag: Lang.T("默认"), Color: Accent2,
-                Desc: Lang.T("较慢时{0}食指连点，稍快时左右手交替，很快时同一只手几根手指轮流按。适合大多数关卡。", main)),
-            (Id: "alternate", Style: FingeringStyle.ReviewPreferenceV1, Title: Lang.T("交替优先"), Tag: Lang.T("试验性"), Color: Warn,
-                Desc: Lang.T("四五下的快速短串改用左右手食指交替，少用同一只手轮指；多押前后少换手。")),
-            (Id: "steady", Style: FingeringStyle.SteadyHands, Title: Lang.T("按拍分手"), Tag: Lang.T("试验性"), Color: Warn,
-                Desc: Lang.T("按音符落在哪一拍决定用哪只手，让两只手各自打稳自己的节奏。")),
-            (Id: "reviewedTime", Style: FingeringStyle.ReviewedTime, Title: Lang.T("右手稳拍（强弱拍）"), Tag: Lang.T("试验性"), Color: Warn,
-                Desc: Lang.T("{0}跟住均匀的主拍，{1}补主拍之间的音；只看相邻两下隔多久。", main, other)),
-        };
-        var w = (_ui.Width - (Ui.Pad * 2) - 12) / 2;
-        var h = options.Max(o => Ui.OptionHeight(w, o.Desc, 0));
-        for (var i = 0; i < options.Length; i += 2)
+            (Lang.T("标准"), Lang.T("默认"), Lang.T("较慢时{0}食指连点，稍快时左右手交替，很快时同一只手几根手指轮流按。适合大多数关卡。", main), null, s.ActiveStyle == styles[0]),
+            (Lang.T("交替优先"), Lang.T("试验性"), Lang.T("四五下的快速短串改用左右手食指交替，少用同一只手轮指；多押前后少换手。"), null, s.ActiveStyle == styles[1]),
+            (Lang.T("按拍分手"), Lang.T("试验性"), Lang.T("按音符落在哪一拍决定用哪只手，让两只手各自打稳自己的节奏。"), null, s.ActiveStyle == styles[2]),
+            (Lang.T("右手稳拍（强弱拍）"), Lang.T("试验性"), Lang.T("{0}跟住均匀的主拍，{1}补主拍之间的音；只看相邻两下隔多久。", main, other), null, s.ActiveStyle == styles[3]),
+        }, 0, perRow: 2);
+        if (picked >= 0)
         {
-            var row = _ui.Take(h + 8);
-            for (var k = 0; k < 2 && i + k < options.Length; k++)
-            {
-                var o = options[i + k];
-                if (_ui.Option(o.Id, new Rect(row.x + Ui.Pad + (k * (w + 12)), row.y + 4, w, h), s.ActiveStyle == o.Style, o.Title, o.Tag, o.Color, o.Desc, 0, null))
-                {
-                    s.ActiveStyle = o.Style;
-                }
-            }
+            s.ActiveStyle = styles[picked];
         }
 
-        _ui.Gap(12);
+        _ui.Gap(10);
         if (_ui.BeginFold("alternate", s.ActiveStyle == FingeringStyle.ReviewPreferenceV1))
         {
             var (x, width) = (_ui.X, _ui.Width);
@@ -124,19 +123,31 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
-    /// <summary>键位图下面的图例：橙框是主手，蓝光是多押优先用的键。</summary>
-    private void Legend(string mainText, string chordText)
+    /// <summary>「更多设置」里的轮指和几个毫秒参数。</summary>
+    private void AdvancedRows(Settings s, bool ownGaps)
     {
-        var r = _ui.Take(30);
-        var mw = Measure(mainText, 12).x;
-        var cw = Measure(chordText, 12).x;
-        var x = r.center.x - ((mw + cw + 64) / 2);
-        Stroke(new Rect(x, r.y + 9, 11, 11), Accent, 1.5f, 3);
-        Label(new Rect(x + 18, r.y, mw + 2, 28), mainText, 12, Text3);
-        x += mw + 40;
-        Stroke(new Rect(x, r.y + 9, 11, 11), Blue, 1.5f, 3);
-        Label(new Rect(x + 18, r.y, cw + 2, 28), chordText, 12, Text3);
-        _ui.Gap(4);
+        var keys = KeyBindings.Split(s.KeyLabels);
+        s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), s.UseRoll ? null : Lang.T("轮指关闭时只用 {0}、{1}。", KeyBindings.Display(keys[1]), KeyBindings.Display(keys[2])), s.UseRoll);
+        s.OuterRoll = _ui.Switch("outer", "swap", Lang.T("外侧手指先按"), null, s.OuterRoll);
+        if (s.UseRoll)
+        {
+            RollOrder(s, keys);
+        }
+
+        if (!ownGaps)
+        {
+            s.ChordFocusMs = _ui.SliderInt("focus", "chord", Lang.T("多押前后让手"), s.ActiveStyle == FingeringStyle.ReviewPreferenceV1
+                    ? Lang.T("与多押相隔不超过此值的单押交给另一只手，按多押的手专心按多押；交替优先排法下超出换手间隔的部分不起作用；0 为不让手。")
+                    : Lang.T("与多押相隔不超过此值的单押交给另一只手，按多押的手专心按多押；0 为不让手。"),
+                s.ChordFocusMs, 0, 800, 10, v => Ms(v));
+            s.JackWindowMs = _ui.SliderInt("jack", "repeat", Lang.T("同键最短间隔"),
+                Lang.T("同一个键两次按下至少相隔此值；当前相当于 {0} BPM 的直线。", StraightBpm(s.JackWindowMs)), s.JackWindowMs, 50, 300, 5, v => Ms(v));
+        }
+
+        s.ChordAngleDeg = _ui.SliderInt("angle", "angle", Lang.T("合成多押的转角"),
+            Lang.T("相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒（谱面为此加速时为 {1} 毫秒）时，当作同时按下的多押；连续 5 块以上算连打。",
+                CloseChordGapMs, MaxChordGapMs), s.ChordAngleDeg, 0, 60, 1,
+            v => v.ToString(CultureInfo.InvariantCulture) + "°");
     }
 
     /// <summary>轮指顺序：四个键帽中间画箭头（外侧先按 K J D F，食指先按 J K F D；左撇子左右镜像；写玩家自己的键位）。</summary>
@@ -161,119 +172,73 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>
-    /// 节奏分界：色带尺跟着主手重置间隔动。2026-11-22 收进过高级参数，2026-11-25 用户让放回外面：
-    /// 单手连点跟不上时第一个要调的就是它，不能藏起来。
-    /// </summary>
-    private void RhythmCard(Settings s, string main)
-    {
-        _ui.BeginCard("rhythm", "gauge", Lang.T("节奏分界"));
-        var ruler = _ui.Take(118);
-        var alternate = Lang.T("左右交替");
-        SettingsArt.Ruler(new Rect(ruler.x + Ui.Pad, ruler.y + 10, ruler.width - (Ui.Pad * 2), 104), s.ResetWindowMs,
-            s.UseRoll ? Lang.T("同手轮指") : alternate, alternate, Lang.T("{0}食指单点", main), Lang.T("相邻两块砖的间隔"));
-        s.ResetWindowMs = _ui.SliderInt("reset", "clock", Lang.T("换手间隔"),
-            Lang.T("两下间隔超过此值时{0}食指连点，短于此值时左右手交替；当前相当于 {1} BPM 的直线。", main, StraightBpm(s.ResetWindowMs)), s.ResetWindowMs, 100, 300, 5, v => Ms(v));
-        _ui.Hint(Lang.T("单点连打难以跟上时可调大此值，更多音符将改为左右交替。"), 10);
-        _ui.EndCard();
-    }
-
-    /// <summary>
-    /// 不常调的参数收在「高级参数」里，点标题展开（高度和透明度一起动）。2026-11-22 用户嫌排键页太长、找不到东西：
-    /// 轮指原来单占一张卡片，也并进来分组；标题行写轮指开没开，不展开也知道现在的值。节奏分界 2026-11-25 移回外面（<see cref="RhythmCard"/>）。
-    /// </summary>
-    private void AdvancedCard(Settings s, bool ownGaps)
-    {
-        _ui.BeginCard("advanced");
-        var summary = Lang.T("轮指{0}", s.UseRoll ? Lang.T("开启") : Lang.T("关闭"));
-        _advanced = FoldHeader("advanced", "sliders", Lang.T("高级参数"), summary, _advanced);
-        if (_ui.BeginFold("advanced", _advanced))
-        {
-            var keys = KeyBindings.Split(s.KeyLabels);
-            var (x, width) = (_ui.X, _ui.Width);
-            _ui.X += Ui.Pad;
-            _ui.Width -= Ui.Pad * 2;
-
-            _ui.BeginCard("roll", "roll", Lang.T("轮指"), fill: Well);
-            s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), null, s.UseRoll);
-            s.OuterRoll = _ui.Switch("outer", "swap", Lang.T("外侧手指先按"), null, s.OuterRoll);
-            if (s.UseRoll)
-            {
-                RollOrder(s, keys);
-            }
-            else
-            {
-                _ui.Hint(Lang.T("轮指关闭时只用 {0}、{1}。", KeyBindings.Display(keys[1]), KeyBindings.Display(keys[2])));
-            }
-
-            _ui.EndCard();
-
-            _ui.BeginCard("chords", "chord", Lang.T("多押与连按"), fill: Well);
-            if (_ui.BeginFold("ownGaps", !ownGaps))
-            {
-                s.ChordFocusMs = _ui.SliderInt("focus", "chord", Lang.T("多押前后让手"), s.ActiveStyle == FingeringStyle.ReviewPreferenceV1
-                        ? Lang.T("与多押相隔不超过此值的单押交给另一只手，按多押的手专心按多押；交替优先排法下超出换手间隔的部分不起作用；0 为不让手。")
-                        : Lang.T("与多押相隔不超过此值的单押交给另一只手，按多押的手专心按多押；0 为不让手。"),
-                    s.ChordFocusMs, 0, 800, 10, v => Ms(v));
-                s.JackWindowMs = _ui.SliderInt("jack", "repeat", Lang.T("同键最短间隔"),
-                    Lang.T("同一个键两次按下至少相隔此值；当前相当于 {0} BPM 的直线。", StraightBpm(s.JackWindowMs)), s.JackWindowMs, 50, 300, 5, v => Ms(v));
-            }
-
-            _ui.EndFold();
-            s.ChordAngleDeg = _ui.SliderInt("angle", "angle", Lang.T("合成多押的转角"),
-                Lang.T("相邻两块砖的转角不超过此值、且相隔不超过 {0} 毫秒（谱面为此加速时为 {1} 毫秒）时，当作同时按下的多押；连续 5 块以上算连打。",
-                    CloseChordGapMs, MaxChordGapMs), s.ChordAngleDeg, 0, 60, 1,
-                v => v.ToString(CultureInfo.InvariantCulture) + "°");
-            _ui.EndCard();
-
-            _ui.X = x;
-            _ui.Width = width;
-        }
-
-        _ui.EndFold();
-        _ui.EndCard();
-    }
-
     // ---------- 专属手序 ----------
 
+    /// <summary>专属手序：上面编辑入口（缩略图、按钮、手序文件夹），下面左边本关手序、右边使用方法，两列等高。</summary>
     private void CustomPage(Settings s, Overlay overlay)
     {
-        PageHeader(Page.Custom, Lang.T("为某一首歌单独指定每个音符的按键，进入这首歌时自动使用。"));
-        var fingering = overlay.Current.Snapshot?.Fingering;
-        FingeringStatusCard(s, overlay, fingering);
         EditorCard(overlay);
+        _ui.BeginColumns("custom");
+        FingeringStatusCard(s, overlay, overlay.Current.Snapshot?.Fingering);
+        _ui.NextColumn();
         HowToCard();
+        _ui.EndColumns();
+    }
+
+    /// <summary>编辑器入口：示意图、大号「编辑本关手序」、结果说明；同一排是打开手序文件夹、桌面快捷方式。</summary>
+    private void EditorCard(Overlay overlay)
+    {
+        _ui.BeginCard("editor", "edit", Lang.T("编辑本关手序"));
+        var label = Lang.T("编辑本关手序");
+        var message = overlay.EditorMessage;
+        const float artW = 200;
+        var textX = _ui.X + Ui.Pad + artW + 22;
+        var textW = _ui.Width - (textX - _ui.X) - Ui.Pad;
+        var mh = WrappedHeight(message, 13, textW);
+        var r = _ui.Take(Mathf.Max(128, 8 + 46 + 12 + mh + 14 + 36 + 8));
+        SettingsArt.EditorArt(new Rect(r.x + Ui.Pad, r.y + 6, artW, r.height - 12), SettingsArt.KeyLabels(Main.Settings));
+        var y = r.y + 8;
+        var bw = Ui.ButtonWidth(label, "edit", true);
+        if (_ui.Button("open", new Rect(textX, y, bw, 46), label, "edit", ButtonKind.Primary, true))
+        {
+            overlay.OpenEditor();
+        }
+
+        Label(new Rect(textX, y + 58, textW, mh), message, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
+
+        // 桌面快捷方式是 Windows 的 .lnk，别的系统不显示
+        var x = textX;
+        var by = y + 58 + mh + 14;
+        var folder = Lang.T("打开手序文件夹");
+        var fw = Ui.ButtonWidth(folder, "folder");
+        if (_ui.Button("folder", new Rect(x, by, fw, 36), folder, "folder"))
+        {
+            overlay.OpenFingeringFolder();
+        }
+
+        if (Application.platform == RuntimePlatform.WindowsPlayer)
+        {
+            var shortcut = Lang.T("创建桌面快捷方式");
+            if (_ui.Button("shortcut", new Rect(x + fw + 8, by, Ui.ButtonWidth(shortcut, "shortcut"), 36), shortcut, "shortcut"))
+            {
+                overlay.CreateEditorShortcut();
+            }
+        }
+
+        _ui.Mark("edit", r);
+        _ui.Gap(6);
+        _ui.Feedback(overlay.Feedback, Overlay.EditorArea);
+        _ui.EndCard();
     }
 
     /// <summary>本关用的是哪份手序 + 开关；分不清是哪份、或者玩家选过时列出候选（选择按谱面指纹记住）。</summary>
     private void FingeringStatusCard(Settings s, Overlay overlay, FingeringResult? fingering)
     {
-        var label = Lang.T("使用专属手序");
-        var lw = Measure(label, 13).x;
-        var controlW = lw + 14 + 44;
-        var status = overlay.FingeringStatus;
-        var live = fingering != null && fingering.UsedFile.Length > 0;
-
-        _ui.BeginCard("fingering");
-        var textX = _ui.X + Ui.Pad + 54;
-        var textW = _ui.Width - Ui.Pad - 54 - Ui.Pad - controlW - 16;
-        var subH = WrappedHeight(status, 13, textW);
-        var row = _ui.Take(Mathf.Max(76, subH + 50));
-        var tile = new Rect(row.x + Ui.Pad, row.center.y - 20, 40, 40);
-        var t = Motion.Ease("custom:live", live ? 1 : 0, 0.3f);
-        Fill(tile, Mix(Surface3, With(Ok, 0.14f), t), 10);
-        Icon(tile.center, 20, "file", Mix(Text2, Ok, t));
-        var top = row.center.y - ((22 + subH) / 2);
-        Label(new Rect(textX, top, textW, 22), Lang.T("本关手序"), 15, Text, bold: true);
-        Label(new Rect(textX, top + 23, textW, subH), status, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
-        var sw = new Rect(row.xMax - Ui.Pad - 44, row.center.y - 12, 44, 24);
-        Label(new Rect(sw.x - 14 - lw, row.y, lw + 2, row.height), label, 13, Text2);
-        s.UseCustomFingering = _ui.SwitchControl("useCustom", sw, new Rect(sw.x - 14 - lw, sw.y - 6, lw + 58, 36), s.UseCustomFingering);
-
+        _ui.BeginCard("fingering", "file", Lang.T("本关手序"), stretch: true);
+        s.UseCustomFingering = _ui.Switch("usecustom", "file", Lang.T("使用专属手序"), overlay.FingeringStatus, s.UseCustomFingering);
         if (fingering != null && (fingering.Candidates.Count > 0 || fingering.ChosenByPlayer))
         {
-            Fill(new Rect(_ui.X + 1, _ui.Y, _ui.Width - 2, 1), With(Color.white, 0.045f));
-            _ui.Gap(12);
+            _ui.Gap(6);
             for (var i = 0; i < fingering.Candidates.Count; i++)
             {
                 var c = fingering.Candidates[i];
@@ -308,7 +273,7 @@ internal sealed partial class SettingsWindow
         var hover = _ui.Hover(id, item);
         var t = Motion.Ease("custom:" + id, selected ? 1 : 0, 0.18f);
         Fill(item, Mix(Surface2, Surface3, hover), 9);
-        Stroke(item, Mix(Border, With(Accent, 0.6f), t), 1, 9);
+        Stroke(item, Mix(Border, With(_ui.Hue, 0.6f), t), 1, 9);
         var dot = new Vector2(item.x + 22, item.center.y);
         if (icon != null)
         {
@@ -316,8 +281,8 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            WindowSkin.Stroke(new Rect(dot.x - 8, dot.y - 8, 16, 16), Mix(Border2, Accent, t), 2, 8);
-            Circle(dot, 4 * t, Accent);
+            Stroke(new Rect(dot.x - 8, dot.y - 8, 16, 16), Mix(Border2, _ui.Hue, t), 2, 8);
+            Circle(dot, 4 * t, _ui.Hue);
         }
 
         var metaW = meta == null ? 0 : Measure(meta, 12, Face.Mono).x;
@@ -330,50 +295,7 @@ internal sealed partial class SettingsWindow
         return clicked;
     }
 
-    /// <summary>编辑器入口：示意图、大号橙色「编辑本关手序」、说明；下面打开手序文件夹、桌面快捷方式和结果。</summary>
-    private void EditorCard(Overlay overlay)
-    {
-        _ui.BeginCard("editor");
-        var label = Lang.T("编辑本关手序");
-        var message = overlay.EditorMessage;
-        var artW = 170f;
-        var textX = _ui.X + Ui.Pad + artW + 22;
-        var textW = _ui.Width - (textX - _ui.X) - Ui.Pad;
-        var mh = WrappedHeight(message, 13, textW);
-        var r = _ui.Take(Mathf.Max(132, 18 + 46 + 12 + mh + 18));
-        SettingsArt.EditorArt(new Rect(r.x + Ui.Pad, r.y + 14, artW, r.height - 28), SettingsArt.KeyLabels(Main.Settings));
-        var top = r.center.y - ((46 + 12 + mh) / 2);
-        var bw = Ui.ButtonWidth(label, "edit", true);
-        if (_ui.Button("editor", new Rect(textX, top, bw, 46), label, "edit", ButtonKind.Primary, true))
-        {
-            overlay.OpenEditor();
-        }
-
-        Label(new Rect(textX, top + 58, textW, mh), message, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
-
-        // 桌面快捷方式是 Windows 的 .lnk，别的系统不显示
-        var windows = Application.platform == RuntimePlatform.WindowsPlayer;
-        var buttons = windows
-            ? new (string, string?, ButtonKind)[] { (Lang.T("打开手序文件夹"), "folder", ButtonKind.Normal), (Lang.T("创建桌面快捷方式"), "shortcut", ButtonKind.Normal) }
-            : new (string, string?, ButtonKind)[] { (Lang.T("打开手序文件夹"), "folder", ButtonKind.Normal) };
-        Fill(new Rect(_ui.X + 1, _ui.Y, _ui.Width - 2, 1), With(Color.white, 0.045f));
-        _ui.Gap(14);
-        switch (_ui.Buttons("files", true, buttons))
-        {
-            case 0:
-                overlay.OpenFingeringFolder();
-                break;
-            case 1:
-                overlay.CreateEditorShortcut();
-                break;
-        }
-
-        _ui.Feedback(overlay.Feedback, Overlay.EditorArea);
-        _ui.Gap(6);
-        _ui.EndCard();
-    }
-
-    /// <summary>使用方法：三步，图标之间一条虚线连着。</summary>
+    /// <summary>使用方法：三步竖排，编号圆圈之间一条虚线。</summary>
     private void HowToCard()
     {
         var steps = new (string Icon, string Title, string Desc)[]
@@ -382,32 +304,27 @@ internal sealed partial class SettingsWindow
             ("edit", Lang.T("在浏览器中修改"), Lang.T("逐个音符改键并保存，保存后立即生效。")),
             ("share", Lang.T("自动使用与分享"), Lang.T("再次进入这首歌时自动使用；也可以把文件发给他人。")),
         };
-        _ui.BeginCard("howto", "flag", Lang.T("使用方法"));
-        var w = (_ui.Width - (Ui.Pad * 2)) / 3;
-        var descH = 0f;
-        foreach (var step in steps)
-        {
-            descH = Mathf.Max(descH, WrappedHeight(step.Desc, 13, w - 18));
-        }
-
-        var r = _ui.Take(46 + 26 + descH + 12);
+        _ui.BeginCard("howto", "flag", Lang.T("使用方法"), stretch: true);
+        var textX = _ui.X + Ui.Pad + 52;
+        var textW = _ui.Width - (textX - _ui.X) - Ui.Pad;
         for (var i = 0; i < steps.Length; i++)
         {
-            var x = r.x + Ui.Pad + (i * w);
-            var circle = new Vector2(x + 19, r.y + 25);
+            var dh = WrappedHeight(steps[i].Desc, 13, textW);
+            var r = _ui.Take(Mathf.Max(54, 26 + dh + 12));
+            var circle = new Vector2(_ui.X + Ui.Pad + 19, r.y + 22);
             if (i < steps.Length - 1)
             {
-                for (var d = x + 48; d < x + w - 6; d += 10)
+                for (var d = circle.y + 24; d < r.yMax + 2; d += 8)
                 {
-                    Fill(new Rect(d, circle.y, 5, 1), Border2);
+                    Fill(new Rect(circle.x, d, 1, 4), Border2);
                 }
             }
 
-            Circle(circle, 19, Surface3);
-            WindowSkin.Stroke(new Rect(circle.x - 19, circle.y - 19, 38, 38), Border2, 1, 19);
-            Icon(circle, 18, steps[i].Icon, Accent2);
-            Label(new Rect(x, r.y + 52, w - 18, 22), (i + 1).ToString(CultureInfo.InvariantCulture) + ". " + steps[i].Title, 14, Text, bold: true);
-            Label(new Rect(x, r.y + 76, w - 18, descH), steps[i].Desc, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
+            Circle(circle, 18, Surface3);
+            Stroke(new Rect(circle.x - 18, circle.y - 18, 36, 36), Border2, 1, 18);
+            Icon(circle, 17, steps[i].Icon, _ui.HueLight);
+            Label(new Rect(textX, r.y + 2, textW, 22), (i + 1).ToString(CultureInfo.InvariantCulture) + ". " + steps[i].Title, 14, Text, bold: true);
+            Label(new Rect(textX, r.y + 26, textW, dh), steps[i].Desc, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
         }
 
         _ui.Gap(4);

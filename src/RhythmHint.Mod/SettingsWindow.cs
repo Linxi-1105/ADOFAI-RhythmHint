@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
@@ -8,11 +8,11 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 独立的设置窗口（默认按 F8 打开 / 关闭，UMM 页面里也有按钮）。2026-11-19 按玩家视角重做（用户：玩家都不知道能换皮肤、改排键）：
-/// 左边导航分概览、外观、按键、排键、专属手序、校准、通用、关于（2026-11-22 用户嫌臃肿、找不到，重新分组：同一件事只放一页，不常调的收起来）；
-/// 风格和手序编辑器一样（ComfyUI 那种深色卡片），有图标、动效和首次引导。
+/// 独立的设置窗口（默认按 F8 打开 / 关闭，UMM 页面里也有按钮）。2026-12-09 整体重做（2.0.0，用户：原来太平、找不到想要的，要完全重新设计）：
+/// 首页是搜索框、「遇到问题」和六块大小不一的彩色拼板（拼板上直接放最常用的开关），点拼板进这一类的详情页；
+/// 每一类一种颜色，详情页按两列等高的卡片排，不常用的收进「更多设置」。窗口后方就是实时画面：窗口里不再画后方已经看得到的预览，
+/// 悬停一项设置时在后方描出它改的是哪一块（<see cref="SettingsPointer"/>）。升级到 2.0.0 后第一次打开时先走设置向导（SettingsWindow.Wizard.cs）。
 /// 窗口放在提示面板以外区域的正中，面板换边时自动让开（玩家拖过就不再自动挪）。开着时演示照常播放，改什么都立刻看得到；关窗口时保存。
-/// 各页内容见 SettingsWindow.Pages.cs、SettingsWindow.Keys.cs、SettingsWindow.Fingering.cs，引导见 SettingsWindow.Tour.cs。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -20,42 +20,45 @@ internal sealed partial class SettingsWindow
     private const float WindowWidth = 1080;
     private const float WindowHeight = 800;
     private const float HeaderHeight = 60;
-    private const float NavWidth = 236;
     private const float Corner = 14;
 
-    /// <summary>交流 QQ 群（关于页）。编辑器的关于页也写着它，tests/about.test.cjs 核对两边一致。</summary>
+    /// <summary>交流 QQ 群（关于一栏）。编辑器的关于页也写着它，tests/about.test.cjs 核对两边一致。</summary>
     private const string QqGroup = "1136407588";
 
-    private static readonly Page[] NavPages = { Page.Home, Page.Look, Page.Keys, Page.Rules, Page.Custom, Page.Calib, Page.General };
+    private static readonly Category[] Categories = { Category.Look, Category.Keys, Category.Rules, Category.Custom, Category.Calib, Category.General };
 
     private readonly Ui _ui = new();
     private readonly KeyPicker _keyPicker = new();
     private readonly HotkeyPicker _hotkeyPicker = new();
-    private readonly Dictionary<Page, Rect> _navRects = new();
-    private Rect _closeRect;
     private Rect _rect = new(0, 0, WindowWidth, WindowHeight);
     private bool _placed;
     private bool _userMoved;
-    private Page _page = Page.Home;
+    private View _view = View.Home;
+    private Category _category = Category.Look;
     private bool _pageChanged = true;
-    private string _confirmReset = string.Empty; // 「恢复本页默认值」点了一次、等确认的页
-    private float _confirmUntil;
-    private float _open; // 窗口出现的程度 0–1（开关动画）
+    private bool _scrollPending; // 刚从搜索、遇到问题跳过来：画完这一页后滚到要闪的那一行
+    private string? _tip;        // 从「遇到问题」跳过来时详情页顶上的一句建议
+    private float _open;         // 窗口出现的程度 0–1（开关动画）
     private string _slowLogged = string.Empty; // 已经记过「一帧太慢」的页，同一页只记一次
-    private int _prewarmed; // 后台预排到第几步（8 页 + 6 步引导），排完以后不再做
+    private int _prewarmed;      // 后台预排到第几步（首页、各类详情页、向导各步），排完以后不再做
     private long _prewarmTicks;
+    private bool _autoOpened;
 
-    /// <summary>导航里的各页。</summary>
-    private enum Page
+    private enum View
     {
         Home,
+        Detail,
+    }
+
+    /// <summary>设置的分类：首页一块拼板、详情页一页。</summary>
+    private enum Category
+    {
         Look,
         Keys,
         Rules,
         Custom,
         Calib,
         General,
-        About,
     }
 
     public bool Visible { get; private set; }
@@ -63,8 +66,8 @@ internal sealed partial class SettingsWindow
     /// <summary>要不要画：开着，或者正在淡出。</summary>
     public bool NeedsDraw => Visible || _open > 0.001f;
 
-    /// <summary>窗口开着、在外观页：演示里出示例判定，让玩家看到判定提示的样子（校准页不出，免得以为画面偏移不对）。</summary>
-    public bool OnLookPage => Visible && _page == Page.Look;
+    /// <summary>窗口开着、在显示这一类（或向导的外观、提示两步）：演示里出示例判定，让玩家看到判定提示的样子。</summary>
+    public bool OnLookPage => Visible && (_wizard >= 0 ? _wizard is 1 or 2 : _view == View.Detail && _category == Category.Look);
 
     /// <summary>窗口在屏幕上的位置（像素，左上角为原点）；没显示时为 null。给 InputShield 挡住这块区域的鼠标用。</summary>
     public Rect? ScreenRect
@@ -95,23 +98,42 @@ internal sealed partial class SettingsWindow
         }
 
         WindowSkin.Rewarm();
-
         Visible = true;
-        if (Main.Settings.GuideVersion < GuideRevision && _tourStep < 0)
+        if (Main.Settings.GuideVersion < GuideRevision && _wizard < 0)
         {
-            StartTour(); // 第一次打开：自动播放引导
+            StartWizard(); // 升级后第一次打开：先走设置向导
         }
     }
 
     public void Close()
     {
         Visible = false;
-        if (_tourStep >= 0)
+        if (_wizard >= 0)
         {
-            EndTour(); // 引导中途关掉也算看过，下次不再自动弹
+            EndWizard(); // 向导中途关掉也算看过，下次不再自动弹
         }
 
+        _keyPicker.Close();
+        _hotkeyPicker.Close();
+        GameInputBlock.Capturing = false;
+        SettingsPointer.Target = OverlayPart.None;
+        GUIUtility.keyboardControl = 0;
         Main.Settings.Save(Main.Mod);
+    }
+
+    /// <summary>
+    /// 升级到 2.0.0 后（向导没走过）在关卡外自动打开一次（2026-12-08 用户：新版本之后第一次打开游戏的玩家都主动弹出设置，一页一页设置好）。
+    /// 进游戏几秒、不在关卡里时才弹，免得盖住载入画面；这次运行只弹一次。
+    /// </summary>
+    public void AutoOpen(bool inLevel)
+    {
+        if (_autoOpened || Visible || inLevel || Time.unscaledTime < 4f || Main.Settings.GuideVersion >= GuideRevision)
+        {
+            return;
+        }
+
+        _autoOpened = true;
+        Toggle();
     }
 
     public void Draw(Overlay overlay)
@@ -145,16 +167,27 @@ internal sealed partial class SettingsWindow
         }
 
         GUI.matrix = saved;
+
+        // 每帧告诉叠加层：后方要描出哪一块、游戏要不要收按键
+        if (Event.current.type == EventType.Repaint)
+        {
+            var steady = WizardPoint();
+            SettingsPointer.Target = !Visible ? OverlayPart.None : steady != OverlayPart.None ? steady : _ui.Pointed;
+            SettingsPointer.Steady = steady != OverlayPart.None;
+            SettingsPointer.Color = _ui.Hue;
+        }
+
+        GameInputBlock.Capturing = Visible && (_searchFocused || _keyPicker.Recording || _hotkeyPicker.Recording);
     }
 
     /// <summary>
-    /// 窗口还没打开时，每帧在后台把一页（再加引导的每一步）的排版走一遍：和真正打开时同一套代码、同样的缩放，
+    /// 窗口还没打开时，每帧在后台把一页（首页、各类详情页、向导的每一步）的排版走一遍：和真正打开时同一套代码、同样的缩放，
     /// 字形、字的宽高都提前算好，打开窗口、第一次点进每一页时就不卡（2026-11-19 用户：第一次点进选项卡还是会卡）。
     /// 只在布局事件里做（只量字、不画），不改玩家的设置；排完记一条日志。
     /// </summary>
     public void Prewarm(Overlay overlay)
     {
-        var total = NavPages.Length + 1 + TourSteps;
+        var total = 1 + Categories.Length + WizardSteps;
         if (_prewarmed >= total || Visible || Event.current.type != EventType.Layout)
         {
             return;
@@ -163,7 +196,7 @@ internal sealed partial class SettingsWindow
         Ensure();
         var started = Stopwatch.GetTimestamp();
         var scale = ScreenScale;
-        var saved = (_page, _pageChanged, _tourStep, GUI.matrix);
+        var saved = (_view, _category, _pageChanged, _wizard, GUI.matrix);
         _rect.width = Mathf.Min(WindowWidth, (Screen.width / scale) - 16);
         _rect.height = Mathf.Min(WindowHeight, (Screen.height / scale) - 16);
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
@@ -171,8 +204,9 @@ internal sealed partial class SettingsWindow
         try
         {
             var step = _prewarmed;
-            _page = step < NavPages.Length ? NavPages[step] : step == NavPages.Length ? Page.About : Page.Home;
-            _tourStep = step > NavPages.Length ? step - NavPages.Length - 1 : -1;
+            _view = step == 0 ? View.Home : View.Detail;
+            _category = step >= 1 && step <= Categories.Length ? Categories[step - 1] : Category.Look;
+            _wizard = step > Categories.Length ? step - Categories.Length - 1 : -1;
             _pageChanged = true;
             DrawContents(overlay);
             _prewarmed++;
@@ -188,15 +222,14 @@ internal sealed partial class SettingsWindow
         finally
         {
             GUI.EndGroup();
-            (_page, _pageChanged, _tourStep, GUI.matrix) = saved;
+            (_view, _category, _pageChanged, _wizard, GUI.matrix) = saved;
             Alpha = 1;
-            Motion.Forget("nav:y");
         }
 
         _prewarmTicks += Stopwatch.GetTimestamp() - started;
         if (_prewarmed == total)
         {
-            Main.Mod.Logger.Log($"设置窗口：后台预排完 {NavPages.Length + 1} 页和 {TourSteps} 步引导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
+            Main.Mod.Logger.Log($"设置窗口：后台预排完首页、{Categories.Length} 类详情页和 {WizardSteps} 步向导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
         }
     }
 
@@ -228,7 +261,7 @@ internal sealed partial class SettingsWindow
         }
         else if (!_userMoved)
         {
-            // 按住控件（拖滑块）时先不挪：拖「面板缩放」时面板变宽、窗口跟着居中，会把滑块从鼠标底下带走，越拖越远。松手后再平滑挪过去
+            // 按住控件（拖滑块）时先不挪：拖「面板缩放」时面板变宽、窗口跟着居中，会把滑块从鼠标底下带走。松手后再平滑挪过去
             if (GUIUtility.hotControl == 0)
             {
                 _rect.x = Motion.Ease("win:x", target.x, 0.45f);
@@ -263,18 +296,19 @@ internal sealed partial class SettingsWindow
             Alpha = 1;
             Visible = false;
             _open = 0;
+            GameInputBlock.Capturing = false;
             Motion.Set("win:open", 0);
-            Main.Mod.Logger.Error($"设置窗口出错，已关闭（{_page} 页）：{ex.Message}");
+            Main.Mod.Logger.Error($"设置窗口出错，已关闭（{_view} {_category} 页，向导第 {_wizard} 步）：{ex.Message}");
             Main.Mod.Logger.LogException(ex);
         }
 
         // 一次事件超过 100 毫秒就记下来是哪一页、哪种事件（打开时字体、图标首次载入会慢一点；每页只记一次）
         var ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
-        var key = _page + ":" + Event.current.type;
+        var key = _view + ":" + _category + ":" + _wizard + ":" + Event.current.type;
         if (ms > 100 && !_slowLogged.Contains("|" + key + "|"))
         {
             _slowLogged += "|" + key + "|";
-            Main.Mod.Logger.Warning($"设置窗口：{_page} 页的 {Event.current.type} 事件用了 {ms:F0} 毫秒");
+            Main.Mod.Logger.Warning($"设置窗口：{key} 用了 {ms:F0} 毫秒");
         }
     }
 
@@ -284,19 +318,28 @@ internal sealed partial class SettingsWindow
         var s = Main.Settings;
         Alpha = _open;
         var whole = new Rect(0, 0, _rect.width, _rect.height);
-        _ui.Interactive = Visible && _tourStep < 0;
+        _ui.Interactive = Visible;
         _ui.Clip = whole;
         _ui.Scope = string.Empty;
+        _ui.Hue = Accent;
         Fill(whole, Backdrop, Corner);
-        Header(s, whole.width);
-        Nav(whole.height);
-        Content(s, overlay, new Rect(NavWidth, HeaderHeight, whole.width - NavWidth, whole.height - HeaderHeight));
-        Stroke(whole, Border, 1, Corner);
-        if (_tourStep >= 0)
+        SearchKeys();
+        Header(s, overlay, whole.width);
+        var body = new Rect(0, HeaderHeight, whole.width, whole.height - HeaderHeight);
+        if (_wizard >= 0)
         {
-            Tour(whole);
+            Wizard(s, overlay, body);
+        }
+        else if (_view == View.Home)
+        {
+            Home(s, overlay, body);
+        }
+        else
+        {
+            Detail(s, overlay, body);
         }
 
+        Stroke(whole, Border, 1, Corner);
         if (Visible)
         {
             GUI.DragWindow(new Rect(0, 0, whole.width, HeaderHeight));
@@ -307,7 +350,8 @@ internal sealed partial class SettingsWindow
 
     // ---------- 标题栏 ----------
 
-    private void Header(Settings s, float width)
+    /// <summary>标题栏：标志、名字、版本；中间一颗状态胶囊（曲名、键数、排法）；右边新版本提示、设置向导、关闭（写着快捷键）。</summary>
+    private void Header(Settings s, Overlay overlay, float width)
     {
         Fill(new Rect(0, 0, width, HeaderHeight), Surface, new Vector4(Corner, Corner, 0, 0));
         Fill(new Rect(0, HeaderHeight - 1, width, 1), Border);
@@ -321,49 +365,91 @@ internal sealed partial class SettingsWindow
         var sub = Lang.T("设置");
         var subW = Measure(sub, 14).x;
         Label(new Rect(x, 0, subW + 2, HeaderHeight), sub, 14, Text3);
-        Ui.Chip(new Vector2(x + subW + 10, 18), Main.Mod.Info.Version, Face.Mono);
+        x += subW + 10 + Ui.Chip(new Vector2(x + subW + 10, 18), Main.Mod.Info.Version, Face.Mono) + 16;
 
-        // 右边：有新版本、重看引导、关闭（写着快捷键）
+        // 右边：关闭（写着快捷键）、设置向导、新版本
         var hotkey = KeyBindings.Display(s.SettingsHotkey);
         var capW = Mathf.Max(28, Measure(hotkey, 12, Face.Mono, true).x + 14);
-        _closeRect = new Rect(width - 12 - (capW + 42), 13, capW + 42, 34);
-        if (CloseButton(_closeRect, hotkey, capW))
+        var close = new Rect(width - 12 - (capW + 42), 13, capW + 42, 34);
+        if (CloseButton(close, hotkey, capW))
         {
             Close();
         }
 
-        var help = new Rect(_closeRect.x - 6 - 34, 13, 34, 34);
-        if (_ui.Click(help))
+        var right = close.x - 8;
+        if (_wizard < 0)
         {
-            StartTour();
+            var label = Lang.T("设置向导");
+            var bw = Ui.ButtonWidth(label, "sparkle");
+            var wizard = new Rect(right - bw, 13, bw, 34);
+            if (_ui.Button("wizard", wizard, label, "sparkle", ButtonKind.Ghost))
+            {
+                StartWizard();
+            }
+
+            right = wizard.x - 8;
         }
 
-        var helpHover = _ui.Hover("help", help);
-        Fill(help, With(Surface3, helpHover), 8);
-        Icon(help.center, 19, "help", Mix(Text2, Text, helpHover));
+        right = UpdatePill(right);
+        StatusPill(s, overlay, new Rect(x, 15, right - 12 - x, 30));
+    }
 
+    /// <summary>当前状态：关卡里写曲名，关卡外写演示；后面是键数和排法。放不下时只留能放下的部分。</summary>
+    private void StatusPill(Settings s, Overlay overlay, Rect room)
+    {
+        var snapshot = overlay.Current.Snapshot;
+        var where = snapshot == null ? (s.ShowPreview ? Lang.T("演示") : Lang.T("未进入关卡")) : SongTitle(snapshot.Info);
+        var keys = overlay.Frame.Keys + "K" + (s.AutoKeyCount ? Lang.T("（自动）") : string.Empty);
+        var text = where + "  ·  " + keys + "  ·  " + StyleName(s);
+        var w = Mathf.Min(room.width, Measure(text, 13).x + 40);
+        if (w < 120)
+        {
+            return;
+        }
+
+        var pill = new Rect(room.x, room.y, w, room.height);
+        Fill(pill, Surface2, 15);
+        Stroke(pill, Border, 1, 15);
+        var live = snapshot != null;
+        var dot = new Vector2(pill.x + 15, pill.center.y);
+        Circle(dot, 4, live ? Ok : Text3);
+        if (live)
+        {
+            var p = Mathf.Repeat(Time.unscaledTime * 0.8f, 1f);
+            Circle(dot, 4 + (6 * p), With(Ok, 0.3f * (1 - p)));
+        }
+
+        Label(new Rect(pill.x + 26, pill.y, pill.width - 36, pill.height), Ellipsize(text, 13, pill.width - 36), 13, Text2);
+    }
+
+    /// <summary>有新版本、正在下载、装好了：标题栏右边一颗黄色胶囊，点了进通用这一类。返回剩下的右边界。</summary>
+    private float UpdatePill(float right)
+    {
         var text = AutoUpdater.State switch
         {
             UpdateState.Installed => Lang.T("重启后更新到 {0}", AutoUpdater.Version),
             UpdateState.Downloading => Lang.T("正在下载新版本 {0}", AutoUpdater.Version),
             _ => UpdateNotice.Newer is { } newer ? Lang.T("有新版本 {0}", newer) : null,
         };
-        if (text != null)
+        if (text == null)
         {
-            var w = Measure(text, 13, Face.Body, true).x + 46;
-            var pill = new Rect(help.x - 10 - w, 15, w, 30);
-            if (_ui.Click(pill))
-            {
-                SelectPage(Page.General); // 新版本卡片和自动更新开关都在通用页
-            }
-
-            var hover = _ui.Hover("update", pill);
-            var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 2.6f));
-            Stroke(new Rect(pill.x - 3, pill.y - 3, pill.width + 6, pill.height + 6), With(Warn, 0.18f * pulse), 3, 18);
-            Fill(pill, With(Warn, 0.14f + (0.08f * hover)), 15);
-            Icon(new Vector2(pill.x + 18, pill.center.y), 16, "sparkle", Warn);
-            Label(new Rect(pill.x + 32, pill.y, w - 36, pill.height), text, 13, Warn, bold: true);
+            return right;
         }
+
+        var w = Measure(text, 13, Face.Body, true).x + 46;
+        var pill = new Rect(right - w, 15, w, 30);
+        if (_ui.Click(pill))
+        {
+            Open(Category.General, null);
+        }
+
+        var hover = _ui.Hover("update", pill);
+        var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 2.6f));
+        Stroke(new Rect(pill.x - 3, pill.y - 3, pill.width + 6, pill.height + 6), With(Warn, 0.18f * pulse), 3, 18);
+        Fill(pill, With(Warn, 0.14f + (0.08f * hover)), 15);
+        Icon(new Vector2(pill.x + 18, pill.center.y), 16, "sparkle", Warn);
+        Label(new Rect(pill.x + 32, pill.y, w - 36, pill.height), text, 13, Warn, bold: true);
+        return pill.x - 8;
     }
 
     private bool CloseButton(Rect r, string hotkey, float capW)
@@ -379,204 +465,68 @@ internal sealed partial class SettingsWindow
         return clicked;
     }
 
-    // ---------- 导航 ----------
+    // ---------- 分类、跳转 ----------
 
-    private void Nav(float height)
+    /// <summary>每一类的图标、名字、一句说明和颜色（拼板、详情页、搜索结果共用）。</summary>
+    private static (string Icon, string Title, string Sub, Color Color) Info(Category c) => c switch
     {
-        Fill(new Rect(0, HeaderHeight, NavWidth, height - HeaderHeight), Surface, new Vector4(0, 0, 0, Corner));
-        Fill(new Rect(NavWidth - 1, HeaderHeight, 1, height - HeaderHeight), Border);
-        for (var i = 0; i < NavPages.Length; i++)
-        {
-            _navRects[NavPages[i]] = new Rect(12, HeaderHeight + 14 + (i * 58), NavWidth - 24, 56);
-        }
-
-        var footTop = height - 52;
-        _navRects[Page.About] = new Rect(12, footTop - 66, NavWidth - 24, 56);
-
-        // 选中条：弹簧滑到选中的那一项
-        var target = _navRects[_page];
-        var y = Motion.Spring("nav:y", target.y, 3.6f, 0.74f);
-        Fill(new Rect(12, y, NavWidth - 24, 56), With(Accent, 0.13f), 10);
-        Fill(new Rect(0, y + 14, 3, 28), Accent, new Vector4(0, 3, 3, 0));
-
-        foreach (var page in NavPages)
-        {
-            NavItem(page);
-        }
-
-        Fill(new Rect(16, footTop - 78, NavWidth - 32, 1), Border);
-        NavItem(Page.About);
-        Icon(new Vector2(25, footTop + 13), 15, "check", Ok);
-        Label(new Rect(38, footTop + 2, NavWidth - 50, 22), Ellipsize(Lang.T("修改即时生效"), 12, NavWidth - 52), 12, Text3);
-        Label(new Rect(38, footTop + 20, NavWidth - 50, 22), Ellipsize(Lang.T("关闭窗口时自动保存"), 12, NavWidth - 52), 12, Text3);
-    }
-
-    private void NavItem(Page page)
-    {
-        var r = _navRects[page];
-        if (_ui.Click(r))
-        {
-            SelectPage(page);
-        }
-
-        var (icon, title, sub) = PageInfo(page);
-        var hover = _ui.Hover("nav" + page, r);
-        var on = page == _page;
-        if (!on)
-        {
-            Fill(r, With(Color.white, 0.035f * hover), 10);
-        }
-
-        Icon(new Vector2(r.x + 22, r.center.y), 20, icon, on ? Accent : Mix(Text3, Text2, hover));
-        Label(new Rect(r.x + 44, r.y + 8, r.width - 52, 22), Ellipsize(title, 15, r.width - 52, Face.Body, true), 15, on ? Text : Mix(Text2, Text, hover), bold: true);
-        Label(new Rect(r.x + 44, r.y + 30, r.width - 52, 18), Ellipsize(sub, 12, r.width - 52), 12, Text3);
-    }
-
-    /// <summary>每页的图标、名字和一句说明（导航和页标题用）。</summary>
-    private static (string Icon, string Title, string Sub) PageInfo(Page page) => page switch
-    {
-        Page.Look => ("palette", Lang.T("外观"), Lang.T("音符、位置、显示、大小")),
-        Page.Keys => ("keyboard", Lang.T("按键"), Lang.T("键数、键位、快捷键")),
-        Page.Rules => ("hand", Lang.T("排键"), Lang.T("排法、节奏分界、惯用手")),
-        Page.Custom => ("pen", Lang.T("专属手序"), Lang.T("为一首歌定制并分享")),
-        Page.Calib => ("target", Lang.T("校准"), Lang.T("演示预览与画面偏移")),
-        Page.General => ("gear", Lang.T("通用"), Lang.T("语言、更新、运行状态")),
-        Page.About => ("info", Lang.T("关于"), Lang.T("版本、交流群、仓库")),
-        _ => ("home", Lang.T("概览"), Lang.T("快速上手与当前状态")),
+        Category.Keys => ("keyboard", Lang.T("按键"), Lang.T("键数、键位、快捷键"), Blue),
+        Category.Rules => ("hand", Lang.T("排键"), Lang.T("排法、节奏分界、惯用手"), Purple),
+        Category.Custom => ("file", Lang.T("专属手序"), Lang.T("为一首歌定制并分享"), Ok),
+        Category.Calib => ("target", Lang.T("校准"), Lang.T("画面偏移与演示预览"), Teal),
+        Category.General => ("gear", Lang.T("通用"), Lang.T("语言、更新与关于"), Rose),
+        _ => ("palette", Lang.T("显示"), Lang.T("音符、位置、显示内容与大小"), Accent),
     };
 
-    private void SelectPage(Page page)
+    /// <summary>
+    /// 进某一类的详情页。从「遇到问题」来时带一句建议（顶上一条提示），flash 是要闪一下、滚过去的那几行。
+    /// </summary>
+    private void Open(Category c, string? tip, params string[] flash)
     {
-        if (page == _page)
+        _view = View.Detail;
+        _pageChanged = _category != c || tip != null || flash.Length > 0 || _pageChanged;
+        _category = c;
+        _tip = tip;
+        _ui.FlashIds.Clear();
+        foreach (var id in flash)
         {
-            return;
+            _ui.FlashIds.Add(id);
         }
 
-        _page = page;
-        _pageChanged = true;
-        _confirmReset = string.Empty;
+        _ui.FlashUntil = flash.Length > 0 ? Time.unscaledTime + 2.6f : 0;
+        _scrollPending = flash.Length > 0;
+        _confirmReset = false;
+        _keyPicker.Close();
+        _hotkeyPicker.Close();
+        GUIUtility.keyboardControl = 0;
+        Motion.Set("page:in", 0);
+    }
+
+    private void GoHome()
+    {
+        _view = View.Home;
+        _tip = null;
+        _confirmReset = false;
         _keyPicker.Close();
         _hotkeyPicker.Close();
         Motion.Set("page:in", 0);
     }
 
-    // ---------- 内容区 ----------
-
-    private void Content(Settings s, Overlay overlay, Rect area)
+    /// <summary>排法的名字（标题栏、拼板、向导完成页）。</summary>
+    private static string StyleName(Settings s) => s.ActiveStyle switch
     {
-        // 换页：内容淡入、从下面浮上来 8 像素
-        var appear = Motion.Ease("page:in", 1, 0.26f);
-        var saved = Alpha;
-        Alpha *= appear;
-        _ui.Scope = _page + ":";
-        _ui.BeginScroll(_page.ToString(), area, 34, 28 + ((1 - appear) * 8), _pageChanged);
-        _pageChanged = false;
-        switch (_page)
-        {
-            case Page.Look:
-                LookPage(s, overlay);
-                break;
-            case Page.Keys:
-                KeysPage(s, overlay);
-                break;
-            case Page.Rules:
-                RulesPage(s, overlay);
-                break;
-            case Page.Custom:
-                CustomPage(s, overlay);
-                break;
-            case Page.Calib:
-                CalibPage(s, overlay);
-                break;
-            case Page.General:
-                GeneralPage(s, overlay);
-                break;
-            case Page.About:
-                AboutPage();
-                break;
-            default:
-                HomePage(s, overlay);
-                break;
-        }
+        FingeringStyle.SteadyHands => Lang.T("按拍分手"),
+        FingeringStyle.ReviewedTime => Lang.T("右手稳拍（强弱拍）"),
+        FingeringStyle.ReviewPreferenceV1 => Lang.T("交替优先"),
+        _ => Lang.T("标准"),
+    };
 
-        _ui.EndScroll(30);
-        _ui.Scope = string.Empty;
-        Alpha = saved;
-    }
-
-    private void PageHeader(Page page, string desc)
+    /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
+    private static string SongTitle(LevelInfo info)
     {
-        var (icon, title, _) = PageInfo(page);
-        _ui.PageHeader(icon, title, desc);
-    }
-
-    /// <summary>
-    /// 折叠段的标题行（排键页的高级参数、按键页的档位分界）：图标、名字、灰色的一句摘要（写当前值，不展开也看得到）、右边转动的箭头。
-    /// 点一下展开或收起，返回新的状态。divider 为真时上面画一道和卡片里的行一样的分隔线。
-    /// </summary>
-    private bool FoldHeader(string id, string icon, string title, string summary, bool open, bool divider = false)
-    {
-        var head = _ui.Take(56);
-        if (_ui.Click(head))
-        {
-            open = !open;
-        }
-
-        if (divider)
-        {
-            Fill(new Rect(head.x + 1, head.y, head.width - 2, 1), With(Color.white, 0.045f));
-        }
-
-        var hover = _ui.Hover(id, head);
-        Fill(new Rect(head.x + 1, head.y + 1, head.width - 2, head.height - 2), With(Color.white, 0.02f * hover), 11);
-        Icon(new Vector2(head.x + Ui.Pad + 8, head.center.y), 17, icon, Text3);
-        var tw = Measure(title, 14, Face.Body, true).x;
-        Label(new Rect(head.x + Ui.Pad + 26, head.y, tw + 4, head.height), title, 14, Text2, bold: true);
-        var room = head.width - (Ui.Pad * 2) - 26 - tw - 16 - 30;
-        Label(new Rect(head.x + Ui.Pad + 26 + tw + 14, head.y, room, head.height), Ellipsize(summary, 13, room), 13, Text3);
-        var turn = Motion.Ease("fold:" + _page + ":" + id + ":chev", open ? 180 : 0, 0.25f);
-        Icon(new Vector2(head.xMax - Ui.Pad - 9, head.center.y), 18, "chev", Mix(Text3, Text, hover), turn);
-        return open;
-    }
-
-    /// <summary>
-    /// 每页底部的「恢复本页默认值」。点一次变成红色的确认按钮（底下一道 3 秒倒计时条），3 秒内再点才恢复，免得误点把调好的设置清掉。
-    /// </summary>
-    private void ResetFooter(Overlay overlay, string id, Action reset, string? note)
-    {
-        var confirming = _confirmReset == id && Time.unscaledTime < _confirmUntil;
-        var label = confirming ? Lang.T("再次点击确认恢复") : Lang.T("恢复本页默认值");
-        var icon = confirming ? "alert" : "reset";
-        var bw = Ui.ButtonWidth(label, icon);
-        var text = confirming ? Lang.T("3 秒内再次点击即恢复，无法撤销。") : note ?? string.Empty;
-        var textW = _ui.Width - bw - 16;
-        var th = WrappedHeight(text, 13, textW);
-        var r = _ui.Take(Mathf.Max(38, th));
-        Label(new Rect(r.x, r.y + Mathf.Max(0, (38 - th) / 2), textW, th), text, 13, confirming ? new Color(1f, 0.6f, 0.6f) : Text3,
-            wrap: true, anchor: TextAnchor.UpperLeft);
-        var button = new Rect(r.xMax - bw, r.y + 1, bw, 36);
-        if (_ui.Button("reset", button, label, icon, confirming ? ButtonKind.Danger : ButtonKind.Ghost))
-        {
-            if (confirming)
-            {
-                reset();
-                _confirmReset = string.Empty;
-                overlay.Feedback.Show("reset:" + id, Lang.M("已恢复本页默认值。"), false, Time.unscaledTime);
-            }
-            else
-            {
-                _confirmReset = id;
-                _confirmUntil = Time.unscaledTime + 3f;
-            }
-        }
-
-        if (confirming)
-        {
-            var left = Mathf.Clamp01((_confirmUntil - Time.unscaledTime) / 3f);
-            Fill(new Rect(button.x + 8, button.yMax - 4, (button.width - 16) * left, 2), new Color(1f, 0.48f, 0.48f), 1);
-        }
-
-        _ui.Gap(8);
-        _ui.Feedback(overlay.Feedback, "reset:" + id, 0);
+        static string Plain(string text) => Regex.Replace(text, "<[^>]*>", string.Empty).Trim();
+        var song = Plain(info.Song);
+        var artist = Plain(info.Artist);
+        return artist.Length > 0 ? song + " — " + artist : song;
     }
 }

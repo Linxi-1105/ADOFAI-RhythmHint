@@ -8,7 +8,7 @@ namespace RhythmHint;
 
 /// <summary>
 /// 屏幕键盘：主键区、小键盘、其他按键（F1–F12、方向键区、鼠标中键和侧键）三页，全部用鼠标点。
-/// 不放输入框、也不录按键：在窗口里按键盘，游戏也会收到（Unity 输入和异步输入两条路都拦不住，2026-11-19 用户选了只做屏幕键盘）。
+/// 2026-12-09 起键位改为直接按键录入（<see cref="KeyRecorder"/>）；屏幕键盘只在挡游戏按键的补丁装不上时（旧版游戏）作后备。
 /// 按键名存进设置，要能被 <see cref="KeyCodes.Parse"/> 认出来。
 /// </summary>
 internal sealed class KeyboardPanel
@@ -131,31 +131,70 @@ internal sealed class KeyboardPanel
 }
 
 /// <summary>
-/// 「按键框」的键位：4K、6K、8K 各一套（2026-11-22），每套是默认的（D F J K、S D F J K L、A S D F J K L ;），或「自定义」用屏幕键盘
-/// 给每个框各选一个键（选中第几个框再点键盘，点完自动跳到下一个）。已经是打开设置窗口快捷键的键不能选（不然打歌时按到会开关设置窗口）。
+/// 录键（2026-12-09 设置窗口改版，用户去掉了「不录按键」的限制）：每帧查一遍键盘和鼠标中键、侧键，按下的第一个键就是录到的键，Esc 取消。
+/// 游戏这时收不到这些按键（<see cref="GameInputBlock"/>）；补丁没装上时不录键，调用方退回屏幕键盘。
+/// </summary>
+internal sealed class KeyRecorder
+{
+    private int _frame = -1;
+    private int _armed = -1; // 开始录的那一帧：点按键框的这一下鼠标不算
+
+    public void Arm() => _armed = Time.frameCount;
+
+    /// <summary>这一帧按下的键（设置里的写法，如 "D"、";"、"Mouse3"）；Esc 返回 <see cref="Cancel"/>；没按为 null。同一帧只报一次。</summary>
+    public string? Poll()
+    {
+        if (_frame == Time.frameCount || Time.frameCount == _armed)
+        {
+            return null;
+        }
+
+        _frame = Time.frameCount;
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            return Cancel;
+        }
+
+        foreach (var key in KeyCodes.Recordable)
+        {
+            if (Input.GetKeyDown(key))
+            {
+                return KeyCodes.Label(key);
+            }
+        }
+
+        return null;
+    }
+
+    public const string Cancel = "\u0018";
+}
+
+/// <summary>
+/// 「键位」：4K、6K、8K 各一套，大号按键框一排；点一个框后直接在键盘上按，录进去并跳到下一个框，Esc 取消。
+/// 已被其他框占用的键互换；打开设置窗口的快捷键不能用（不然打歌时按到会开关设置窗口）。挡游戏按键的补丁没装上时改用屏幕键盘选。
 /// </summary>
 internal sealed class KeyPicker
 {
     private static readonly Settings Defaults = new();
 
     private readonly KeyboardPanel _keyboard = new();
-    private bool _custom;   // 点了「自定义」：当前键位正好是默认时也显示自定义
-    private int _slot = -1; // 正在指定的按键框，-1 表示没选、不显示屏幕键盘
+    private readonly KeyRecorder _recorder = new();
+    private int _slot = -1; // 正在录的按键框，-1 表示没在录
     private int _keys;      // 正在设哪一套（4、6、8），0 = 还没选过：按这一关 / 演示现在的键数
+    private string _refused = string.Empty;
+    private float _refusedUntil;
 
-    /// <summary>收起自定义（换页、恢复默认值时）。当前键位不是默认时仍会显示自定义。</summary>
-    public void Close()
-    {
-        _custom = false;
-        _slot = -1;
-    }
+    /// <summary>正在录键（游戏这时收不到按键）。</summary>
+    public bool Recording => _slot >= 0 && GameInputBlock.Ready;
 
-    public void Draw(Ui ui, Settings s)
+    public void Close() => _slot = -1;
+
+    /// <summary>「要修改的键位」4K / 6K / 8K，加上这一套的按键框。</summary>
+    public void Draw(Ui ui, Settings s, string id)
     {
         // 这一帧画什么在开头定好：点击改的是字段，下一帧才生效，同一帧里控件数量不变
         var count = _keys > 0 ? _keys : DemoPlayer.DemoKeys(s);
-        // 按键页上面就是「使用键数」，这一行叫「要修改的键位」，免得看成在这里切游戏用几键
-        var tab = ui.Choice("keySet", "keyboard", Lang.T("要修改的键位"), null, Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
+        var tab = ui.Choice(id + "set", "keyboard", Lang.T("要修改的键位"), null, Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
         if (KeyLayout.Modes[tab] != count)
         {
             Close();
@@ -166,51 +205,59 @@ internal sealed class KeyPicker
             }
         }
 
+        Caps(ui, s, id, count);
+    }
+
+    /// <summary>一排按键框（设置窗口、向导共用）：正在录的那个用主色、一闪一闪；两只手中间多空一点。</summary>
+    public void Caps(Ui ui, Settings s, string id, int count)
+    {
         var labels = s.KeyLabelsFor(count);
         var defaults = Defaults.KeyLabelsFor(count);
-        var custom = _custom || labels != defaults;
-        var slot = custom ? _slot : -1;
         var keys = KeyBindings.Split(labels, count);
-        var hint = !custom ? null
-            : slot >= 0 ? Lang.T("为第 {0} 个按键框选择按键；已被占用的键会互换。", slot + 1)
-            : Lang.T("点击按键框可重新指定按键。");
-        var choice = ui.Choice("keys", "keyboard", Lang.T("键位"), hint, custom ? 1 : 0, defaults, Lang.T("自定义"));
-        if (choice == 0 && custom)
+        if (_slot >= keys.Length)
         {
-            s.SetKeyLabels(count, defaults);
-            Close();
-        }
-        else if (choice == 1 && !custom)
-        {
-            _custom = true;
-            _slot = 0; // 直接从第 1 个键开始点
-            _keyboard.ShowPageOf(keys[0]);
+            _slot = -1;
         }
 
-        if (!custom)
+        if (Recording && _recorder.Poll() is { } pressed)
         {
-            return;
+            if (pressed == KeyRecorder.Cancel)
+            {
+                _slot = -1;
+            }
+            else if (KeyBindings.Same(pressed, s.SettingsHotkey))
+            {
+                _refused = pressed;
+                _refusedUntil = Time.unscaledTime + 3f;
+            }
+            else
+            {
+                Assign(s, count, labels, pressed);
+                labels = s.KeyLabelsFor(count);
+                keys = KeyBindings.Split(labels, count);
+            }
         }
 
-        // 按键框：正在选的那个橙底、一闪一闪；两只手中间多空一点。8 个放一行时框窄一点
-        var slotsRow = ui.Take(64);
+        var slot = _slot;
+        var row = ui.Take(84);
         const float gap = 12;
-        const float handGap = 28;
-        var slotW = Mathf.Min(92, (slotsRow.width - (Ui.Pad * 2) - ((keys.Length - 2) * gap) - handGap) / keys.Length);
-        var left = slotsRow.center.x - (((keys.Length * slotW) + ((keys.Length - 2) * gap) + handGap) / 2);
+        const float handGap = 30;
+        var slotW = Mathf.Min(96, (row.width - (Ui.Pad * 2) - ((keys.Length - 2) * gap) - handGap) / keys.Length);
+        var left = row.center.x - (((keys.Length * slotW) + ((keys.Length - 2) * gap) + handGap) / 2);
         for (var i = 0; i < keys.Length; i++)
         {
-            var r = new Rect(left + (i * (slotW + gap)) + (i >= keys.Length / 2 ? handGap - gap : 0), slotsRow.y + 6, slotW, 48);
+            var r = new Rect(left + (i * (slotW + gap)) + (i >= keys.Length / 2 ? handGap - gap : 0), row.y + 10, slotW, 62);
             if (i == slot)
             {
                 var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 5f));
-                Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 5), With(Accent, 0.12f + (0.18f * pulse)), 4, 11);
+                WindowSkin.Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 5), WindowSkin.With(ui.Hue, 0.12f + (0.18f * pulse)), 4, 11);
             }
 
             var shown = KeyBindings.Display(keys[i]);
-            if (ui.Keycap("slot" + i, r, shown.Length > 0 ? shown : "—", i == slot ? KeyState.Selected : KeyState.Normal, shown.Length > 4 ? 13 : 17))
+            if (ui.Keycap(id + i, r, shown.Length > 0 ? shown : "—", i == slot ? KeyState.Selected : KeyState.Normal, shown.Length > 4 ? 13 : 18))
             {
                 _slot = i == slot ? -1 : i;
+                _recorder.Arm();
                 if (_slot >= 0)
                 {
                     _keyboard.ShowPageOf(keys[i]);
@@ -218,14 +265,32 @@ internal sealed class KeyPicker
             }
         }
 
-        ui.Gap(10);
-        if (slot < 0)
+        ui.Mark(id, row);
+
+        var hint = Time.unscaledTime < _refusedUntil
+            ? Lang.T("{0} 是打开设置窗口的快捷键，不能用作按键框。", KeyBindings.Display(_refused))
+            : slot >= 0 && GameInputBlock.Ready ? Lang.T("请按下第 {0} 个按键框的键，Esc 取消。", slot + 1)
+            : slot >= 0 ? Lang.T("为第 {0} 个按键框选择按键；已被占用的键会互换。", slot + 1)
+            : GameInputBlock.Ready ? Lang.T("点击按键框后直接按键即可录入；已被占用的键会互换。")
+            : Lang.T("点击按键框可重新指定按键。");
+        var reset = labels != defaults ? Lang.T("恢复默认键位") : null;
+        var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
+        var r2 = ui.Row(null, hint, null, resetW, 34);
+        if (reset != null && ui.Button(id + "reset", r2, reset, "reset", ButtonKind.Ghost))
+        {
+            s.SetKeyLabels(count, defaults);
+            Close();
+        }
+
+        if (slot < 0 || GameInputBlock.Ready)
         {
             return;
         }
 
+        // 挡游戏按键的补丁没装上：照旧用屏幕键盘点选
+        ui.Gap(6);
         var hotkey = s.SettingsHotkey;
-        var picked = _keyboard.Draw(ui, "kb", key =>
+        var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, keys[slot]) ? KeyState.Selected
             : KeyBindings.Same(key, hotkey) ? KeyState.Blocked
             : Array.Exists(keys, k => KeyBindings.Same(k, key)) ? KeyState.InUse
@@ -233,62 +298,99 @@ internal sealed class KeyPicker
         ui.Hint(Lang.T("橙色字的键已分给其他按键框；灰色的键是打开设置窗口的快捷键，不能选。"));
         if (picked != null)
         {
-            s.SetKeyLabels(count, KeyBindings.Assign(labels, slot, picked, count));
-            _custom = true;
-            _slot = slot + 1 < keys.Length ? slot + 1 : -1; // 都点完就收起键盘
+            Assign(s, count, labels, picked);
             if (_slot >= 0)
             {
-                _keyboard.ShowPageOf(keys[_slot]);
+                _keyboard.ShowPageOf(KeyBindings.Split(s.KeyLabelsFor(count), count)[_slot]);
             }
         }
     }
+
+    private void Assign(Settings s, int count, string labels, string key)
+    {
+        s.SetKeyLabels(count, KeyBindings.Assign(labels, _slot, key, count));
+        _slot = _slot + 1 < count ? _slot + 1 : -1; // 都录完就停
+        _recorder.Arm();
+    }
 }
 
-/// <summary>打开 / 关闭设置窗口的快捷键：几个常用的，或「自定义」用屏幕键盘选任意键（已分给按键框的不能选）。</summary>
+/// <summary>打开 / 关闭设置窗口的快捷键：点键帽后直接按新键（或从几个常用的里选）；已分给按键框的不能用。</summary>
 internal sealed class HotkeyPicker
 {
     private static readonly string[] Presets = { "F8", "F9", "F7", "F6", "Home", "Insert" };
 
     private readonly KeyboardPanel _keyboard = new();
-    private bool _custom;
+    private readonly KeyRecorder _recorder = new();
+    private bool _open; // 正在录（或补丁没装上时屏幕键盘开着）
+    private string _refused = string.Empty;
+    private float _refusedUntil;
 
-    public void Close() => _custom = false;
+    public bool Recording => _open && GameInputBlock.Ready;
 
-    public void Draw(Ui ui, Settings s)
+    public void Close() => _open = false;
+
+    public void Draw(Ui ui, Settings s, string id)
     {
-        var custom = _custom || Array.FindIndex(Presets, p => KeyBindings.Same(p, s.SettingsHotkey)) < 0;
-        ui.Row("keyboard", Lang.T("打开 / 关闭设置窗口"), null, 0, 0);
-        var row = ui.Take(44);
+        // 4K、6K、8K 哪一套里的键都不能当快捷键（哪一关都可能用到）
+        var lanes = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).ToArray();
+        if (Recording && _recorder.Poll() is { } pressed)
+        {
+            if (pressed == KeyRecorder.Cancel)
+            {
+                _open = false;
+            }
+            else if (Array.Exists(lanes, k => KeyBindings.Same(k, pressed)))
+            {
+                _refused = pressed;
+                _refusedUntil = Time.unscaledTime + 3f;
+            }
+            else
+            {
+                s.SettingsHotkey = pressed;
+                _open = false;
+            }
+        }
+
+        var shown = KeyBindings.Display(s.SettingsHotkey);
+        var capW = Mathf.Max(72, WindowSkin.Measure(shown, 18, WindowSkin.Face.Mono, true).x + 32);
+        var sub = Time.unscaledTime < _refusedUntil ? Lang.T("{0} 已分给按键框，不能用作快捷键。", KeyBindings.Display(_refused))
+            : _open && GameInputBlock.Ready ? Lang.T("请按下新的快捷键，Esc 取消。")
+            : GameInputBlock.Ready ? Lang.T("点击键帽后直接按下新的快捷键。")
+            : null;
+        var r = ui.Row("keyboard", Lang.T("打开 / 关闭设置窗口"), sub, capW, 48, id: id);
+        if (ui.Keycap(id + "cap", r, shown, _open ? KeyState.Selected : KeyState.Normal, 18))
+        {
+            _open = !_open;
+            _recorder.Arm();
+            _keyboard.ShowPageOf(s.SettingsHotkey);
+        }
+
+        var row = ui.Take(46);
         var x = row.x + Ui.Pad;
         foreach (var preset in Presets)
         {
-            var w = Mathf.Max(58, WindowSkin.Measure(preset, 14, Face.Mono, true).x + 24);
-            if (ui.Keycap("hk" + preset, new Rect(x, row.y, w, 40), preset, !custom && KeyBindings.Same(preset, s.SettingsHotkey) ? KeyState.Selected : KeyState.Normal))
+            var w = Mathf.Max(52, WindowSkin.Measure(preset, 14, WindowSkin.Face.Mono, true).x + 22);
+            if (x + w > row.xMax - Ui.Pad)
+            {
+                break;
+            }
+
+            if (ui.Keycap(id + preset, new Rect(x, row.y + 2, w, 38), preset, KeyBindings.Same(preset, s.SettingsHotkey) ? KeyState.Selected : KeyState.Normal))
             {
                 s.SettingsHotkey = preset;
-                _custom = false;
+                _open = false;
             }
 
             x += w + 8;
         }
 
-        var label = custom ? Lang.T("自定义：{0}", KeyBindings.Display(s.SettingsHotkey)) : Lang.T("自定义");
-        var cw = WindowSkin.Measure(label, 14, Face.Mono, true).x + 28;
-        if (ui.Keycap("hkcustom", new Rect(x + 8, row.y, cw, 40), label, custom ? KeyState.Selected : KeyState.Normal) && !custom)
-        {
-            _custom = true;
-            _keyboard.ShowPageOf(s.SettingsHotkey);
-        }
-
-        ui.Gap(14);
-        if (!custom)
+        ui.Gap(8);
+        if (!_open || GameInputBlock.Ready)
         {
             return;
         }
 
-        // 4K、6K、8K 哪一套里的键都不能当快捷键（哪一关都可能用到）
-        var lanes = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).ToArray();
-        var picked = _keyboard.Draw(ui, "hkb", key =>
+        var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, s.SettingsHotkey) ? KeyState.Selected
             : Array.Exists(lanes, k => KeyBindings.Same(k, key)) ? KeyState.Blocked
             : KeyState.Normal);
