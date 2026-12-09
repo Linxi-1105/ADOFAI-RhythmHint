@@ -7,7 +7,7 @@ namespace RhythmHint;
 
 /// <summary>
 /// 设置窗口在搜索框里打字、录按键时，不让游戏收到这些按键（2026-12-08 用户去掉了「窗口里不放输入框、不录按键」的限制）。
-/// 游戏读键盘有 Unity 输入和异步输入 SkyHook 两条路，都在 scrController.UpdateInput 里取，所以补这一个方法；
+/// 游戏读键盘有异步输入 SkyHook（scrController.UpdateInput 从队列取）和按帧读的 RDInput（RDInputType_Keyboard，同步输入、菜单、选关）两条路，两边都补；
 /// 「按任意键继续」的画面（死亡、通关）另走 scrPlayerManager.AnyValidInputWasTriggered，一起补。
 /// 补丁只在 <see cref="Capturing"/> 为真时起作用，平时原样放行；装不上时 <see cref="Ready"/> 为假，
 /// 设置窗口退回不打字的做法（搜索框只能点「遇到问题」，键位用屏幕键盘选），其他功能照常。
@@ -39,6 +39,12 @@ internal static class GameInputBlock
             _harmony.Patch(UpdateInputTarget(), prefix: Hook(nameof(UpdateInputPrefix)));
             // scrPlayerManager.AnyValidInputWasTriggered()：死亡、通关画面「按任意键重来 / 继续」用它，打字时当作没按
             _harmony.Patch(AnyValidInputTarget(), postfix: Hook(nameof(AnyValidInputPostfix)));
+            // RDInputType_Keyboard：同步输入（关掉异步输入时）和菜单、选关界面按帧读键盘走这里（2026-12-09 用户实测：只补 UpdateInput 时录键位，菜单里的星球还会动）。
+            // Main / MainIgnoreActive 是「这一帧按了几个游戏键」，CheckKeyState / CheckAnyKeyState 是某个（某几个）键的状态，打字时都当作没按
+            _harmony.Patch(KeyboardTarget("Main"), prefix: Hook(nameof(CountPrefix)));
+            _harmony.Patch(KeyboardTarget("MainIgnoreActive"), prefix: Hook(nameof(CountPrefix)));
+            _harmony.Patch(KeyboardTarget("CheckKeyState"), prefix: Hook(nameof(StatePrefix)));
+            _harmony.Patch(KeyboardTarget("CheckAnyKeyState"), prefix: Hook(nameof(StatePrefix)));
             Ready = true;
         }
         catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or HarmonyException or ArgumentException or NullReferenceException)
@@ -65,7 +71,7 @@ internal static class GameInputBlock
     private static bool UpdateInputPrefix()
     {
         // 回放进行中游戏要照常读按键（回放的补丁也挂在 UpdateInput 上，在这里把录下的按键送进游戏），这时不挡
-        if (!Capturing || ReplayPlayer.Active)
+        if (!Blocking)
         {
             return true;
         }
@@ -82,9 +88,36 @@ internal static class GameInputBlock
         return false;
     }
 
+    /// <summary>键盘这一帧按了几个键：打字、录键时当作 0。</summary>
+    private static bool CountPrefix(ref int __result)
+    {
+        if (!Blocking)
+        {
+            return true;
+        }
+
+        __result = 0;
+        return false;
+    }
+
+    /// <summary>某个键的状态：打字、录键时当作没按。</summary>
+    private static bool StatePrefix(ref bool __result)
+    {
+        if (!Blocking)
+        {
+            return true;
+        }
+
+        __result = false;
+        return false;
+    }
+
+    /// <summary>要不要挡：设置窗口占着键盘，且不在回放（回放靠游戏照常读键重演）。</summary>
+    private static bool Blocking => Capturing && !ReplayPlayer.Active;
+
     private static void AnyValidInputPostfix(ref bool __result)
     {
-        if (Capturing)
+        if (Blocking)
         {
             __result = false;
         }
@@ -102,6 +135,10 @@ internal static class GameInputBlock
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static MethodBase UpdateInputTarget() =>
         AccessTools.Method(typeof(scrController), "UpdateInput", Type.EmptyTypes) ?? throw new MissingMethodException("scrController.UpdateInput");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase KeyboardTarget(string name) =>
+        AccessTools.Method(typeof(RDInputType_Keyboard), name) ?? throw new MissingMethodException("RDInputType_Keyboard." + name);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static MethodBase AnyValidInputTarget() =>
