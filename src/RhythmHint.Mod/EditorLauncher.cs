@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -603,20 +602,6 @@ internal static class EditorLauncher
             return;
         }
 
-        if (Application.platform != RuntimePlatform.WindowsPlayer)
-        {
-            Application.OpenURL(new Uri(full).AbsoluteUri);
-            return;
-        }
-
-        try
-        {
-            using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = false });
-        }
-        catch (Win32Exception ex)
-        {
-            Main.Mod.Logger.Warning($"用 explorer.exe 打开失败，改用 Application.OpenURL：{ex.Message}");
-            Application.OpenURL(new Uri(full).AbsoluteUri);
-        }
+        Browser.Shell(full, new Uri(full).AbsoluteUri);
     }
 }
