@@ -188,21 +188,66 @@ internal sealed class ReplayController : MonoBehaviour
     /// </summary>
     internal static void StartLast()
     {
-        if (!ReplayPatches.PlayReady)
+        if (!CanPlay())
         {
-            ReplayHud.Notice(Lang.M("回放所需的游戏接口缺失，无法播放。"));
-            return;
-        }
-
-        if (!ReplayApi.AsyncInputActive())
-        {
-            ReplayHud.Notice(Lang.M("回放须开启游戏的异步输入。"));
             return;
         }
 
         ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
         var level = ReplayApi.Level().Path;
         var recording = ReplayRecorder.Last is { } last && string.Equals(last.LevelPath, level, StringComparison.OrdinalIgnoreCase) ? last : Saved(level);
+        Play(recording);
+    }
+
+    /// <summary>
+    /// 设置窗口回放库里点「观看」：播回放库里的某一局。只能播现在所在的这一关（回放靠游戏重演，要在那一关里）。
+    /// </summary>
+    internal static void StartFile(string path)
+    {
+        if (!CanPlay())
+        {
+            return;
+        }
+
+        ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
+        Core.ReplayRecording? recording = null;
+        try
+        {
+            recording = Core.ReplayLibrary.Load(path);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or Newtonsoft.Json.JsonException)
+        {
+            Main.Mod.Logger.Warning($"回放：读不了 {path}（{ex.Message}）");
+        }
+
+        if (recording != null && !string.Equals(recording.LevelPath, ReplayApi.Level().Path, StringComparison.OrdinalIgnoreCase))
+        {
+            ReplayHud.Notice(Lang.M("只能观看当前所在关卡的回放。"));
+            return;
+        }
+
+        Play(recording);
+    }
+
+    private static bool CanPlay()
+    {
+        if (!ReplayPatches.PlayReady)
+        {
+            ReplayHud.Notice(Lang.M("回放所需的游戏接口缺失，无法播放。"));
+            return false;
+        }
+
+        if (!ReplayApi.AsyncInputActive())
+        {
+            ReplayHud.Notice(Lang.M("回放须开启游戏的异步输入。"));
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void Play(Core.ReplayRecording? recording)
+    {
         if (recording == null)
         {
             ReplayHud.Notice(Lang.M("这一关尚无可回放的记录。"));

@@ -418,13 +418,15 @@ internal sealed partial class SettingsWindow
             ("hand", Lang.T("惯用手"), s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
             ("fall", Lang.T("下落速度"), Times(s.LaneSpeed)),
             ("clock", Lang.T("画面偏移"), Signed(s.VisualOffsetMs)),
+            ("save", Lang.T("自动保存回放"), s.AutoSaveReplays ? Lang.T("开启") : Lang.T("关闭")),
         };
         const float gap = 10;
-        var w = (_ui.Width - (gap * 2)) / 3;
-        for (var i = 0; i < items.Length; i += 3)
+        const int perRow = 5;
+        var w = (_ui.Width - (gap * (perRow - 1))) / perRow;
+        for (var i = 0; i < items.Length; i += perRow)
         {
             var row = _ui.Take(62);
-            for (var k = 0; k < 3 && i + k < items.Length; k++)
+            for (var k = 0; k < perRow && i + k < items.Length; k++)
             {
                 var (icon, label, value) = items[i + k];
                 var card = new Rect(row.x + (k * (w + gap)), row.y, w, 54);

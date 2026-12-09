@@ -62,6 +62,9 @@ internal sealed partial class SettingsWindow
             case Category.Custom:
                 CustomPage(s, overlay);
                 break;
+            case Category.Replay:
+                ReplayPage(s);
+                break;
             case Category.Calib:
                 CalibPage(s);
                 break;
@@ -168,6 +171,7 @@ internal sealed partial class SettingsWindow
         Category.Look => s.ResetDisplay,
         Category.Keys => () => ResetKeysPage(s),
         Category.Rules => s.ResetFingering,
+        Category.Replay => s.ResetReplay,
         Category.Calib => s.ResetPreview,
         Category.General => s.ResetGeneral,
         _ => null,
@@ -247,6 +251,11 @@ internal sealed partial class SettingsWindow
         var textX = tile.xMax + 16;
         var textW = r.width - (textX - r.x) - chipsW - 12;
         Label(new Rect(textX, r.y + 2, textW, 32), title, 25, Text, Face.Display, true);
+        if (_category == Category.Replay)
+        {
+            Ui.Tag(new Vector2(textX + Measure(title, 25, Face.Display, true).x + 12, r.y + 9), Lang.T("试验性"), Warn);
+        }
+
         var live = _category is Category.Look or Category.Keys or Category.Rules or Category.Calib;
         var line = live ? Lang.T("修改即时生效，可在后方的提示画面中查看效果。") : sub;
         Icon(new Vector2(textX + 7, r.y + 50), 13, live ? "check" : "info", live ? Ok : Text3);
@@ -267,6 +276,7 @@ internal sealed partial class SettingsWindow
         Category.Look => new[] { NoteStyleName(s), LanesSideName(s), Times(s.LaneSpeed) },
         Category.Keys => new[] { s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K", KeyBindings.Display(s.SettingsHotkey) },
         Category.Rules => new[] { StyleName(s), Ms(s.ResetWindowMs) },
+        Category.Replay => new[] { KeyBindings.Display(s.ReplayHotkey.Trim()) },
         Category.Calib => new[] { Signed(s.VisualOffsetMs) },
         Category.General => new[] { LanguageName(s), Main.Mod.Info.Version },
         _ => Array.Empty<string>(),

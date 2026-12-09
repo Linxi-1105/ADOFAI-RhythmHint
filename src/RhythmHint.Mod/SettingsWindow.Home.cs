@@ -163,6 +163,8 @@ internal sealed partial class SettingsWindow
             Lang.T("对照演示的节拍调整画面偏移：音符偏晚时调高，偏早时调低。"), new[] { "offset" }),
         new Problem(Lang.T("键位不顺手"), Lang.T("键位 按键 换键 键盘"), Category.Keys,
             Lang.T("可选择使用的键数，并点击按键框录入自己的按键。"), new[] { "keycaps", "keyn" }),
+        new Problem(Lang.T("查看刚才的失误"), Lang.T("出错 失误 死亡 回放 重看"), Category.Replay,
+            Lang.T("死亡或通关后按观看回放的快捷键，可在游戏中重看刚才这一局；回放库列出已保存的每一局。"), new[] { "replaylib", "watchlast" }),
         new Problem(Lang.T("提示没有出现"), Lang.T("不显示 没有出现 消失 失效 报错"), Category.General,
             Lang.T("运行状态中列出 Mod 当前的状态与原因。"), new[] { "status" }),
     };
@@ -217,7 +219,8 @@ internal sealed partial class SettingsWindow
     // ---------- 拼板 ----------
 
     /// <summary>
-    /// 六块拼板，四列三行：显示、按键各占上面一行的一半；排键、专属手序各占左边两列的下面两行；校准、通用占右边两列的下面两行。
+    /// 七块拼板，四列三行：显示、按键各占上面一行的一半；排键、专属手序各占左边两列的下面两行；
+    /// 回放占右边两列的第二行，校准、通用各占右边最下面一格。
     /// 行高按窗口剩下的高度分，最矮 168。
     /// </summary>
     private void Bento(Settings s, Overlay overlay, float viewHeight)
@@ -233,8 +236,9 @@ internal sealed partial class SettingsWindow
         Tile(Area(2, 0, 2, 1), Category.Keys, r => KeysTile(s, overlay, r));
         Tile(Area(0, 1, 1, 2), Category.Rules, r => RulesTile(s, r));
         Tile(Area(1, 1, 1, 2), Category.Custom, r => CustomTile(s, overlay, r));
-        Tile(Area(2, 1, 2, 1), Category.Calib, r => CalibTile(s, r));
-        Tile(Area(2, 2, 2, 1), Category.General, r => GeneralTile(s, r));
+        Tile(Area(2, 1, 2, 1), Category.Replay, r => ReplayTile(s, r));
+        Tile(Area(2, 2, 1, 1), Category.Calib, r => CalibTile(s, r));
+        Tile(Area(3, 2, 1, 1), Category.General, r => GeneralTile(s, r));
         _ui.Take((rowH * 3) + (gap * 2));
         _ui.Hue = Accent;
     }
@@ -261,6 +265,11 @@ internal sealed partial class SettingsWindow
         Fill(tile, With(color, 0.17f), 10);
         Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.15f));
         Label(new Rect(tile.xMax + 12, t.y + 12, t.width - 110, 20), title, 15, Text, bold: true);
+        if (c == Category.Replay)
+        {
+            Ui.Tag(new Vector2(tile.xMax + 12 + Measure(title, 15, Face.Body, true).x + 8, t.y + 12), Lang.T("试验性"), Warn);
+        }
+
         Label(new Rect(tile.xMax + 12, t.y + 32, t.width - 110, 18), Ellipsize(sub, 12, t.width - 110), 12, Text3);
         Icon(new Vector2(t.xMax - 22 + (3 * hover), t.y + 31), 16, "right", Mix(Text3, color, hover));
         content(new Rect(t.x + 16, t.y + 62, t.width - 32, t.height - 62 - 14));
@@ -403,33 +412,25 @@ internal sealed partial class SettingsWindow
     {
         var value = Signed(s.VisualOffsetMs).Replace(" ms", string.Empty);
         var vw = Measure(value, 52, Face.Display, true).x;
-        Label(new Rect(r.x, r.y - 6, vw + 4, 64), value, 52, Text, Face.Display, true);
-        Label(new Rect(r.x + vw + 6, r.y + 18, 40, 28), "ms", 15, Text3);
-        Label(new Rect(r.x, r.y + 58, r.width * 0.45f, 20), Lang.T("画面偏移"), 13, Text3);
+        Label(new Rect(r.x, r.y - 10, vw + 4, 64), value, 52, Text, Face.Display, true);
+        Label(new Rect(r.x + vw + 6, r.y + 14, 40, 28), "ms", 15, Text3);
         var steps = new[] { ("−10", -10), ("−1", -1), ("+1", 1), ("+10", 10) };
-        var bw = 50f;
-        var x = r.xMax - ((bw + 6) * steps.Length) + 6;
+        var bw = Mathf.Min(52, (r.width - 18) / 4);
+        var x = r.x;
         foreach (var (label, delta) in steps)
         {
-            if (_ui.Button("tileOff" + delta, new Rect(x, r.y + 4, bw, 34), label))
+            if (_ui.Button("tileOff" + delta, new Rect(x, r.yMax - 34, bw, 34), label))
             {
                 s.VisualOffsetMs = Mathf.Clamp(s.VisualOffsetMs + delta, -200, 200);
             }
 
             x += bw + 6;
         }
-
-        var tw = Mathf.Min(220, (bw + 6) * steps.Length - 6);
-        if (TileToggle("preview", new Rect(r.xMax - tw, r.y + 48, tw, 32), "play", Lang.T("关卡外播放演示"), s.ShowPreview))
-        {
-            s.ShowPreview = !s.ShowPreview;
-        }
     }
 
     private void GeneralTile(Settings s, Rect r)
     {
-        var w = (r.width - 16) / 3;
-        var lang = new Rect(r.x, r.y + 6, w, 32);
+        var lang = new Rect(r.x, r.y, r.width, 32);
         var hover = _ui.Hover("tileLang", lang);
         Fill(lang, Mix(Surface2, Surface3, hover), 9);
         Stroke(lang, Border, 1, 9);
@@ -440,18 +441,12 @@ internal sealed partial class SettingsWindow
             Open(Category.General, null, "lang");
         }
 
-        if (TileToggle("autoUpdate", new Rect(lang.xMax + 8, lang.y, w, 32), "refresh", Lang.T("自动更新"), s.AutoUpdate))
+        if (TileToggle("autoUpdate", new Rect(r.x, r.y + 40, r.width, 32), "refresh", Lang.T("自动更新"), s.AutoUpdate))
         {
             s.AutoUpdate = !s.AutoUpdate;
         }
 
-        var wizard = Lang.T("设置向导");
-        if (_ui.Button("tileWizard", new Rect(lang.xMax + w + 16, lang.y, w, 32), wizard, "sparkle", ButtonKind.Ghost))
-        {
-            StartWizard();
-        }
-
-        Label(new Rect(r.x, r.y + 50, r.width, 20), Lang.T("版本 {0}", Main.Mod.Info.Version), 12, Text3, Face.Mono);
+        Label(new Rect(r.x, r.yMax - 18, r.width, 18), Lang.T("版本 {0}", Main.Mod.Info.Version), 12, Text3, Face.Mono);
     }
 
     // ---------- 搜索 ----------
@@ -492,6 +487,10 @@ internal sealed partial class SettingsWindow
         new Entry("angle", Category.Rules, Lang.T("合成多押的转角"), Lang.T("转角 多押 伪双押"), Value: s => s.ChordAngleDeg.ToString(CultureInfo.InvariantCulture) + "°"),
         new Entry("usecustom", Category.Custom, Lang.T("使用专属手序"), Lang.T("手序 专属 文件"), s => s.UseCustomFingering, (s, v) => s.UseCustomFingering = v),
         new Entry("edit", Category.Custom, Lang.T("编辑本关手序"), Lang.T("编辑器 手序 改键 文件夹 快捷方式")),
+        new Entry("replaylib", Category.Replay, Lang.T("回放库"), Lang.T("回放 重看 失误 死亡 记录")),
+        new Entry("autosave", Category.Replay, Lang.T("自动保存回放"), Lang.T("回放 保存 录制"), s => s.AutoSaveReplays, (s, v) => s.AutoSaveReplays = v),
+        new Entry("replayhotkey", Category.Replay, Lang.T("观看回放的快捷键"), Lang.T("回放 快捷键 F7"), Value: s => KeyBindings.Display(s.ReplayHotkey.Trim())),
+        new Entry("replayfolder", Category.Replay, Lang.T("回放文件夹"), Lang.T("回放 文件夹 文件")),
         new Entry("offset", Category.Calib, Lang.T("画面偏移"), Lang.T("偏移 对不上 延迟 不同步 早 晚"), Value: s => Signed(s.VisualOffsetMs)),
         new Entry("preview", Category.Calib, Lang.T("关卡外播放演示"), Lang.T("演示 预览"), s => s.ShowPreview, (s, v) => s.ShowPreview = v),
         new Entry("sound", Category.Calib, Lang.T("无音乐时播放提示音"), Lang.T("声音 提示音"), s => s.PreviewSound, (s, v) => s.PreviewSound = v),

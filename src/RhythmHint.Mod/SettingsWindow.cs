@@ -25,7 +25,8 @@ internal sealed partial class SettingsWindow
     /// <summary>交流 QQ 群（关于一栏）。编辑器的关于页也写着它，tests/about.test.cjs 核对两边一致。</summary>
     private const string QqGroup = "1136407588";
 
-    private static readonly Category[] Categories = { Category.Look, Category.Keys, Category.Rules, Category.Custom, Category.Calib, Category.General };
+    private static readonly Category[] Categories =
+        { Category.Look, Category.Keys, Category.Rules, Category.Custom, Category.Replay, Category.Calib, Category.General };
 
     private readonly Ui _ui = new();
     private readonly KeyPicker _keyPicker = new();
@@ -57,6 +58,7 @@ internal sealed partial class SettingsWindow
         Keys,
         Rules,
         Custom,
+        Replay,
         Calib,
         General,
     }
@@ -115,6 +117,7 @@ internal sealed partial class SettingsWindow
 
         _keyPicker.Close();
         _hotkeyPicker.Close();
+        _recordingReplayKey = false;
         GameInputBlock.Capturing = false;
         SettingsPointer.Target = OverlayPart.None;
         GUIUtility.keyboardControl = 0;
@@ -177,7 +180,7 @@ internal sealed partial class SettingsWindow
             SettingsPointer.Color = _ui.Hue;
         }
 
-        GameInputBlock.Capturing = Visible && (_searchFocused || _keyPicker.Recording || _hotkeyPicker.Recording);
+        GameInputBlock.Capturing = Visible && (_searchFocused || _keyPicker.Recording || _hotkeyPicker.Recording || RecordingReplayKey);
     }
 
     /// <summary>
@@ -473,6 +476,7 @@ internal sealed partial class SettingsWindow
         Category.Keys => ("keyboard", Lang.T("按键"), Lang.T("键数、键位、快捷键"), Blue),
         Category.Rules => ("hand", Lang.T("排键"), Lang.T("排法、节奏分界、惯用手"), Purple),
         Category.Custom => ("file", Lang.T("专属手序"), Lang.T("为一首歌定制并分享"), Ok),
+        Category.Replay => ("repeat", Lang.T("回放"), Lang.T("回放库、自动保存与快捷键"), Gold),
         Category.Calib => ("target", Lang.T("校准"), Lang.T("画面偏移与演示预览"), Teal),
         Category.General => ("gear", Lang.T("通用"), Lang.T("语言、更新与关于"), Rose),
         _ => ("palette", Lang.T("显示"), Lang.T("音符、位置、显示内容与大小"), Accent),
@@ -498,6 +502,7 @@ internal sealed partial class SettingsWindow
         _confirmReset = false;
         _keyPicker.Close();
         _hotkeyPicker.Close();
+        _recordingReplayKey = false;
         GUIUtility.keyboardControl = 0;
         Motion.Set("page:in", 0);
     }
@@ -509,6 +514,7 @@ internal sealed partial class SettingsWindow
         _confirmReset = false;
         _keyPicker.Close();
         _hotkeyPicker.Close();
+        _recordingReplayKey = false;
         Motion.Set("page:in", 0);
     }
 

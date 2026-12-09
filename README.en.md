@@ -47,7 +47,7 @@ Outside a level, a demo that follows the menu music plays next to the settings w
 
 <img src="docs/images/settings.en.webp" alt="Appearance and Fingering pages of the settings window" width="760">
 
-The home screen has a search box and a list of common problems: type things like speed, opacity or sync to find the matching setting, and flip switches right in the results. Hover over a setting and the part of the overlay it changes is outlined behind the window. Settings come in six categories:
+The home screen has a search box and a list of common problems: type things like speed, opacity or sync to find the matching setting, and flip switches right in the results. Hover over a setting and the part of the overlay it changes is outlined behind the window. Settings come in seven categories:
 
 | Category | What it's for |
 |---|---|
@@ -55,6 +55,7 @@ The home screen has a search box and a list of common problems: type things like
 | Keys | Key count (automatic by difficulty, or 4K / 6K / 8K), the key layout for each count (click a key box and press the key you want), the hotkey that opens the settings |
 | Fingering | Fingering style, rhythm thresholds, dominant hand, chord hand; finger rolls and similar options are under More settings |
 | Custom fingering | Make your own fingering for this song, open the fingering folder |
+| Replay (Experimental) | The replay library lists every saved run by level, and runs of the level you are in can be watched right there; automatic saving, the replay hotkey (F7 by default), the replay folder |
 | Calibration | Visual offset: adjust it here when the notes and the music don't line up |
 | General | Interface language, automatic updates, align frames to screen refresh, setup wizard, status, version and QQ group |
 
