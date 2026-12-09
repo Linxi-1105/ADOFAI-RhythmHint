@@ -87,15 +87,47 @@ public static class Main
                 _host = new GameObject("RhythmHint");
                 UnityEngine.Object.DontDestroyOnLoad(_host);
                 Overlay = _host.AddComponent<Overlay>();
+                if (ApplyReplayPatches())
+                {
+                    _host.AddComponent<ReplayController>();
+                    _host.AddComponent<ReplayHud>();
+                }
             }
         }
         else if (_host != null)
         {
+            ReplayPlayer.Stop();
+            if (_replayLoaded)
+            {
+                ReplayPatches.Remove();
+            }
             UnityEngine.Object.Destroy(_host);
             _host = null;
             Overlay = null;
         }
 
         return true;
+    }
+
+    private static bool _replayLoaded;
+
+    /// <summary>
+    /// 装回放的补丁。Harmony 是 UMM 自带的；万一加载不了（UMM 版本太旧、文件缺失），只关回放，Mod 其他功能照常。
+    /// 补丁的目标方法找不到时由 ReplayPatches 自己只关用到它的部分。
+    /// </summary>
+    private static bool ApplyReplayPatches()
+    {
+        try
+        {
+            ReplayPatches.Apply();
+            _replayLoaded = true;
+        }
+        catch (Exception ex) when (ex is TypeLoadException or FileNotFoundException or FileLoadException or BadImageFormatException)
+        {
+            _replayLoaded = false;
+            Mod.Logger.Warning($"回放：加载不了 Harmony（{ex.Message}），这次运行关闭回放");
+        }
+
+        return _replayLoaded;
     }
 }

@@ -489,6 +489,8 @@ internal sealed partial class SettingsWindow
         s.AutoUpdate = _ui.Switch("autoUpdate", "refresh", Lang.T("自动更新"), Lang.T("启动游戏时检查新版本并在后台下载安装，下次启动游戏时生效。"), s.AutoUpdate);
         _ui.EndCard();
 
+        ReplayCard(s);
+
         _ui.BeginCard("state", "log", Lang.T("运行状态"));
         var status = overlay.Status;
         var sw = _ui.Width - (Ui.Pad * 2) - 28;
@@ -501,7 +503,34 @@ internal sealed partial class SettingsWindow
         _ui.Gap(14);
         _ui.EndCard();
 
-        ResetFooter(overlay, "general", s.ResetGeneral, Lang.T("界面语言保持不变。"));
+        ResetFooter(overlay, "general", () =>
+        {
+            s.ResetGeneral();
+            s.ResetReplay();
+        }, Lang.T("界面语言保持不变。"));
+    }
+
+    /// <summary>
+    /// 回放（试验性）：旧窗口里只放最简单的一张卡片（自动保存、按键说明、打开文件夹）。
+    /// 新设置窗口有单独的回放页（回放库、快捷键），做好后整体替换这里（见共享笔记 回放方案.md 第七节）。
+    /// </summary>
+    private void ReplayCard(Settings s)
+    {
+        _ui.BeginCard("replay", "play", Lang.T("回放"));
+        s.AutoSaveReplays = _ui.Switch("autoSaveReplays", "save", Lang.T("自动保存回放"),
+            Lang.T("每一局结束时保存回放，文件夹可用下方按钮打开；关闭后仍可在退出游戏前观看刚才这一局。"), s.AutoSaveReplays, Lang.T("试验性"));
+        _ui.Gap(4);
+        _ui.Hint(Lang.T("死亡或通关后按 {0} 观看这一局；回放须开启游戏的异步输入。回放中按空格播放或暂停，按 ← → 前后跳转 5 秒（暂停时逐下前进或后退），按 [ ] 跳到上一处或下一处失误，按 Tab 收起或展开右侧卡片。",
+            KeyBindings.Display(s.ReplayHotkey.Trim())));
+        var label = Lang.T("打开回放文件夹");
+        var row = _ui.Take(36);
+        if (_ui.Button("replayFolder", new Rect(row.x + Ui.Pad, row.y, Ui.ButtonWidth(label, "folder"), 36), label, "folder"))
+        {
+            ReplayRecorder.OpenFolder();
+        }
+
+        _ui.Gap(16);
+        _ui.EndCard();
     }
 
     private bool LanguageChip(string id, Rect r, string name, bool follow, bool on)

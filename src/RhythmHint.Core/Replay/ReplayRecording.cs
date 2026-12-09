@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
+
+namespace RhythmHint.Core;
+
+/// <summary>
+/// 一局的回放记录（格式 rhythmhint-replay，从 2.0.0 起）。以后只加字段，不改名、不改类型（同手序文件的规矩）。
+/// 验证阶段：字段还可能调整，发布 2.0.0 前定下来。
+/// </summary>
+public sealed class ReplayRecording
+{
+    public const string FormatName = "rhythmhint-replay";
+
+    public const int CurrentSchema = 1;
+
+    public string Format { get; set; } = FormatName;
+
+    public int SchemaVersion { get; set; } = CurrentSchema;
+
+    public string ModVersion { get; set; } = string.Empty;
+
+    /// <summary>关卡文件的完整路径（自制关卡）。</summary>
+    public string LevelPath { get; set; } = string.Empty;
+
+    /// <summary>游戏自己的关卡标识（levelData.Hash，曲师 + 曲名 + 谱师）。</summary>
+    public string LevelHash { get; set; } = string.Empty;
+
+    public string Title { get; set; } = string.Empty;
+
+    public DateTime RecordedAt { get; set; }
+
+    /// <summary>从第几块砖开始打的（检查点、练习模式）。</summary>
+    public int StartFloor { get; set; }
+
+    /// <summary>速度试炼的倍率（1 是原速）。</summary>
+    public double Speed { get; set; } = 1;
+
+    /// <summary>录制时歌曲的 pitch（关卡 pitch × 速度试炼倍率）。</summary>
+    public double Pitch { get; set; } = 1;
+
+    public bool AsyncInput { get; set; }
+
+    /// <summary>won、died、quit。</summary>
+    public string Result { get; set; } = string.Empty;
+
+    /// <summary>结束时星球所在的砖。</summary>
+    public int EndFloor { get; set; }
+
+    /// <summary>结束（死亡、通关、退出）时的歌曲时间（秒）。</summary>
+    public double EndT { get; set; }
+
+    /// <summary>这一关一共几块砖（算进度百分比）。</summary>
+    public int FloorCount { get; set; }
+
+    /// <summary>游戏算的准确率（0–1，scrMistakesManager.percentAcc）；中途退出时游戏不算，为 0。</summary>
+    public double Accuracy { get; set; }
+
+    /// <summary>歌曲长度（秒，歌曲时间轴；进度条的总长）。</summary>
+    public double SongLength { get; set; }
+
+    public List<ReplayKey> Keys { get; set; } = new();
+
+    public List<ReplayHit> Hits { get; set; } = new();
+
+    private static readonly JsonSerializerSettings JsonSettings = new()
+    {
+        ContractResolver = new CamelCasePropertyNamesContractResolver(),
+        Formatting = Formatting.None,
+        NullValueHandling = NullValueHandling.Ignore,
+    };
+
+    public string ToJson() => JsonConvert.SerializeObject(this, JsonSettings);
+
+    public static ReplayRecording FromJson(string json)
+    {
+        var value = JsonConvert.DeserializeObject<ReplayRecording>(json, JsonSettings) ?? throw new InvalidDataException("回放文件是空的");
+        if (value.Format != FormatName)
+        {
+            throw new InvalidDataException($"不是回放文件（format = {value.Format}）");
+        }
+
+        if (value.SchemaVersion > CurrentSchema)
+        {
+            throw new InvalidDataException($"回放文件来自更新的版本（schemaVersion = {value.SchemaVersion}）");
+        }
+
+        return value;
+    }
+
+    public void Save(string path)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, ToJson(), new UTF8Encoding(false));
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+
+        File.Move(temp, path);
+    }
+}
+
+/// <summary>一次按下或松开。</summary>
+public sealed class ReplayKey
+{
+    /// <summary>歌曲时间（秒）。</summary>
+    public double T { get; set; }
+
+    public bool Down { get; set; }
+
+    /// <summary>SkyHook 的键码。</summary>
+    public int Key { get; set; }
+
+    /// <summary>键名（SkyHook 的 KeyLabel 名字，显示用；按名字存，游戏改了编号也认得）。</summary>
+    public string Label { get; set; } = string.Empty;
+}
+
+/// <summary>一次判定（让星球前进的，和没让星球前进的太快、过载等）。</summary>
+public sealed class ReplayHit
+{
+    /// <summary>要打的砖（判定时星球所在砖的下一块）。</summary>
+    public int Floor { get; set; }
+
+    /// <summary>按下时的歌曲时间（秒）。</summary>
+    public double T { get; set; }
+
+    /// <summary>偏差（毫秒，真实时间，正值偏慢）。</summary>
+    public double Ms { get; set; }
+
+    /// <summary>游戏判定的名字（HitMargin 的名字）。</summary>
+    public string Margin { get; set; } = string.Empty;
+
+    /// <summary>星球前进了没有。</summary>
+    public bool Advanced { get; set; }
+
+    /// <summary>引起这次判定的按键在 Keys 里的序号；不知道时 −1。</summary>
+    public int KeyIndex { get; set; } = -1;
+}

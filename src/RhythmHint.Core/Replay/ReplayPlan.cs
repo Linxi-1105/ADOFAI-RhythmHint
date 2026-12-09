@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace RhythmHint.Core;
+
+/// <summary>回放时要用到的纯计算：从哪一个按键开始注入、逐下比对重演结果。</summary>
+public static class ReplayPlan
+{
+    /// <summary>
+    /// 从第 startFloor 块砖重开时，第一个要注入的按键序号。星球重开后已经站在 startFloor 上，
+    /// 原来让星球落到这块砖的那一下（和它之前的所有按键）不能再送进去，否则会被当成下一块砖的「太快」。
+    /// 从录制起点开始时是 0。
+    /// </summary>
+    public static int FirstKeyFrom(ReplayRecording recording, int startFloor)
+    {
+        if (startFloor <= recording.StartFloor)
+        {
+            return 0;
+        }
+
+        var last = -1;
+        foreach (var hit in recording.Hits)
+        {
+            if (hit.Advanced && hit.Floor <= startFloor && hit.KeyIndex > last)
+            {
+                last = hit.KeyIndex;
+            }
+        }
+
+        if (last < 0)
+        {
+            return 0;
+        }
+
+        // 同一时刻按下的几个键（双押砖、伪双押）一起跳过，松开不跳：之后的松开还要送进去，长按才会照原样结束
+        var skip = last + 1;
+        var t = recording.Keys[last].T;
+        while (skip < recording.Keys.Count && recording.Keys[skip].Down && recording.Keys[skip].T <= t)
+        {
+            skip++;
+        }
+
+        return skip;
+    }
+
+    /// <summary>
+    /// 往回跳到某个歌曲时间时，从哪块砖重开：取在这个时间之前、离它至少 lead 秒的最后一块被打到的砖
+    /// （游戏从检查点开始还会先放几拍预备，所以不用再往前多留）。找不到时从录制起点开始。
+    /// </summary>
+    public static int SeekFloor(ReplayRecording recording, double songTime, double lead = 0.0)
+    {
+        var floor = recording.StartFloor;
+        foreach (var hit in recording.Hits)
+        {
+            if (!hit.Advanced)
+            {
+                continue;
+            }
+
+            if (hit.T > songTime - lead)
+            {
+                break;
+            }
+
+            floor = Math.Max(floor, hit.Floor);
+        }
+
+        return floor;
+    }
+
+    /// <summary>逐下比对录制和重演的判定，返回不一致的条目（给日志看）。只比让星球前进的判定，按砖号对齐。</summary>
+    public static ReplayComparison Compare(IReadOnlyList<ReplayHit> recorded, IReadOnlyList<ReplayHit> replayed, int fromFloor)
+    {
+        var expected = new Dictionary<int, ReplayHit>();
+        foreach (var hit in recorded)
+        {
+            if (hit.Advanced && hit.Floor > fromFloor)
+            {
+                expected[hit.Floor] = hit;
+            }
+        }
+
+        var result = new ReplayComparison();
+        foreach (var hit in replayed)
+        {
+            if (!hit.Advanced)
+            {
+                continue;
+            }
+
+            if (!expected.TryGetValue(hit.Floor, out var want))
+            {
+                result.Extra.Add(hit);
+                continue;
+            }
+
+            result.Matched++;
+            result.MaxMsError = Math.Max(result.MaxMsError, Math.Abs(want.Ms - hit.Ms));
+            if (want.Margin != hit.Margin)
+            {
+                result.Different.Add((want, hit));
+            }
+
+            expected.Remove(hit.Floor);
+        }
+
+        result.Missing.AddRange(expected.Values);
+        result.Missing.Sort((a, b) => a.Floor.CompareTo(b.Floor));
+        return result;
+    }
+}
+
+public sealed class ReplayComparison
+{
+    public int Matched { get; set; }
+
+    public double MaxMsError { get; set; }
+
+    public List<(ReplayHit Recorded, ReplayHit Replayed)> Different { get; } = new();
+
+    /// <summary>录制里有、重演时没打到（还没播到的也算）。</summary>
+    public List<ReplayHit> Missing { get; } = new();
+
+    /// <summary>重演时打到、录制里没有的砖。</summary>
+    public List<ReplayHit> Extra { get; } = new();
+
+    public string Describe(int limit = 8)
+    {
+        var text = new StringBuilder();
+        text.Append(string.Format(CultureInfo.InvariantCulture,
+            "一致 {0} 下，判定不同 {1} 下，最大毫秒差 {2:0.###}，录制有而重演没有 {3} 块，重演多出 {4} 块",
+            Matched - Different.Count, Different.Count, MaxMsError, Missing.Count, Extra.Count));
+        for (var i = 0; i < Different.Count && i < limit; i++)
+        {
+            var (want, got) = Different[i];
+            text.Append(string.Format(CultureInfo.InvariantCulture, "\n  第 {0} 块：录制 {1} {2:0.###} 毫秒，重演 {3} {4:0.###} 毫秒",
+                want.Floor, want.Margin, want.Ms, got.Margin, got.Ms));
+        }
+
+        return text.ToString();
+    }
+}

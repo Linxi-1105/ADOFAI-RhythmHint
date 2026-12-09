@@ -154,7 +154,15 @@ internal static class LaneView
             DrawJudgeAndKeys(f, l, judgeY, holds, opacity);
         }
 
-        DrawJudgments(f, l, s.BallNotes || s.ArrowNotes ? hitY - (JudgeRadius * l.Unit) - (JudgmentGap * l.Scale) : judgeY - (JudgmentGap * l.Scale));
+        if (ReplayPlayer.Active && ReplayPlayer.Analysis != null)
+        {
+            // 回放中判定线旁标出每个键实际按下的位置和毫秒数，代替判定小字（同一件事不重复写）
+            ReplayLaneMarks.Draw(f, l, ReplayPlayer.Analysis, s.BallNotes || s.ArrowNotes ? hitY : judgeY);
+        }
+        else
+        {
+            DrawJudgments(f, l, s.BallNotes || s.ArrowNotes ? hitY - (JudgeRadius * l.Unit) - (JudgmentGap * l.Scale) : judgeY - (JudgmentGap * l.Scale));
+        }
     }
 
     /// <summary>
