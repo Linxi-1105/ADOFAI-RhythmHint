@@ -489,7 +489,6 @@ public sealed partial class Settings
     {
         var d = new Settings();
         ShowLanes = d.ShowLanes;
-        NativeFramePacing = d.NativeFramePacing;
         RoundNotes = d.RoundNotes;
         NoteShape = d.NoteShape;
         ShowTaiko = d.ShowTaiko;
@@ -546,8 +545,13 @@ public sealed partial class Settings
     /// <summary>打开设置窗口的快捷键（按键页恢复默认时一起恢复）。</summary>
     public void ResetHotkey() => SettingsHotkey = new Settings().SettingsHotkey;
 
-    /// <summary>「通用」页：自动更新（界面语言不动；快捷键 2026-11-22 搬到按键页）。</summary>
-    public void ResetGeneral() => AutoUpdate = new Settings().AutoUpdate;
+    /// <summary>「通用」这一类：自动更新、对齐屏幕刷新（界面语言不动；快捷键 2026-11-22 搬到按键页）。</summary>
+    public void ResetGeneral()
+    {
+        var d = new Settings();
+        AutoUpdate = d.AutoUpdate;
+        NativeFramePacing = d.NativeFramePacing; // 2.0.0 起「对齐屏幕刷新」放在通用这一类
+    }
 
     /// <summary>
     /// 影响排键的设置（<see cref="ToFingering"/> 用到的全部，加上专属手序开关）。只有值、没有引用，每帧比一次不分配内存；

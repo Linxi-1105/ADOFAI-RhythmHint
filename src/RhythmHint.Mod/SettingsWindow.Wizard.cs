@@ -1,0 +1,458 @@
+using System;
+using RhythmHint.Core;
+using UnityEngine;
+using static RhythmHint.WindowSkin;
+
+namespace RhythmHint;
+
+/// <summary>
+/// 设置向导（2026-12-08 用户：新版本之后第一次打开的玩家先过一遍设置，一页设置完点下一页，带着把最基础的配置好）。
+/// 八步：语言、提示内容、外观、按键、惯用手、下落速度、画面偏移、完成。选项卡片和设置窗口里的一样（带插图、选中打勾）；
+/// 每一步默认选中的就是玩家现在用的，一路点下一步等于全部保留。改了马上生效，速度、偏移两步让后方的下落面板一直闪着描边。
+/// 走完、跳过或中途关掉都记进 <see cref="Settings.GuideVersion"/>，以后不再自动弹；标题栏的「设置向导」、通用里的「重新运行」可以再走一遍。
+/// </summary>
+internal sealed partial class SettingsWindow
+{
+    /// <summary>向导的版本：内容大改时加一，走过旧版的玩家也会再走一次（2：2026-11-22 的引导；3：2026-12-09 2.0.0 改成设置向导）。</summary>
+    private const int GuideRevision = 3;
+
+    private const int WizardSteps = 8;
+
+    private int _wizard = -1;
+    private bool _wizardChanged;
+
+    // 选项卡片插图用的几份设置（只改要演示的那几项，别的照玩家现在的）
+    private readonly Settings _artA = new();
+    private readonly Settings _artB = new();
+    private readonly Settings _artC = new();
+
+    private void StartWizard()
+    {
+        _wizard = 0;
+        _wizardChanged = true;
+        _keyPicker.Close();
+        _hotkeyPicker.Close();
+        GUIUtility.keyboardControl = 0;
+        Motion.Set("wiz:in", 0);
+    }
+
+    private void EndWizard()
+    {
+        _wizard = -1;
+        _keyPicker.Close();
+        var s = Main.Settings;
+        if (s.GuideVersion < GuideRevision)
+        {
+            s.GuideVersion = GuideRevision;
+            s.Save(Main.Mod);
+        }
+    }
+
+    private void WizardStep(int step)
+    {
+        _keyPicker.Close();
+        if (step >= WizardSteps)
+        {
+            EndWizard();
+            GoHome();
+            return;
+        }
+
+        _wizard = Mathf.Max(0, step);
+        _wizardChanged = true;
+        Motion.Set("wiz:in", 0);
+    }
+
+    /// <summary>向导这一步让后方哪一块一直描着：外观、速度、偏移是下落面板，按键是按键框。</summary>
+    private OverlayPart WizardPoint() => !Visible ? OverlayPart.None : _wizard switch
+    {
+        2 or 5 or 6 => OverlayPart.Lanes,
+        3 => OverlayPart.Keys,
+        _ => OverlayPart.None,
+    };
+
+    private void Wizard(Settings s, Overlay overlay, Rect body)
+    {
+        _ui.Hue = Accent;
+        Progress(new Rect(body.x + 48, body.y + 20, body.width - 96, 40));
+
+        var content = new Rect(body.x, body.y + 74, body.width, body.height - 74 - 72);
+        var appear = Motion.Ease("wiz:in", 1, 0.3f);
+        var saved = Alpha;
+        Alpha *= appear;
+        _ui.Scope = "wiz" + _wizard + ":";
+        _ui.BeginScroll("wiz" + _wizard, content, 110, 6 + ((1 - appear) * 10), _wizardChanged || _pageChanged);
+        _wizardChanged = false;
+        _pageChanged = false;
+        switch (_wizard)
+        {
+            case 1:
+                HintsStep(s);
+                break;
+            case 2:
+                LookStep(s);
+                break;
+            case 3:
+                KeysStep(s);
+                break;
+            case 4:
+                HandStep(s);
+                break;
+            case 5:
+                SpeedStep(s);
+                break;
+            case 6:
+                OffsetStep(s, overlay);
+                break;
+            case 7:
+                DoneStep(s);
+                break;
+            default:
+                WelcomeStep(s);
+                break;
+        }
+
+        _ui.EndScroll(16);
+        _ui.Scope = string.Empty;
+        Alpha = saved;
+        Footer(new Rect(body.x, body.yMax - 72, body.width, 72));
+    }
+
+    /// <summary>上面的步骤条：八格，走过的、当前的用主色（当前这一格一呼一吸），下面写每一步的名字。</summary>
+    private void Progress(Rect r)
+    {
+        var names = new[] { Lang.T("语言"), Lang.T("提示"), Lang.T("外观"), Lang.T("按键"), Lang.T("惯用手"), Lang.T("速度"), Lang.T("偏移"), Lang.T("完成") };
+        const float gap = 8;
+        var w = (r.width - (gap * (names.Length - 1))) / names.Length;
+        for (var i = 0; i < names.Length; i++)
+        {
+            var x = r.x + (i * (w + gap));
+            var fill = Motion.Ease("wiz:seg" + i, i <= _wizard ? 1 : 0, 0.3f);
+            Fill(new Rect(x, r.y, w, 4), Border2, 2);
+            if (fill > 0.01f)
+            {
+                var pulse = i == _wizard ? 0.75f + (0.25f * Mathf.Sin(Time.unscaledTime * 3f)) : 1f;
+                Fill(new Rect(x, r.y, w * fill, 4), With(Accent, pulse), 2);
+            }
+
+            var color = i == _wizard ? Text : i < _wizard ? Text2 : Text3;
+            Label(new Rect(x, r.y + 10, w, 20), names[i], 12, color, bold: i == _wizard, anchor: TextAnchor.MiddleCenter);
+        }
+    }
+
+    /// <summary>下面一条：跳过向导、第几步、上一步、下一步（第一步写「开始设置」，最后一步写「完成」）。</summary>
+    private void Footer(Rect r)
+    {
+        Fill(new Rect(r.x, r.y, r.width, 1), Border);
+        Fill(new Rect(r.x, r.y + 1, r.width, r.height - 1), Surface, new Vector4(0, 0, Corner, Corner));
+        var y = r.y + 18;
+        var last = _wizard == WizardSteps - 1;
+        if (!last)
+        {
+            var skip = Lang.T("跳过向导");
+            if (_ui.Button("skip", new Rect(r.x + 28, y, Ui.ButtonWidth(skip, null), 36), skip, null, ButtonKind.Ghost))
+            {
+                EndWizard();
+                GoHome();
+                return;
+            }
+        }
+
+        Label(new Rect(r.x, y, r.width, 36), Lang.T("第 {0} 步，共 {1} 步", _wizard + 1, WizardSteps), 13, Text3, anchor: TextAnchor.MiddleCenter);
+        var next = _wizard == 0 ? Lang.T("开始设置") : last ? Lang.T("完成") : Lang.T("下一步");
+        var nw = Ui.ButtonWidth(next, "right");
+        var nextRect = new Rect(r.xMax - 28 - nw, y, nw, 36);
+        if (_ui.Button("next", nextRect, next, last ? "check" : "right", ButtonKind.Primary))
+        {
+            WizardStep(_wizard + 1);
+            return;
+        }
+
+        if (_wizard > 0)
+        {
+            var prev = Lang.T("上一步");
+            var pw = Ui.ButtonWidth(prev, null);
+            if (_ui.Button("prev", new Rect(nextRect.x - 8 - pw, y, pw, 36), prev, null, ButtonKind.Ghost))
+            {
+                WizardStep(_wizard - 1);
+            }
+        }
+    }
+
+    /// <summary>每一步的标题和一句说明。</summary>
+    private void StepTitle(string title, string desc)
+    {
+        var r = _ui.Take(34);
+        Label(r, title, 25, Text, Face.Display, true);
+        var h = WrappedHeight(desc, 14, _ui.Width);
+        Label(new Rect(_ui.X, _ui.Y + 4, _ui.Width, h), desc, 14, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+        _ui.Gap(h + 22);
+    }
+
+    /// <summary>浅色底的一段说明，左边一个图标。</summary>
+    private void Callout(string icon, string text, Color color)
+    {
+        var w = _ui.Width - 60;
+        var h = Mathf.Max(48, WrappedHeight(text, 14, w) + 24);
+        var r = _ui.Take(h);
+        Fill(r, With(color, 0.1f), 12);
+        Stroke(r, With(color, 0.3f), 1, 12);
+        Icon(new Vector2(r.x + 25, r.y + 24), 18, icon, Color.Lerp(color, Color.white, 0.2f));
+        Label(new Rect(r.x + 46, r.y + 12, w, h - 24), text, 14, Text, wrap: true, anchor: TextAnchor.UpperLeft);
+        _ui.Gap(16);
+    }
+
+    /// <summary>选项卡片插图用的设置：照玩家现在的，再改几项。</summary>
+    private static Settings ArtSettings(Settings target, Settings s, bool lanes, bool taiko, int side)
+    {
+        target.ShowLanes = lanes;
+        target.ShowTaiko = taiko;
+        target.ShowBpm = s.ShowBpm;
+        target.LanesInCenter = side == 1;
+        target.LanesOnRight = side == 2;
+        target.TaikoAtBottom = s.TaikoAtBottom;
+        target.ShrinkGameView = s.ShrinkGameView;
+        target.RoundNotes = s.RoundNotes;
+        target.NoteShape = s.NoteShape;
+        target.ShowChordCount = s.ShowChordCount;
+        return target;
+    }
+
+    private static int Side(Settings s) => s.LanesInCenter ? 1 : s.LanesOnRight ? 2 : 0;
+
+    // ---------- 各步 ----------
+
+    private void WelcomeStep(Settings s)
+    {
+        StepTitle(Lang.T("欢迎使用全节奏提示"), Lang.T("接下来用几步完成最基础的设置，每一步都可以稍后在设置窗口中修改。"));
+        var plans = new (string Icon, string Step, string Text)[]
+        {
+            ("lanes", Lang.T("第 2–3 步"), Lang.T("选择提示内容与外观")),
+            ("keyboard", Lang.T("第 4–5 步"), Lang.T("设置按键与惯用手")),
+            ("target", Lang.T("第 6–7 步"), Lang.T("调整下落速度与画面偏移")),
+        };
+        const float gap = 12;
+        var w = (_ui.Width - (gap * 2)) / 3;
+        var row = _ui.Take(84);
+        for (var i = 0; i < plans.Length; i++)
+        {
+            var card = new Rect(row.x + (i * (w + gap)), row.y, w, row.height);
+            Fill(card, Surface2, 12);
+            Stroke(card, Border, 1, 12);
+            var tile = new Rect(card.x + 14, card.y + 22, 40, 40);
+            Fill(tile, With(Accent, 0.14f), 10);
+            Icon(tile.center, 20, plans[i].Icon, Accent2);
+            Label(new Rect(tile.xMax + 12, card.y + 20, w - 80, 20), plans[i].Step, 12, Accent2, bold: true);
+            Label(new Rect(tile.xMax + 12, card.y + 40, w - 80, 24), Ellipsize(plans[i].Text, 14, w - 80), 14, Text);
+        }
+
+        _ui.Gap(20);
+        _ui.BeginCard("language", "globe", Lang.T("界面语言"));
+        LanguageGrid(s, "wlang");
+        _ui.EndCard();
+        Callout("info", Lang.T("已读取当前设置。每一步默认选中的即为当前使用的选项，连续点击下一步可全部保留；也可随时跳过向导。"), Blue);
+    }
+
+    private void HintsStep(Settings s)
+    {
+        StepTitle(Lang.T("选择要显示的提示"), Lang.T("下落面板显示按轨道下落的音符，太鼓条显示横向滚动的音符。修改即时生效，可在后方查看效果。"));
+        var side = Side(s);
+        var a = ArtSettings(_artA, s, true, true, side);
+        var b = ArtSettings(_artB, s, true, false, side);
+        var c = ArtSettings(_artC, s, false, true, side);
+        var picked = Options("hints", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (Lang.T("下落面板与太鼓条"), Lang.T("默认"), Lang.T("两种提示同时显示，适合大多数玩家。"), r => SettingsArt.ScreenLayout(r, a), s.ShowLanes && s.ShowTaiko),
+            (Lang.T("仅下落面板"), null, Lang.T("只显示按轨道下落的音符。"), r => SettingsArt.ScreenLayout(r, b), s.ShowLanes && !s.ShowTaiko),
+            (Lang.T("仅太鼓条"), null, Lang.T("只显示横向滚动的音符，遮挡画面最少。"), r => SettingsArt.ScreenLayout(r, c), !s.ShowLanes && s.ShowTaiko),
+        }, 132, 0);
+        if (picked >= 0)
+        {
+            s.ShowLanes = picked != 2;
+            s.ShowTaiko = picked != 1;
+        }
+    }
+
+    private void LookStep(Settings s)
+    {
+        StepTitle(Lang.T("选择面板位置与音符样式"), Lang.T("下落面板可放在屏幕左侧、中间或右侧；音符可显示为横条、圆形或箭头。"));
+        var a = ArtSettings(_artA, s, true, s.ShowTaiko, 0);
+        var b = ArtSettings(_artB, s, true, s.ShowTaiko, 1);
+        var c = ArtSettings(_artC, s, true, s.ShowTaiko, 2);
+        var side = Side(s);
+        var picked = Options("wpos", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (Lang.T("左边"), Lang.T("默认"), Lang.T("面板位于屏幕左侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, a), side == 0),
+            (Lang.T("中间"), null, Lang.T("面板位于屏幕中间，覆盖在游戏画面上方。"), r => SettingsArt.ScreenLayout(r, b), side == 1),
+            (Lang.T("右边"), null, Lang.T("面板位于屏幕右侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, c), side == 2),
+        }, 118, 0);
+        if (picked >= 0)
+        {
+            s.LanesInCenter = picked == 1;
+            s.LanesOnRight = picked == 2;
+        }
+
+        _ui.Gap(14);
+        var labels = SettingsArt.KeyLabels(s);
+        var style = Options("wstyle", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (Lang.T("横条"), Lang.T("默认"), Lang.T("音符为横条，按键框为方形。横条下沿到达判定线时按下。"), r => SettingsArt.LanePreview(r, false, labels), !s.BallNotes && !s.ArrowNotes),
+            (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels), s.BallNotes),
+            (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true), s.ArrowNotes),
+        }, 118, 0);
+        if (style >= 0)
+        {
+            s.RoundNotes = style == 1;
+            s.NoteShape = style == 2 ? 1 : 0;
+        }
+    }
+
+    private void KeysStep(Settings s)
+    {
+        StepTitle(Lang.T("选择键数并录入按键"), Lang.T("自动时按本关的估算难度选择 4K、6K 或 8K。点击按键框后直接按键即可录入，Esc 取消。"));
+        var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
+        var picked = Options("wkeyn", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (Lang.T("自动"), Lang.T("试验性"), Lang.T("根据估算难度自动选择 4K、6K 或 8K。"), null, selected == 0),
+            ("4K", null, Lang.T("四个按键，适合大多数关卡。"), null, selected == 1),
+            ("6K", null, Lang.T("六个按键，适合高难度关卡。"), null, selected == 2),
+            ("8K", null, Lang.T("八个按键，适合极高难度关卡。"), null, selected == 3),
+        }, 0, 0);
+        if (picked >= 0 && picked != selected)
+        {
+            SetKeyCount(s, picked);
+            _keyPicker.Close();
+        }
+
+        _ui.Gap(14);
+        _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));
+        _ui.Point = OverlayPart.Keys;
+        _keyPicker.Draw(_ui, s, "wcaps");
+        _ui.Point = OverlayPart.None;
+        _ui.EndCard();
+    }
+
+    private void HandStep(Settings s)
+    {
+        StepTitle(Lang.T("选择惯用手"), Lang.T("主手负责慢速单点和停顿后的首个音符；选择左手时，排键结果整体左右镜像。"));
+        var keys = KeyBindings.Split(s.KeyLabels);
+        var (right, left) = (Lang.T("右手"), Lang.T("左手"));
+        var main = Lang.T("主手");
+        var picked = Options("whand", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (right, Lang.T("默认"), Lang.T("右手食指负责慢速单点，左手配合交替。"), r => SettingsArt.HandMap(r, keys, false, s.ChordsOnOtherHand, left, right, main), !s.LeftHanded),
+            (left, null, Lang.T("左手食指负责慢速单点，右手配合交替。"), r => SettingsArt.HandMap(r, keys, true, !s.ChordsOnOtherHand, left, right, main), s.LeftHanded),
+        }, 104, 0);
+        if (picked >= 0)
+        {
+            s.LeftHanded = picked == 1;
+        }
+
+        _ui.Gap(12);
+        _ui.BeginCard("wchord");
+        s.ChordsOnOtherHand = _ui.Choice("wchordhand", "chord", Lang.T("多押用手"), Lang.T("多押优先使用"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
+        _ui.EndCard();
+        Callout("bulb", Lang.T("自动排键的双押总在同一只手上；三押由多押那只手按两个键，另一只手的食指补上第三个。"), Purple);
+    }
+
+    private void SpeedStep(Settings s)
+    {
+        StepTitle(Lang.T("调整下落速度"), Lang.T("音符太快、看不清时调低；音符太挤、来不及分辨时调高。"));
+        Callout("lanes", Lang.T("后方闪烁描边的即为下落面板，修改后立即生效。"), Accent);
+        var big = _ui.Take(70);
+        var value = Times(s.LaneSpeed);
+        Label(big, value, 52, Text, Face.Display, true, TextAnchor.MiddleCenter);
+        _ui.BeginCard("wspeed");
+        s.LaneSpeed = _ui.Slider("wspeed", "fall", Lang.T("下落速度"), null, s.LaneSpeed, 0.3f, 3f, 0.05f, Times);
+        var presets = new[] { 0.8f, 1f, 1.4f, 2f };
+        var row = _ui.Take(52);
+        const float bw = 96;
+        var x = row.center.x - (((bw + 8) * presets.Length) - 8) / 2;
+        foreach (var p in presets)
+        {
+            var on = Mathf.Abs(s.LaneSpeed - p) < 0.001f;
+            if (_ui.Button("preset" + p, new Rect(x, row.y + 6, bw, 36), Times(p), null, on ? ButtonKind.Primary : ButtonKind.Normal))
+            {
+                s.LaneSpeed = p;
+            }
+
+            x += bw + 8;
+        }
+
+        _ui.Gap(8);
+        s.UiScale = _ui.Slider("wscale", "scale", Lang.T("面板缩放"), Lang.T("同时缩放下落面板、太鼓条和 BPM 框。"), s.UiScale, 0.5f, 2f, 0.05f, Times);
+        _ui.EndCard();
+    }
+
+    private void OffsetStep(Settings s, Overlay overlay)
+    {
+        StepTitle(Lang.T("校准画面偏移"), Lang.T("对照后方演示的节拍：音符偏晚时调高，偏早时调低。仅影响显示，不影响判定。"));
+        if (!s.ShowPreview && overlay.Current.Snapshot == null)
+        {
+            _ui.BeginCard("wpreview");
+            s.ShowPreview = _ui.Switch("wshow", "play", Lang.T("关卡外播放演示"), Lang.T("当前未播放演示；开启后可对照演示调整。"), s.ShowPreview);
+            _ui.EndCard();
+        }
+
+        _ui.BeginCard("woffset", "clock", Lang.T("画面偏移"));
+        var art = _ui.BeginSplit("woffset", 360, 360f / 96f);
+        SettingsArt.Offset(art, s.VisualOffsetMs, Lang.T("提前显示"), Lang.T("推后显示"));
+        OffsetControls(s, "woff");
+        _ui.EndSplit();
+        _ui.EndCard();
+    }
+
+    private void DoneStep(Settings s)
+    {
+        StepTitle(Lang.T("设置完成"), Lang.T("以下为当前设置，均可在设置窗口中随时修改。"));
+        var count = s.AutoKeyCount ? DemoPlayer.DemoKeys(s) : s.KeyCount;
+        var hints = s.ShowLanes && s.ShowTaiko ? Lang.T("下落面板与太鼓条") : s.ShowLanes ? Lang.T("仅下落面板") : s.ShowTaiko ? Lang.T("仅太鼓条") : Lang.T("不显示");
+        var items = new (string Icon, string Label, string Value)[]
+        {
+            ("globe", Lang.T("界面语言"), LanguageName(s)),
+            ("lanes", Lang.T("提示内容"), hints),
+            ("layout", Lang.T("面板位置"), LanesSideName(s)),
+            ("palette", Lang.T("音符样式"), NoteStyleName(s)),
+            ("keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K"),
+            ("keyboard", Lang.T("键位"), KeyBindings.Display(s.KeyLabelsFor(count))),
+            ("hand", Lang.T("惯用手"), s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
+            ("fall", Lang.T("下落速度"), Times(s.LaneSpeed)),
+            ("clock", Lang.T("画面偏移"), Signed(s.VisualOffsetMs)),
+        };
+        const float gap = 10;
+        var w = (_ui.Width - (gap * 2)) / 3;
+        for (var i = 0; i < items.Length; i += 3)
+        {
+            var row = _ui.Take(62);
+            for (var k = 0; k < 3 && i + k < items.Length; k++)
+            {
+                var (icon, label, value) = items[i + k];
+                var card = new Rect(row.x + (k * (w + gap)), row.y, w, 54);
+                Fill(card, Surface2, 11);
+                Stroke(card, Border, 1, 11);
+                Icon(new Vector2(card.x + 22, card.center.y), 17, icon, Accent2);
+                Label(new Rect(card.x + 42, card.y + 7, w - 52, 18), Ellipsize(label, 12, w - 52), 12, Text3);
+                Label(new Rect(card.x + 42, card.y + 25, w - 52, 22), Ellipsize(value, 14, w - 52, Face.Body, true), 14, Text, bold: true);
+            }
+        }
+
+        _ui.Gap(16);
+        var open = Lang.T("打开完整设置");
+        var play = Lang.T("开始游戏");
+        var ow = Ui.ButtonWidth(open, "sliders", true);
+        var pw = Ui.ButtonWidth(play, "play", true);
+        var r = _ui.Take(48);
+        var x = r.center.x - ((ow + 12 + pw) / 2);
+        if (_ui.Button("full", new Rect(x, r.y, ow, 46), open, "sliders", ButtonKind.Normal, true))
+        {
+            EndWizard();
+            GoHome();
+        }
+
+        if (_ui.Button("play", new Rect(x + ow + 12, r.y, pw, 46), play, "play", ButtonKind.Primary, true))
+        {
+            EndWizard();
+            Close();
+        }
+    }
+}

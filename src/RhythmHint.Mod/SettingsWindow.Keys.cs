@@ -1,75 +1,72 @@
+using System;
 using RhythmHint.Core;
 using UnityEngine;
 
 namespace RhythmHint;
 
 /// <summary>
-/// 设置窗口：按键页（2026-11-22 用户嫌设置臃肿、找不到）。原来「用几键」在排键页、各键数的按键在外观页、打开设置的快捷键在通用页，
-/// 两边还要各写一句「去另一页设」；三样都和键盘有关、共用屏幕键盘、互相不能占同一个键，就放到一页里。
+/// 设置窗口：按键这一类。左边键数、右边打开设置窗口的快捷键，两列等高；下面整排是键位（点按键框直接按键录入，2026-12-09 起允许录键）；
+/// 6K / 8K 从哪一档起用、演示按几键播收在「更多设置」。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
-    private bool _tiers; // 「档位分界」展开了没有
-
-    private void KeysPage(Settings s, Overlay overlay)
+    private void KeysPage(Settings s)
     {
-        PageHeader(Page.Keys, Lang.T("设置游戏中使用的键数、各键数对应的按键，以及打开本窗口的快捷键。"));
-        KeyCountCard(s);
-
-        _ui.BeginCard("keys", "keyboard", Lang.T("按键框"));
-        _keyPicker.Draw(_ui, s);
+        _ui.BeginColumns("keys");
+        _ui.BeginCard("count", "keyboard", Lang.T("键数"), stretch: true);
+        _ui.Point = OverlayPart.Lanes;
+        KeyCountRow(s, "keyn");
+        _ui.Hint(Lang.T("6K、8K 采用独立的排键方式：慢速段以食指为主，快速连打由双手交替轮指，并尽量避免同一手指未经休息连续按键。"));
         _ui.EndCard();
 
-        _ui.BeginCard("hotkey", "keyboard", Lang.T("快捷键"));
-        _hotkeyPicker.Draw(_ui, s);
+        _ui.NextColumn();
+        _ui.BeginCard("hotkey", "keyboard", Lang.T("快捷键"), stretch: true);
+        _ui.Point = OverlayPart.None;
+        _hotkeyPicker.Draw(_ui, s, "hotkey");
         _ui.Hint(Lang.T("也可在 Unity Mod Manager（Ctrl+F10）中打开本窗口。"));
         _ui.EndCard();
+        _ui.EndColumns();
 
-        ResetFooter(overlay, "keys", () =>
+        _ui.BeginCard("caps", "keyboard", Lang.T("键位"));
+        _ui.Point = OverlayPart.Keys;
+        _keyPicker.Draw(_ui, s, "keycaps");
+        _ui.EndCard();
+
+        More(Lang.T("6K：{0}，8K：{1}", TierName(s.SixKeysFromTier), TierName(s.EightKeysFromTier)), new[] { "six", "eight", "demokeys" }, () =>
         {
-            s.ResetKeys();
-            _keyPicker.Close();
-            _hotkeyPicker.Close();
-        }, Lang.T("使用键数保持不变。"));
+            _ui.Point = OverlayPart.Lanes;
+            s.SixKeysFromTier = _ui.SliderInt("six", "gauge", Lang.T("6K 起始档位"), null, s.SixKeysFromTier, 1, 61, 1, TierName);
+            s.EightKeysFromTier = _ui.SliderInt("eight", "gauge", Lang.T("8K 起始档位"), null, s.EightKeysFromTier, s.SixKeysFromTier, 61, 1, TierName);
+            _ui.Hint(Lang.T("估算难度低于 6K 起始档位或无法估算时使用 4K；使用专属手序时，按该手序的键数显示。"), 6);
+            // 自动选键数时演示按几键播另外选（演示谱估出来是 P 档，按难度只会是 4K）；手动选了几键，演示就按几键播
+            var preview = Array.IndexOf(KeyLayout.Modes, DemoPlayer.PreviewKeys);
+            DemoPlayer.PreviewKeys = KeyLayout.Modes[_ui.Choice("demokeys", "play", Lang.T("演示键数"), Lang.T("选择自动键数时，关卡外的演示按此键数播放。"),
+                Mathf.Max(0, preview), "4K", "6K", "8K")];
+        });
     }
 
     /// <summary>
     /// 键数（2026-11-22 用户：按谱面难度动态选择，玩家可以关掉、改难度区间或者直接选几键）：自动（试验性）或 4K、6K、8K。
-    /// 自动时从哪一档起用 6K、8K 收在「档位分界」里，摘要写着现在的两档；演示按几键播在校准页的演示预览里选。
     /// </summary>
-    private void KeyCountCard(Settings s)
+    private void KeyCountRow(Settings s, string id)
     {
-        _ui.BeginCard("keyCount", "keyboard", Lang.T("键数"));
-        var selected = s.AutoKeyCount ? 0 : System.Array.IndexOf(KeyLayout.Modes, s.KeyCountFor(0).Keys) + 1;
-        var picked = _ui.Choice("keyCount", "keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("根据估算难度自动选择（试验性）") : null, selected,
+        var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
+        var picked = _ui.Choice(id, "keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("根据估算难度自动选择（试验性）") : null, selected,
             Lang.T("自动"), "4K", "6K", "8K");
         if (picked != selected)
         {
-            s.AutoKeyCount = picked == 0;
-            if (picked > 0)
-            {
-                s.KeyCount = KeyLayout.Modes[picked - 1];
-            }
+            SetKeyCount(s, picked);
         }
+    }
 
-        // 这一帧画什么在开头定好：点「自动」改的是字段，下一帧才出现档位分界，同一帧里控件数量不变
-        if (s.AutoKeyCount && picked == selected)
+    /// <summary>0 = 自动，1–3 = 4K、6K、8K。</summary>
+    private static void SetKeyCount(Settings s, int choice)
+    {
+        s.AutoKeyCount = choice == 0;
+        if (choice > 0)
         {
-            var summary = Lang.T("6K：{0}，8K：{1}", TierName(s.SixKeysFromTier), TierName(s.EightKeysFromTier));
-            _tiers = FoldHeader("tiers", "gauge", Lang.T("档位分界"), summary, _tiers, divider: true);
-            if (_ui.BeginFold("tiers", _tiers))
-            {
-                s.SixKeysFromTier = _ui.SliderInt("sixFrom", "gauge", Lang.T("6K 起始档位"), null, s.SixKeysFromTier, 1, 61, 1, TierName);
-                s.EightKeysFromTier = _ui.SliderInt("eightFrom", "gauge", Lang.T("8K 起始档位"), null, s.EightKeysFromTier, s.SixKeysFromTier, 61, 1, TierName);
-                _ui.Hint(Lang.T("估算难度低于 6K 起始档位或无法估算时使用 4K；使用专属手序时，按该手序的键数显示。"), 6);
-            }
-
-            _ui.EndFold();
+            s.KeyCount = KeyLayout.Modes[choice - 1];
         }
-
-        _ui.Gap(6);
-        _ui.Hint(Lang.T("6K、8K 采用独立的排键方式：慢速段以食指为主，快速连打由双手交替轮指，并尽量避免同一手指未经休息连续按键。"));
-        _ui.EndCard();
     }
 
     /// <summary>档位名（P1…U20），61 是不用这种键数。</summary>

@@ -1,0 +1,82 @@
+using UnityEngine;
+using static RhythmHint.WindowSkin;
+
+namespace RhythmHint;
+
+/// <summary>叠加层的各个部分：设置窗口里悬停一项设置时，在后方真实的画面上描出它改的是哪一块。</summary>
+internal enum OverlayPart
+{
+    None,
+    Lanes,
+    Keys,
+    Judgments,
+    Taiko,
+    Bpm,
+    Game,
+}
+
+/// <summary>
+/// 设置窗口指着的叠加层部分（2026-12-09 设置窗口改版：窗口里不再画后方已经看得到的预览，改成悬停时描出后方的真实部件）。
+/// 设置窗口每帧写 <see cref="Target"/>，叠加层画完以后调 <see cref="Draw"/> 在那一块外面描一圈呼吸的边框、写上名字。
+/// 向导的速度、偏移两步让面板一直闪（<see cref="Steady"/>）。
+/// </summary>
+internal static class SettingsPointer
+{
+    public static OverlayPart Target { get; set; }
+
+    /// <summary>向导里一直描着（不用悬停）。</summary>
+    public static bool Steady { get; set; }
+
+    public static Color Color { get; set; } = Accent;
+
+    public static void Draw(OverlayLayout l, Settings s)
+    {
+        var shown = Motion.Ease("pointer:shown", Target != OverlayPart.None ? 1 : 0, 0.15f);
+        if (shown <= 0.01f || Target == OverlayPart.None || !Repaint)
+        {
+            return;
+        }
+
+        var (rect, name) = Target switch
+        {
+            OverlayPart.Lanes => (new Rect(l.PanelX, l.PanelY, l.PanelWidth, l.PanelHeight), Lang.T("下落面板")),
+            OverlayPart.Keys => (new Rect(l.PanelX, l.JudgeY - (8 * l.Scale), l.PanelWidth, l.PanelY + l.PanelHeight - l.JudgeY + (8 * l.Scale)), Lang.T("按键框")),
+            OverlayPart.Judgments => (new Rect(l.PanelX, l.JudgeY - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
+            OverlayPart.Taiko => (new Rect(0, l.BarY, Screen.width, l.StripHeight), Lang.T("太鼓条")),
+            OverlayPart.Bpm => (new Rect(l.BoxX, l.BoxY, l.PanelWidth, l.RowHeight), Lang.T("BPM 与剩余时间")),
+            _ => (GameArea(l, s), Lang.T("游戏画面")),
+        };
+        if (rect.width < 4 || rect.height < 4)
+        {
+            return;
+        }
+
+        var saved = Alpha;
+        Alpha = shown;
+        try
+        {
+            var inset = new Rect(rect.x + 3, rect.y + 3, rect.width - 6, rect.height - 6);
+            var breath = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * (Steady ? 4f : 6f)));
+            Fill(inset, With(Color, 0.06f + (0.05f * breath)), 8);
+            Stroke(inset, With(Color, 0.65f + (0.35f * breath)), 3, 8);
+            var size = Mathf.Max(13, Mathf.RoundToInt(14 * OverlayLayout.ScaleOf(s)));
+            var w = Measure(name, size, Face.Body, true).x + 22;
+            var tag = new Rect(inset.x + 10, inset.y + 10, w, size + 14);
+            Fill(tag, Color, 7);
+            Label(tag, name, size, Ink, bold: true, anchor: TextAnchor.MiddleCenter);
+        }
+        finally
+        {
+            Alpha = saved;
+        }
+    }
+
+    /// <summary>游戏画面让出面板以后剩下的区域（面板放中间时就是整个屏幕）。</summary>
+    private static Rect GameArea(OverlayLayout l, Settings s)
+    {
+        var lanes = s.ShowLanes && !s.LanesInCenter ? l.PanelWidth : 0;
+        var x = l.LanesRight ? 0 : lanes;
+        var y = l.TaikoBottom ? 0 : l.TopHeight;
+        return new Rect(x, y, Screen.width - lanes, Screen.height - l.TopHeight);
+    }
+}

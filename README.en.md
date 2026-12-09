@@ -47,18 +47,18 @@ Outside a level, a demo that follows the menu music plays next to the settings w
 
 <img src="docs/images/settings.en.webp" alt="Appearance and Fingering pages of the settings window" width="760">
 
-| Page | What it's for |
-|---|---|
-| Overview | Current status, a few display switches, and shortcuts to Appearance, Fingering and Custom fingering |
-| Appearance | Note style (bars / circles / arrows), panel position, which parts to show (judgment hints included), size, opacity |
-| Keys | Key count (chosen by difficulty, or pick 4K / 6K / 8K), the keys for each key count, the hotkey that opens the settings |
-| Fingering | Fingering style, dominant hand, chord hand; rolls and thresholds are under Advanced |
-| Custom fingering | Make your own fingering for this song, open the fingering folder |
-| Calibration | Visual offset: adjust here if notes and music don't line up |
-| General | Interface language, automatic updates and update progress (downloading, retry if it fails), status |
-| About | Version, author, player group, repository |
+The home screen has a search box and a list of common problems: type things like speed, opacity or sync to find the matching setting, and flip switches right in the results. Hover over a setting and the part of the overlay it changes is outlined behind the window. Settings come in six categories:
 
-A short guide walks you through it the first time; click the question mark in the top right to see it again. The window can be dragged and saves when closed, and clicking around in it never triggers the game.
+| Category | What it's for |
+|---|---|
+| Display | Note style (bars / circles / arrows), panel position, fall speed, judgment hints, taiko bar and BPM box, size; rarely used ones such as opacity are under More settings |
+| Keys | Key count (automatic by difficulty, or 4K / 6K / 8K), the key layout for each count (click a key box and press the key you want), the hotkey that opens the settings |
+| Fingering | Fingering style, rhythm thresholds, dominant hand, chord hand; finger rolls and similar options are under More settings |
+| Custom fingering | Make your own fingering for this song, open the fingering folder |
+| Calibration | Visual offset: adjust it here when the notes and the music don't line up |
+| General | Interface language, automatic updates, align frames to screen refresh, setup wizard, status, version and QQ group |
+
+After updating, the setup wizard opens once and walks you through the basics step by step; the Setup wizard button in the title bar runs it again. You can drag the window, it saves when you close it, and clicking or typing in it never reaches the game.
 
 The interface comes in 简体中文, 繁體中文, English, 한국어 and 日本語, and follows the game's language by default.
 

@@ -175,6 +175,7 @@ internal sealed class Overlay : MonoBehaviour
         _demo = new DemoPlayer(gameObject);
         _shield = new InputShield(transform);
         _viewport = new GameViewport(transform);
+        GameInputBlock.Apply();
     }
 
     private void OnDisable() => NativePacing.Stop();
@@ -182,6 +183,7 @@ internal sealed class Overlay : MonoBehaviour
     private void OnDestroy()
     {
         NoteSprites.Clear();
+        GameInputBlock.Remove();
         // Mod 被关掉时把游戏画面还原；自动更新的协程跟着停了，把卡在中间的状态复位
         _viewport.Restore();
         AutoUpdater.Abort();
@@ -364,6 +366,7 @@ internal sealed class Overlay : MonoBehaviour
         var paused = levelShown && level.Controller.paused;
         var pausedHide = paused && !_window.Visible;
         _playing = levelShown && !paused && !_window.Visible;
+        _window.AutoOpen(inLevel); // 升级到 2.0.0 后在关卡外自动打开一次设置向导
         _pacing = FrameCadence.Wanted(settings.NativeFramePacing, settings.ShowLanes || settings.ShowTaiko, levelShown, paused, demoRunning);
         Frame.Presence = (float)_presence.Update((levelShown && !pausedHide) || preview, Time.unscaledDeltaTime);
         Frame.Judgments.Expire(Time.unscaledTime);
@@ -809,6 +812,8 @@ internal sealed class Overlay : MonoBehaviour
             GUI.matrix = saved;
             Painter.Alpha = 1f;
         }
+
+        SettingsPointer.Draw(layout, settings); // 设置窗口悬停一项设置时，描出它改的是后方哪一块
     }
 
     private static void Black(Rect r)

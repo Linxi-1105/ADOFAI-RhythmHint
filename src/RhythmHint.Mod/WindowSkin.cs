@@ -31,6 +31,11 @@ internal static class WindowSkin
     public static readonly Color Danger = Hex(0xef5b5b);
     public static readonly Color Ok = Hex(0x4cc38a);
 
+    // 设置窗口各类设置的颜色（2026-12-09 改版）：显示橙、按键蓝、排键紫、专属手序绿用上面几种，另加校准青、通用玫红、回放金
+    public static readonly Color Teal = Hex(0x2ec4b6);
+    public static readonly Color Rose = Hex(0xec6a8e);
+    public static readonly Color Gold = Hex(0xe9b949);
+
     /// <summary>橙色底上的字（深棕，比纯黑柔和）。</summary>
     public static readonly Color Ink = Hex(0x1a0d03);
 
@@ -384,6 +389,28 @@ internal static class WindowSkin
         style.normal.textColor = Fade(color);
         Content.text = text;
         style.Draw(r, Content, false, false, false, false);
+    }
+
+    private static GUIStyle? _input;
+
+    /// <summary>输入框（搜索）的样式：正文字体、不换行、没有底图（框由调用方画），字色随窗口淡入淡出。</summary>
+    public static GUIStyle InputStyle(int size, Color color)
+    {
+        var text = Style(Face.Body, size, false, TextAnchor.MiddleLeft, false);
+        _input ??= new GUIStyle(text) { clipping = TextClipping.Clip, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) };
+        _input.font = text.font;
+        _input.fontSize = text.fontSize;
+        _input.fontStyle = FontStyle.Normal;
+        _input.alignment = TextAnchor.MiddleLeft;
+        _input.wordWrap = false;
+        var c = Fade(color);
+        foreach (var state in new[] { _input.normal, _input.focused, _input.hover, _input.active, _input.onNormal, _input.onFocused })
+        {
+            state.textColor = c;
+            state.background = null;
+        }
+
+        return _input;
     }
 
     /// <summary>一行字的宽高。</summary>

@@ -72,6 +72,16 @@
       <HintPath>$(ManagedDir)\UnityModManager\UnityModManager.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- 回放（2.0.0 起）：Harmony 用 UMM 自带的那份，不另带，免得和别的 Mod 版本冲突；
+         SkyHook.Unity 是游戏的异步输入库，回放要构造它的按键事件 -->
+    <Reference Include="0Harmony">
+      <HintPath>$(ManagedDir)\UnityModManager\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SkyHook.Unity">
+      <HintPath>$(ManagedDir)\SkyHook.Unity.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- 自动更新解压发布包（Core 的 ModUpdate）：.NET Framework 自带，游戏的 Managed 里也有 System.IO.Compression.dll -->
     <Reference Include="System.IO.Compression" />
   </ItemGroup>
