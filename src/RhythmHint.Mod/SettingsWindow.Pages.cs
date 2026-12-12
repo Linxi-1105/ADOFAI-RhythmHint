@@ -16,7 +16,7 @@ internal sealed partial class SettingsWindow
     // ---------- 显示 ----------
 
     /// <summary>
-    /// 显示：左边下落面板（开关、位置、音符样式、下落速度、判定提示），右边太鼓条与 BPM 框、尺寸，两列底边对齐；
+    /// 显示：左边下落面板（开关、位置、音符样式、下落速度、判定线位置、判定提示），右边太鼓条与 BPM 框、尺寸，两列底边对齐；
     /// 不常调的（完美判定、多押数字、实际 BPM、自适应画幅、两种不透明度）在「更多设置」。每一行悬停时在后方描出它改的那一块。
     /// </summary>
     private void LookPage(Settings s)
@@ -56,6 +56,11 @@ internal sealed partial class SettingsWindow
 
         _ui.Gap(4);
         s.LaneSpeed = _ui.Slider("speed", "fall", Lang.T("下落速度"), null, s.LaneSpeed, 0.3f, 3f, 0.05f, Times);
+        // 判定线位置（2.0.0，GitHub Issue #2）：连同按键框、判定圈、接收器往上抬，按面板高度的比例存（JudgeLineRaise，0 = 原来的位置）
+        _ui.Point = OverlayPart.JudgeLine;
+        s.JudgeLineRaise = _ui.Slider("judgeline", "layout", Lang.T("判定线位置"),
+            Lang.T("判定线与按键框自默认位置上移的距离，以面板高度的百分比表示。上移后音符的可见时间相应缩短。"),
+            s.JudgeLineRaise, 0f, JudgeLinePosition.MaxRaise, 0.01f, Percent);
         _ui.Point = OverlayPart.Judgments;
         JudgmentChoice(s);
         _ui.EndCard();

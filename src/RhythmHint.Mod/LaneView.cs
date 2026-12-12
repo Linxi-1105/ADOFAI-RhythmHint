@@ -14,11 +14,11 @@ internal static class LaneView
     private const float BaseSpeed = 1100f;
     private const float FlashSeconds = 0.18f;
 
-    // 圆形样式的尺寸（1080p、4K 时的像素）：轨道宽 68，判定圈比球大一圈，和太鼓条一样；6K、8K 轨道窄，按 OverlayLayout.Unit 缩
+    // 圆形样式的尺寸（1080p、4K 时的像素）：轨道宽 68，判定圈比球大一圈，和太鼓条一样；6K、8K 轨道窄，按 OverlayLayout.Unit 缩。
+    // 判定圈离面板底边多高在 Core 的 JudgeLinePosition（跟着设置里的判定线位置往上抬）
     private const float BallRadius = 25f;
-    private const float JudgeRadius = 29f;
+    private const float JudgeRadius = JudgeLinePosition.CircleRadius;
     private const float BallRim = 3f;
-    private const float JudgeBottomGap = 18f; // 判定圈下沿到面板底边
     private const float HoldBreath = 6f;      // 圆形长按按住时光晕一呼一吸的角速度（约 1 次/秒），不用横条那种快闪
 
     // 箭头样式的尺寸（1080p、4K 时的像素，纹理边长；箭头本身占约 0.87 倍）：接收器的箭头和判定圈一样宽（中心位置同圆形），
@@ -105,11 +105,11 @@ internal static class LaneView
     }
 
     /// <summary>音符从面板顶端落到判定处要多少秒，即下落面板能提前看到多远（默认下落速度约 0.83 秒）。</summary>
-    private static double LookAhead(OverlayLayout l, Settings s) => (HitY(l, s) + (40 * l.Scale)) / Speed(l, s);
+    /// <remarks>判定线往上抬（设置里的判定线位置）时下落距离变短，同样的速度下提前看到的时间跟着变短。</remarks>
+    private static double LookAhead(OverlayLayout l, Settings s) => (HitY(l) + (40 * l.Scale)) / Speed(l, s);
 
-    /// <summary>音符到达的位置（面板内的 y）：横条是判定线；圆形是判定圈圆心、箭头是接收器中心，下面离面板底边留一点空。</summary>
-    private static float HitY(OverlayLayout l, Settings s) =>
-        s.BallNotes || s.ArrowNotes ? l.PanelHeight - (JudgeRadius * l.Unit) - (JudgeBottomGap * l.Scale) : l.JudgeY - l.PanelY;
+    /// <summary>音符到达的位置（面板内的 y）：横条是判定线；圆形是判定圈圆心、箭头是接收器中心（<see cref="OverlayLayout.HitY"/>）。</summary>
+    private static float HitY(OverlayLayout l) => l.HitY - l.PanelY;
 
     /// <summary>下落速度（像素每秒）。</summary>
     private static float Speed(OverlayLayout l, Settings s) => BaseSpeed * Mathf.Max(0.2f, s.LaneSpeed) * l.Scale;
@@ -118,13 +118,13 @@ internal static class LaneView
     {
         var judgeY = l.JudgeY - l.PanelY;
         var bottom = panel.height;
-        var hitY = HitY(l, s);
+        var hitY = HitY(l);
         var speed = Speed(l, s);
         var lookAhead = LookAhead(l, s);
 
         var holds = Holds.Active(f.Notes, f.NextNote, f.Now);
         var opacity = Mathf.Clamp01(s.PanelOpacity); // 按键框、判定圈的底色跟着面板底色（面板放中间时不挡结算画面）
-        DrawLaneBackground(l, s.BallNotes || s.ArrowNotes ? bottom : judgeY); // 圆形、箭头：轨道一直通到底，判定圈、接收器落在轨道里
+        DrawLaneBackground(l, l.RoundTargets ? bottom : judgeY); // 圆形、箭头：轨道一直通到底，判定圈、接收器落在轨道里
         DrawBeats(f, l, hitY, speed, lookAhead);
         var alpha = Painter.Alpha;
         var notes = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符、长按按「音符不透明度」淡下去，判定线、按键框、闪光不变
@@ -157,11 +157,11 @@ internal static class LaneView
         if (ReplayPlayer.Active && ReplayPlayer.Analysis != null)
         {
             // 回放中判定线旁标出每个键实际按下的位置和毫秒数，代替判定小字（同一件事不重复写）
-            ReplayLaneMarks.Draw(f, l, ReplayPlayer.Analysis, s.BallNotes || s.ArrowNotes ? hitY : judgeY);
+            ReplayLaneMarks.Draw(f, l, ReplayPlayer.Analysis, hitY);
         }
         else
         {
-            DrawJudgments(f, l, s.BallNotes || s.ArrowNotes ? hitY - (JudgeRadius * l.Unit) - (JudgmentGap * l.Scale) : judgeY - (JudgmentGap * l.Scale));
+            DrawJudgments(f, l, l.JudgeTop - l.PanelY - (JudgmentGap * l.Scale));
         }
     }
 

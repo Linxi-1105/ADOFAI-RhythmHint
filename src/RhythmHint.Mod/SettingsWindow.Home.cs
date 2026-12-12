@@ -462,6 +462,7 @@ internal sealed partial class SettingsWindow
         new Entry("pos", Category.Look, Lang.T("面板位置"), Lang.T("左边 右边 中间 位置 挡住"), Value: LanesSideName),
         new Entry("style", Category.Look, Lang.T("音符样式"), Lang.T("横条 圆形 箭头 皮肤 外观"), Value: NoteStyleName),
         new Entry("speed", Category.Look, Lang.T("下落速度"), Lang.T("速度 流速 快 慢 看不清"), Value: s => Times(s.LaneSpeed)),
+        new Entry("judgeline", Category.Look, Lang.T("判定线位置"), Lang.T("判定线 判定 位置 高度 上移 太低 按键框 接收器"), Value: s => Percent(s.JudgeLineRaise)),
         new Entry("judg", Category.Look, Lang.T("判定提示"), Lang.T("判定 完美 早 晚 准度"), s => s.ShowJudgments, (s, v) => s.ShowJudgments = v),
         new Entry("perfect", Category.Look, Lang.T("显示完美判定"), Lang.T("判定 完美"), s => s.ShowPerfectJudgments, (s, v) => s.ShowPerfectJudgments = v),
         new Entry("taiko", Category.Look, Lang.T("显示太鼓条"), Lang.T("太鼓 横条 滚动 隐藏"), s => s.ShowTaiko, (s, v) => s.ShowTaiko = v),

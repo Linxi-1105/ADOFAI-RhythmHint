@@ -1,3 +1,4 @@
+using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
 
@@ -9,6 +10,7 @@ internal enum OverlayPart
     None,
     Lanes,
     Keys,
+    JudgeLine,
     Judgments,
     Taiko,
     Bpm,
@@ -40,8 +42,9 @@ internal static class SettingsPointer
         var (rect, name) = Target switch
         {
             OverlayPart.Lanes => (new Rect(l.PanelX, l.PanelY, l.PanelWidth, l.PanelHeight), Lang.T("下落面板")),
-            OverlayPart.Keys => (new Rect(l.PanelX, l.JudgeY - (8 * l.Scale), l.PanelWidth, l.PanelY + l.PanelHeight - l.JudgeY + (8 * l.Scale)), Lang.T("按键框")),
-            OverlayPart.Judgments => (new Rect(l.PanelX, l.JudgeY - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
+            OverlayPart.Keys => (KeysRect(l), Lang.T("按键框")),
+            OverlayPart.JudgeLine => (HitBand(l, Mathf.Max(28, 36 * l.Scale)), Lang.T("判定线")),
+            OverlayPart.Judgments => (new Rect(l.PanelX, l.JudgeTop - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
             OverlayPart.Taiko => (new Rect(0, l.BarY, Screen.width, l.StripHeight), Lang.T("太鼓条")),
             OverlayPart.Bpm => (new Rect(l.BoxX, l.BoxY, l.PanelWidth, l.RowHeight), Lang.T("BPM 与剩余时间")),
             _ => (GameArea(l, s), Lang.T("游戏画面")),
@@ -70,6 +73,17 @@ internal static class SettingsPointer
             Alpha = saved;
         }
     }
+
+    /// <summary>
+    /// 按键框：横条样式是判定线下面那一排方形框（判定线位置往上抬时跟着走，下面的空面板不算）；
+    /// 圆形、箭头样式是判定圈、接收器那一排。
+    /// </summary>
+    private static Rect KeysRect(OverlayLayout l) => l.RoundTargets
+        ? HitBand(l, (JudgeLinePosition.CircleRadius * l.Unit) + (8 * l.Scale))
+        : new Rect(l.PanelX, l.JudgeY - (8 * l.Scale), l.PanelWidth, l.KeyBoxHeight + (24 * l.Scale));
+
+    /// <summary>以音符到点的位置（<see cref="OverlayLayout.HitY"/>）为中线、上下各 half 高的一条，横贯面板。</summary>
+    private static Rect HitBand(OverlayLayout l, float half) => new(l.PanelX, l.HitY - half, l.PanelWidth, half * 2);
 
     /// <summary>游戏画面让出面板以后剩下的区域（面板放中间时就是整个屏幕）。</summary>
     private static Rect GameArea(OverlayLayout l, Settings s)

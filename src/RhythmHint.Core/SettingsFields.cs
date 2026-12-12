@@ -116,6 +116,13 @@ public sealed partial class Settings
     /// </summary>
     public float NoteOpacity = 1f;
 
+    /// <summary>
+    /// 下落面板判定线的位置（2.0.0，GitHub Issue #2 玩家：判定位置不能调）：判定线连同按键框（圆形是判定圈，箭头是接收器）
+    /// 从默认位置往上抬面板高度的这么多比例，0 = 原来的位置，最多 <see cref="JudgeLinePosition.MaxRaise"/>。
+    /// 存比例不存像素，换分辨率、面板缩放后位置不变（见 <see cref="JudgeLinePosition"/>）。1.x 不认这个字段，照默认位置画。
+    /// </summary>
+    public float JudgeLineRaise;
+
     /// <summary>画面整体提前（正数）或推后（负数），毫秒。只影响显示，不影响判定。</summary>
     public int VisualOffsetMs;
 
@@ -268,6 +275,7 @@ public sealed partial class Settings
         [nameof(TaikoSpeed)] = (0.3, 3),
         [nameof(PanelOpacity)] = (0, 1),
         [nameof(NoteOpacity)] = (0.1, 1),
+        [nameof(JudgeLineRaise)] = (0, JudgeLinePosition.MaxRaise),
         [nameof(VisualOffsetMs)] = (-200, 200),
         [nameof(ChordAngleDeg)] = (0, 60),
         [nameof(ResetWindowMs)] = (100, 300),
@@ -399,6 +407,7 @@ public sealed partial class Settings
         TaikoSpeed = Fix(nameof(TaikoSpeed), TaikoSpeed, d.TaikoSpeed, changed);
         PanelOpacity = Fix(nameof(PanelOpacity), PanelOpacity, d.PanelOpacity, changed);
         NoteOpacity = Fix(nameof(NoteOpacity), NoteOpacity, d.NoteOpacity, changed);
+        JudgeLineRaise = Fix(nameof(JudgeLineRaise), JudgeLineRaise, d.JudgeLineRaise, changed);
         VisualOffsetMs = Fix(nameof(VisualOffsetMs), VisualOffsetMs, changed);
         ChordAngleDeg = Fix(nameof(ChordAngleDeg), ChordAngleDeg, changed);
         ResetWindowMs = Fix(nameof(ResetWindowMs), ResetWindowMs, changed);
@@ -494,7 +503,7 @@ public sealed partial class Settings
         VisualOffsetMs = d.VisualOffsetMs;
     }
 
-    /// <summary>「外观」页：音符样式、位置、显示内容、自适应游戏画幅、尺寸与速度。按键框的键位 2026-11-22 搬到按键页，见 <see cref="ResetKeys"/>。</summary>
+    /// <summary>「外观」页：音符样式、位置、判定线位置、显示内容、自适应游戏画幅、尺寸与速度。按键框的键位 2026-11-22 搬到按键页，见 <see cref="ResetKeys"/>。</summary>
     public void ResetDisplay()
     {
         var d = new Settings();
@@ -517,6 +526,7 @@ public sealed partial class Settings
         TaikoSpeed = d.TaikoSpeed;
         PanelOpacity = d.PanelOpacity;
         NoteOpacity = d.NoteOpacity;
+        JudgeLineRaise = d.JudgeLineRaise;
         LightKeysOnPress = d.LightKeysOnPress;
     }
 

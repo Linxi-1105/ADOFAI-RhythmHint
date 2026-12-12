@@ -254,7 +254,12 @@ internal readonly struct OverlayLayout
         // 太鼓条开着时关掉 BPM 框，框往它那一侧的屏幕边滑出去（太鼓条关着时跟着这一行竖着滑出）
         BoxX = Mathf.Round(Mathf.Lerp(PanelX, pose.Right * (Screen.width - PanelWidth), pose.Taiko)
             + ((1 - pose.Bpm) * pose.Taiko * (PanelWidth + 8) * ((2 * pose.Right) - 1)));
-        JudgeY = PanelY + PanelHeight - KeyBoxHeight - (16 * Scale);
+        // 判定线位置（2.0.0，Issue #2）：默认离面板底边 80（横条）或一个判定圈（圆形、箭头），设置里再往上抬面板高度的一个比例
+        var raise = s.JudgeLineRaise;
+        JudgeY = PanelY + PanelHeight - JudgeLinePosition.Bars(PanelHeight, Scale, raise);
+        RoundTargets = s.BallNotes || s.ArrowNotes;
+        HitY = RoundTargets ? PanelY + PanelHeight - JudgeLinePosition.Round(PanelHeight, Scale, Unit, raise) : JudgeY;
+        JudgeTop = RoundTargets ? HitY - (JudgeLinePosition.CircleRadius * Unit) : JudgeY;
     }
 
     /// <summary>
@@ -332,7 +337,17 @@ internal readonly struct OverlayLayout
 
     public float KeyBoxHeight { get; }
 
+    /// <summary>横条样式的判定线（屏幕 y），方形按键框挂在它下面；跟着设置里的判定线位置（<see cref="Settings.JudgeLineRaise"/>）往上抬。</summary>
     public float JudgeY { get; }
+
+    /// <summary>圆形、箭头样式：判定圈、接收器代替判定线和方形按键框（<see cref="HitY"/> 是它们的中心）。</summary>
+    public bool RoundTargets { get; }
+
+    /// <summary>音符到点的位置（屏幕 y）：横条是判定线（<see cref="JudgeY"/>），圆形是判定圈圆心，箭头是接收器中心。</summary>
+    public float HitY { get; }
+
+    /// <summary>判定处最上沿（屏幕 y）：横条是判定线，圆形、箭头是判定圈上沿。判定小字、悬停描边从这里往上量。</summary>
+    public float JudgeTop { get; }
 
     public float LaneX(int lane) => Padding + (lane * LaneWidth);
 
