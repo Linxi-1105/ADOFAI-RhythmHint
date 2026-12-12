@@ -105,6 +105,44 @@ test('a shared file for a level the editor does not have opens on its own and st
   assert.equal(h.pickerCalls.length, 0);
 });
 
+test('saving a shared file of the same level keeps the player\'s own file with the same name', async () => {
+  // 复现：两边都是默认文件名「曲师 - 曲名.json」，同一关就直接覆盖，导入别人的手序后自己的那份没了。作者不同另存「名字 (2).json」
+  const s = session();
+  const own = JSON.stringify(s.fingering); // 游戏正用着的自己的那份（没写作者）
+  const dir = fakeDir('Fingerings', { files: new Map([[s.usedFile, own]]) });
+  const h = boot({ session: s, idb: fakeIndexedDb(new Map([['fingerings', dir]])), picks: [] });
+  h.frames(2);
+  h.openFile(s.usedFile, text(friendFile(s)));
+  await opened(h);
+  h.key('s', { ctrlKey: true });
+  const second = s.usedFile.replace(/\.json$/, ' (2).json');
+  await h.until(() => dir.files.has(second), 'saving next to the player\'s own file');
+  assert.equal(dir.files.get(s.usedFile), own, 'the player\'s own file is untouched');
+  assert.equal(JSON.parse(dir.files.get(second)).author, 'Friend');
+  assert.equal(h.t.state.doc.fileName, second, 'later saves go to the same copy');
+  assert.ok(hasToast(h, 'save.renamed', second));
+
+  // 再改一处再存：覆盖 (2) 那份，不再多出 (3)（原来交给 M.saveName 的没有键数，同一关的认不出来）
+  h.select(h.t.state.doc.notes[0].id);
+  h.key('m');
+  h.key('s', { ctrlKey: true });
+  await h.until(() => hasToast(h, 'save.done', second), 'saving again');
+  assert.deepEqual([...dir.files.keys()].sort(), [s.usedFile, second].sort());
+});
+
+test('a level saved from the game overwrites its own earlier file even when the game does not use it', async () => {
+  // 游戏这一关用的是自动排键（没有 usedFile），文件夹里有自己以前存的同名文件：同一关、同一位作者，覆盖
+  const s = session();
+  s.usedFile = '';
+  const earlier = JSON.stringify(s.fingering);
+  const dir = fakeDir('Fingerings', { files: new Map([[s.fileName, earlier]]) });
+  const h = boot({ session: s, idb: fakeIndexedDb(new Map([['fingerings', dir]])), picks: [] });
+  h.frames(2);
+  h.key('s', { ctrlKey: true });
+  await h.until(() => hasToast(h, 'save.done', s.fileName), 'saving');
+  assert.deepEqual([...dir.files.keys()], [s.fileName]);
+});
+
 test('a shared file opened with no game export at all asks for the game folder as before', async () => {
   const dir = fakeDir('Fingerings');
   const h = boot({ idb: fakeIndexedDb(), picks: [dir] });

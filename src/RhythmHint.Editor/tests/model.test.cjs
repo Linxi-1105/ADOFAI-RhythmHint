@@ -390,6 +390,28 @@ test('saving does not overwrite another chart\'s fingering with the same name', 
   assert.equal(await M.saveName(doc, folder({ [base]: sixKeys })), second, 'same level, other key count: keep it');
 });
 
+test('saving does not overwrite another author\'s fingering of the same level', async () => {
+  // 复现（2026-12-12）：别人分享的手序和自己的默认文件名都是「曲师 - 曲名.json」，同一关就直接覆盖，导入后自己的那份没了。
+  // 作者不同另存「名字 (2).json」；作者去掉标签、首尾空白，不分大小写（同 Mod 的 FingeringInbox.SaveName、FingeringMatcher 认同一位作者）
+  const doc = M.fromSession(session());
+  doc.usedFile = '';
+  const mine = M.toFileText(doc); // 自己的：没写作者
+  const folder = files => async name => (name in files ? files[name] : null);
+  const base = doc.fileName, second = base.replace(/\.json$/, ' (2).json');
+  const authored = author => mine.replace('"author":""', '"author":' + JSON.stringify(author));
+
+  doc.meta.author = 'Friend';
+  assert.equal(await M.saveName(doc, folder({ [base]: mine })), second, 'someone else\'s: keep it');
+  assert.equal(await M.saveName(doc, folder({ [base]: mine, [second]: authored(' <b>FRIEND</b> ') })), second, 'the same author saved before: overwrite');
+  assert.equal(await M.saveName(doc, folder({ [base]: authored('friend') })), base);
+  assert.equal(await M.saveName(doc, folder({ [base]: mine.replace('"author":""', '"author":null') })), second);
+  doc.meta.author = '';
+  assert.equal(await M.saveName(doc, folder({ [base]: mine })), base, 'my own again: overwrite');
+  assert.equal(await M.saveName(doc, folder({ [base]: mine.replace('"author":""', '"author":null') })), base, 'null is no author');
+  doc.usedFile = base;
+  assert.equal(await M.saveName(doc, folder({ [base]: authored('Old me') })), base, 'the file the game uses for this level: overwrite');
+});
+
 test('file names are safe and readable', () => {
   assert.equal(M.suggestedFileName({ song: '<color=#f00>A/B</color>', artist: 'X:Y' }), 'X_Y - A_B.json');
   assert.equal(M.suggestedFileName({ song: '', artist: '' }), 'fingering.json');

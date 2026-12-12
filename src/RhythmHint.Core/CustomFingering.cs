@@ -196,6 +196,12 @@ public sealed class CustomFingering
     /// <summary>去掉游戏曲名里的富文本标签（&lt;color=…&gt; 之类）和首尾空白。</summary>
     public static string PlainText(string text) => Regex.Replace(text ?? string.Empty, "<[^>]*>", string.Empty).Trim();
 
+    /// <summary>
+    /// 认「同一位作者」用：去掉标签、首尾空白，不分大小写；没写作者是空串。挑手序（<see cref="FingeringMatcher"/>）和存文件时
+    /// 认同一位作者的旧版（<see cref="FingeringInbox.SaveName"/>）都用它，编辑器 model.js 的 authorKey 同一规则。
+    /// </summary>
+    public static string AuthorKey(string author) => PlainText(author).ToLowerInvariant();
+
     /// <summary>认「同一首歌」用：去掉标签、空白，不分大小写。</summary>
     public static string SongKey(string song, string artist) =>
         Regex.Replace(PlainText(artist) + "|" + PlainText(song), @"\s+", string.Empty).ToLowerInvariant();

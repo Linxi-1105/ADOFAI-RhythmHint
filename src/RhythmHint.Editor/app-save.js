@@ -148,7 +148,8 @@
     // 开头记下存的是哪一关、哪一步、用什么名字：下面要等文件夹权限等，期间玩家可能又改了、改了文件名、在历史里换了关卡
     const snap = {
       doc, history: state.history, step: state.history.current, metaEdits: App.metaEdits, base: M.baseFor(doc),
-      target: { fileName: doc.fileName, usedFile: doc.usedFile, meta: { charts: doc.meta.charts } },
+      // keys、author：认文件夹里同名的是不是这一关同一位作者的（原来没给 keys，同一关的从来认不出来，自己再存也另起名字）
+      target: { fileName: doc.fileName, usedFile: doc.usedFile, keys: doc.keys, meta: { charts: doc.meta.charts, author: doc.meta.author } },
     };
     saving = true;
     try {
@@ -182,9 +183,9 @@
     }
   }
 
-  /** 写进文件夹，返回存成的文件名；同名的都是别的谱、没名字可用时为 null。target：开始保存时的文件名、游戏正用着的文件、谱面指纹。 */
+  /** 写进文件夹，返回存成的文件名；同名的都不能覆盖、没名字可用时为 null。target：开始保存时的文件名、游戏正用着的文件、键数、谱面指纹、作者。 */
   async function writeInto(dir, target, text) {
-    // 同名的是另一首谱的手序时另起名字，不覆盖（M.saveName，和 Mod 搬中转文件夹时同一规则）
+    // 同名的是另一首谱、别的键数或别人的手序时另起名字，不覆盖（M.saveName，和 Mod 搬中转文件夹时同一规则）
     const name = await M.saveName(target, n => existingText(dir, n));
     if (!name) return null;
     const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();

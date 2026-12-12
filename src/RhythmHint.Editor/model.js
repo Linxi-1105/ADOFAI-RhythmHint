@@ -361,25 +361,34 @@
     return k <= 1 ? name : name.replace(/\.json$/i, '') + ' (' + k + ').json';
   }
 
-  /** 已有的这份文件是不是这一关的手序：认得同一份谱面指纹（charts 有重合）、键数也一样（没写当 4）。读不出来的不算。 */
-  function sameLevelFile(doc, text) {
+  /** 认「同一位作者」：去掉标签、首尾空白，不分大小写（同 Mod 的 CustomFingering.AuthorKey）。没写作者是空串。 */
+  const authorKey = text => plain(String(text).slice(0, MAX_NAME)).toLowerCase();
+
+  /**
+   * 已有的这份文件能不能被 doc 覆盖：是这一关的手序（认得同一份谱面指纹、键数也一样，没写当 4），作者也是同一位。
+   * 读不出来的、别的谱的、别的键数的、别人的都不能。
+   */
+  function overwritable(doc, text) {
     let obj;
     try { obj = JSON.parse(text); } catch (e) { return false; } // 读不出来的不是这一关的：不覆盖
+    if (!obj || obj.format !== FILE_FORMAT || !Array.isArray(obj.charts)) return false;
     const mine = new Set(doc.meta.charts || []);
-    return !!obj && obj.format === FILE_FORMAT && Array.isArray(obj.charts) && obj.charts.some(c => mine.has(c))
-      && (obj.keys === undefined ? 4 : obj.keys) === doc.keys;
+    const author = obj.author === undefined || obj.author === null ? '' : obj.author; // 同 parseFingering：没写或 null 当空
+    return obj.charts.some(c => mine.has(c)) && (obj.keys === undefined ? 4 : obj.keys) === doc.keys
+      && typeof author === 'string' && authorKey(author) === authorKey(doc.meta.author || '');
   }
 
   /**
-   * 存进手序文件夹用哪个文件名（和 Mod 的 FingeringInbox.SaveName 同一规则，2026-11-19 评审：同一首歌不同谱师的手序原来会被直接覆盖）：
-   * 没人用、是游戏这一关正用着的那份、或认得同一份谱面指纹就用它；别的谱的或读不出来的，依次试「名字 (2).json」……。
-   * readExisting(name) 给出文件夹里这个文件的文字，没有这个文件给 null。都被占了返回 null。
+   * 存进手序文件夹用哪个文件名（和 Mod 的 FingeringInbox.SaveName 同一规则）：没人用、是游戏这一关正用着的那份、
+   * 或是这一关同一位作者的（overwritable）就用它；别的谱的、别的键数的、别人的或读不出来的，依次试「名字 (2).json」……。
+   * 2026-11-19 评审：同一首歌不同谱师的手序原来会被直接覆盖；2026-12-12 用户：同一关别人的手序（导入的）也不覆盖，两边默认文件名都是「曲师 - 曲名.json」。
+   * doc 要有 fileName、usedFile、keys、meta.charts、meta.author。readExisting(name) 给出文件夹里这个文件的文字，没有这个文件给 null。都被占了返回 null。
    */
   async function saveName(doc, readExisting) {
     for (let k = 1; k <= MAX_NUMBERED; k++) {
       const name = numberedFileName(doc.fileName, k);
       const text = await readExisting(name);
-      if (text === null || (doc.usedFile && name === doc.usedFile) || sameLevelFile(doc, text)) return name;
+      if (text === null || (doc.usedFile && name === doc.usedFile) || overwritable(doc, text)) return name;
     }
     return null;
   }
@@ -860,7 +869,7 @@
 
   return {
     FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
-    defaultLabels, suggestedFileName, cleanFileName, numberedFileName, sameLevelFile, saveName, signature, ops, History, jacks, noteValue, secondsPerBeat, stats, refLanes, laneKey,
+    defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, jacks, noteValue, secondsPerBeat, stats, refLanes, laneKey,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,
     baseFor, baseOf, fileDraftId,
     markReview, confirm, reviewList, nextReview, keyCodeOf, laneOfKey, isModifier, keyDisplay, shortcutClashes,

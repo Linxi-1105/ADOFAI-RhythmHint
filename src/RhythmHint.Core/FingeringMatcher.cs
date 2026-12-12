@@ -669,7 +669,7 @@ public static class FingeringMatcher
     private static List<FingeringCandidate> NewestOfEachAuthor(List<FingeringCandidate> exact, List<FingeringMerge> merged)
     {
         var result = new List<FingeringCandidate>(exact);
-        foreach (var group in exact.GroupBy(c => CustomFingering.PlainText(c.File.Author).ToLowerInvariant()).Where(g => g.Key.Length > 0))
+        foreach (var group in exact.GroupBy(c => CustomFingering.AuthorKey(c.File.Author)).Where(g => g.Key.Length > 0))
         {
             var newest = group.Max(c => c.File.UpdatedAt);
             var winners = group.Where(c => c.File.UpdatedAt == newest).ToList();

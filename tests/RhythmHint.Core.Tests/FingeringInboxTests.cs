@@ -48,15 +48,15 @@ public class FingeringInboxTests : IDisposable
         var game = Path.Combine(_root, "Game", "Fingerings");
         Directory.CreateDirectory(inbox);
         Directory.CreateDirectory(game);
-        File.WriteAllText(Path.Combine(game, "Old.json"), Fingering("1-a", 3, "old"));
-        File.WriteAllText(Path.Combine(inbox, "Old.json"), Fingering("1-a", 3, "new")); // 同一关重新保存：覆盖
+        File.WriteAllText(Path.Combine(game, "Old.json"), Fingering("1-a", 3, "me"));
+        File.WriteAllText(Path.Combine(inbox, "Old.json"), Fingering("1-a", 3, "me").Replace("[[2,0]]", "[[1,0]]")); // 同一关、同一位作者重新保存：覆盖
         File.WriteAllText(Path.Combine(inbox, "Song.json"), Fingering("2-b", 4));
         File.WriteAllText(Path.Combine(inbox, "Song.json.crswap"), "half written"); // 浏览器写到一半的临时文件不碰
 
         var moved = FingeringInbox.MoveInto(inbox, game);
 
         Assert.Equal(new[] { "Old.json", "Song.json" }, moved.OrderBy(n => n));
-        Assert.Contains("\"new\"", File.ReadAllText(Path.Combine(game, "Old.json")));
+        Assert.Contains("[[1,0]]", File.ReadAllText(Path.Combine(game, "Old.json")));
         Assert.Equal(Fingering("2-b", 4), File.ReadAllText(Path.Combine(game, "Song.json")));
         Assert.Equal(new[] { "Song.json.crswap" }, Directory.GetFiles(inbox).Select(Path.GetFileName));
     }
@@ -81,10 +81,40 @@ public class FingeringInboxTests : IDisposable
         Assert.Contains("charter A", File.ReadAllText(Path.Combine(game, "Artist - Song.json")));
         Assert.Equal("{ not a fingering", File.ReadAllText(Path.Combine(game, "Broken.json"))); // 读不出来的也不盖掉
 
-        File.WriteAllText(Path.Combine(inbox, "Artist - Song.json"), Fingering("2-b", 4, "charter B again"));
+        File.WriteAllText(Path.Combine(inbox, "Artist - Song.json"), Fingering("2-b", 4, "charter B").Replace("[[2,0]]", "[[1,0]]"));
         Assert.Equal(new[] { "Artist - Song (2).json" }, FingeringInbox.MoveInto(inbox, game));
-        Assert.Contains("charter B again", File.ReadAllText(Path.Combine(game, "Artist - Song (2).json")));
+        Assert.Contains("[[1,0]]", File.ReadAllText(Path.Combine(game, "Artist - Song (2).json")));
         Assert.Contains("charter A", File.ReadAllText(Path.Combine(game, "Artist - Song.json")));
+        Assert.False(File.Exists(Path.Combine(game, "Artist - Song (3).json")));
+    }
+
+    /// <summary>
+    /// 同一关、作者不同的同名手序（导入别人分享的）不覆盖，另存成「名字 (2).json」；同一位作者（去掉标签、首尾空白，不分大小写）再存覆盖 (2) 那份。
+    /// 复现（2026-12-12）：别人的手序和自己的默认文件名都是「曲师 - 曲名.json」，原来同一关就直接覆盖，导入后自己的那份没了。
+    /// </summary>
+    [Fact]
+    public void AnotherAuthorsFingeringOfTheSameLevelIsKept()
+    {
+        var inbox = Path.Combine(_root, "inbox");
+        var game = Path.Combine(_root, "game");
+        Directory.CreateDirectory(inbox);
+        Directory.CreateDirectory(game);
+        var mine = Fingering("1-a", 3);
+        File.WriteAllText(Path.Combine(game, "Artist - Song.json"), mine);
+
+        File.WriteAllText(Path.Combine(inbox, "Artist - Song.json"), Fingering("1-a", 3, "Friend"));
+        Assert.Equal(new[] { "Artist - Song (2).json" }, FingeringInbox.MoveInto(inbox, game));
+        Assert.Equal(mine, File.ReadAllText(Path.Combine(game, "Artist - Song.json")));
+
+        var again = Fingering("1-a", 3, " <b>FRIEND</b> ").Replace("[[2,0]]", "[[1,0]]");
+        File.WriteAllText(Path.Combine(inbox, "Artist - Song.json"), again);
+        Assert.Equal(new[] { "Artist - Song (2).json" }, FingeringInbox.MoveInto(inbox, game));
+        Assert.Equal(again, File.ReadAllText(Path.Combine(game, "Artist - Song (2).json")));
+
+        var edited = mine.Replace("[[2,0]]", "[[1,0]]"); // 自己的那份（没写作者）重新保存：照旧覆盖
+        File.WriteAllText(Path.Combine(inbox, "Artist - Song.json"), edited);
+        Assert.Equal(new[] { "Artist - Song.json" }, FingeringInbox.MoveInto(inbox, game));
+        Assert.Equal(edited, File.ReadAllText(Path.Combine(game, "Artist - Song.json")));
         Assert.False(File.Exists(Path.Combine(game, "Artist - Song (3).json")));
     }
 
