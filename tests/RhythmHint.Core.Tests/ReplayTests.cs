@@ -120,6 +120,36 @@ public class ReplayTests
     }
 
     [Fact]
+    public void FirstMismatchFindsThePressTheGameDidNotTake()
+    {
+        // 2026-12-09 Avantgarde：第 10 块那一下游戏没有判定，第 11 块那一下被拿去判第 10 块（晚 1.2 秒）
+        var recorded = new List<ReplayHit>
+        {
+            new() { Floor = 9, T = 9.6153, Ms = 15.28, Margin = "XPerfect", Advanced = true, KeyIndex = 16 },
+            new() { Floor = 10, T = 10.8116, Ms = 11.62, Margin = "XPerfect", Advanced = true, KeyIndex = 18 },
+            new() { Floor = 11, T = 12.0007, Ms = 0.70, Margin = "XPerfect", Advanced = true, KeyIndex = 20 },
+        };
+        var replayed = new List<ReplayHit>
+        {
+            new() { Floor = 9, T = 9.6153, Ms = 15.28, Margin = "XPerfect", Advanced = true },
+            new() { Floor = 10, T = 12.0007, Ms = 1200.70, Margin = "XPerfect", Advanced = true },
+        };
+        var miss = ReplayPlan.FirstMismatch(recorded, replayed, 0);
+        Assert.Equal(10, miss?.Floor);
+        Assert.Contains("没有判定", ReplayPlan.ExplainMismatch(miss!, replayed));
+        Assert.Contains("算作第 10 块", ReplayPlan.ExplainMismatch(recorded[2], replayed));
+    }
+
+    [Fact]
+    public void FirstMismatchIsNullWhenEveryPressMatches()
+    {
+        var recording = Sample();
+        var replayed = recording.Hits.Select(h => new ReplayHit { Floor = h.Floor, T = h.T, Ms = h.Ms + 0.001, Margin = h.Margin, Advanced = true }).ToList();
+        Assert.Null(ReplayPlan.FirstMismatch(recording.Hits, replayed, 0));
+        Assert.Equal(3, ReplayPlan.FirstMismatch(recording.Hits, replayed.Take(2).ToList(), 0)?.Floor);
+    }
+
+    [Fact]
     public void ExpectationsFollowTheInjectedKey()
     {
         var expectations = new ReplayExpectations(Sample());

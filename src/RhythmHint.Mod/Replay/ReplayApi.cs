@@ -55,6 +55,7 @@ internal static class ReplayApi
         GCS.nextSpeedRun = 1f;
         GCS.checkpointNum = 0;
         GCS.customLevelIndex = 0;
+        GCS.internalLevelName = null; // 刚玩过官方关卡时还留着它的编号，scnGame 会优先载入编号对应的关卡
         if (ADOBase.audioManager != null)
         {
             ADOBase.audioManager.StopLoadingMP3File();
@@ -72,9 +73,176 @@ internal static class ReplayApi
         ADOBase.loader.LoadSceneWithTransition(WipeDirection.StartsFromRight);
     }
 
-    /// <summary>这一关的砖块都已生成（刚载入的关卡可以开始重演了）。</summary>
+    /// <summary>
+    /// 这是游戏自带或 DLC 的关卡编号（「世界-关卡」，如 CETX-X），不是关卡文件：这类关卡进 scnGame 时 customLevel 也不为空，
+    /// 录下的 LevelPath 就是这个编号（2026-12-09 用户实测：从菜单观看时按文件找不到）。
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static bool LevelReady() => ADOBase.lm != null && ADOBase.lm.listFloors != null && ADOBase.lm.listFloors.Count > 1;
+    public static bool IsInternalLevel(string id)
+    {
+        var dash = id.IndexOf('-');
+        if (dash <= 0 || id.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || !WorldData.dict.ContainsKey(id.Substring(0, dash)))
+        {
+            return false;
+        }
+
+        return scrController.IsWorldAndLevelInternalLevel(id);
+    }
+
+    /// <summary>
+    /// 载入游戏自带或 DLC 的关卡（同游戏自己的选关：scrController.EnterLevel，原速、不是练习模式、从头开始）。
+    /// 没有 scrController 的场景照它的做法直接设好编号、换场景。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void LoadInternalLevel(string id)
+    {
+        GCS.checkpointNum = 0;
+        if (ADOBase.audioManager != null)
+        {
+            ADOBase.audioManager.StopLoadingMP3File();
+        }
+
+        var controller = scrController.instance;
+        if (controller != null)
+        {
+            controller.EnterLevel(id);
+            return;
+        }
+
+        GCS.speedTrialMode = false;
+        GCS.practiceMode = false;
+        GCS.nextSpeedRun = 1f;
+        GCS.customLevelPaths = null;
+        GCS.customLevelIndex = 0;
+        GCS.internalLevelName = id;
+        GCS.sceneToLoad = "scnGame";
+        ADOBase.loader.LoadSceneWithTransition(WipeDirection.StartsFromRight);
+    }
+
+    private static FieldInfo? _waitCountField;
+
+    private static bool _waitCountMissing;
+
+    private static List<(object Input, bool Active)>? _lockedInputs;
+
+    /// <summary>
+    /// 游戏开始等「按任意键开始」的次数（scrController 的私有字段 waitForStartCoCallCount，每重置一次关卡加一）；读不到时 −1。
+    /// 回放用它判断一次重开是不是真的把关卡重置好了（见 ReplayPlayer.ResetStarted）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int WaitForStartCount()
+    {
+        var controller = scrController.instance;
+        if (_waitCountMissing || controller == null)
+        {
+            return -1;
+        }
+
+        _waitCountField ??= typeof(scrController).GetField("waitForStartCoCallCount", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        if (_waitCountField == null || _waitCountField.FieldType != typeof(int))
+        {
+            _waitCountMissing = true;
+            return -1;
+        }
+
+        return (int)_waitCountField.GetValue(controller);
+    }
+
+    /// <summary>
+    /// 清掉游戏记的「正按着的键」（AsyncInputManager.keyMask 等）。游戏只在一个键不在「按着」里时才认它的按下；
+    /// 回放扔掉了玩家按键的松开事件、或者停在某个键按着时，这个键会一直算按着，之后同一个键的按下都不算（漏一下就会冲过去死掉）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearHeldKeys() => AsyncInputManager.ClearKeys();
+
+    /// <summary>
+    /// 回放中只让异步键盘（注入的按键）算数：鼠标、手柄游戏另外读（RDInput 的其他输入类型，不经过异步队列），
+    /// 回放中关掉，结束时还原成原来的样子（2026-12-09 用户：回放时点鼠标、按键盘会导致死亡）。键盘的普通输入在异步输入下本来就关着。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void LockOtherInputs(bool locked)
+    {
+        if (locked)
+        {
+            if (_lockedInputs != null || RDInput.inputs == null)
+            {
+                return;
+            }
+
+            _lockedInputs = new List<(object Input, bool Active)>();
+            foreach (var input in RDInput.inputs)
+            {
+                if (input == null || input is RDInputType_AsyncKeyboard)
+                {
+                    continue;
+                }
+
+                _lockedInputs.Add((input, input.isActive));
+                input.isActive = false;
+            }
+        }
+        else if (_lockedInputs != null)
+        {
+            foreach (var (input, active) in _lockedInputs)
+            {
+                ((RDInputType)input).isActive = active;
+            }
+
+            _lockedInputs = null;
+        }
+    }
+
+    /// <summary>
+    /// 收起「按任意键开始」那行大字（游戏开局时 WaitForStartCo 自己会收；回放重开完成时再收一次兜底，
+    /// 2026-12-09 用户：回放已经在播，这行字还一直悬在屏幕上）。HideText 只是把字清空，重复调没有影响。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void HidePressToStart()
+    {
+        var ui = scrUIController.instance;
+        if (ui == null || ui.txtPressToStart == null)
+        {
+            return;
+        }
+
+        var press = ui.txtPressToStart.GetComponent<scrPressToStart>();
+        if (press != null)
+        {
+            press.HideText();
+        }
+    }
+
+    /// <summary>
+    /// 刚载入的关卡可以开始重演了：砖块都已生成、关卡不在载入中（scnGame.isLoading，开局等待开始后才清掉）、这一关的歌已经读好。
+    /// 游戏读歌是后台协程，开局等玩家按键时不等歌读完（人按键要一两秒，歌早就好了）；回放原来一进关卡就重开、替玩家按开始，
+    /// 音乐排在歌读好之前，重开又让游戏再读一遍歌、可能把正在用的那份放掉（2026-12-09 用户：第一次进入没有音乐，背景音乐卡死）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool LevelReady()
+    {
+        if (ADOBase.lm == null || ADOBase.lm.listFloors == null || ADOBase.lm.listFloors.Count <= 1)
+        {
+            return false;
+        }
+
+        var level = ADOBase.customLevel;
+        return (level == null || !level.isLoading) && SongReady();
+    }
+
+    /// <summary>这一关的歌读好了（关卡没有歌时也算好了）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SongReady()
+    {
+        var level = ADOBase.customLevel;
+        if (level != null && level.levelData != null && string.IsNullOrEmpty(level.levelData.songFilename))
+        {
+            return true;
+        }
+
+        var conductor = scrConductor.instance;
+        var clip = conductor != null && conductor.song != null ? conductor.song.clip : null;
+        return clip != null && clip.loadState != UnityEngine.AudioDataLoadState.Loading && clip.loadState != UnityEngine.AudioDataLoadState.Failed;
+    }
 
     /// <summary>换算时间戳要用的四个量：offsetTick、dspTimeSongPosZero、输入偏移（秒）、歌曲 pitch。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -144,14 +312,108 @@ internal static class ReplayApi
 
     private const long ReplayTimingTicks = 10_000_000;
 
-    /// <summary>从第 floor 块砖、按 speed 倍速重开这一关（游戏死后按键重开走的同一条路：擦黑、重置场景、从检查点开始）。</summary>
+    /// <summary>
+    /// 从第 floor 块砖、按 speed 倍速重开这一关（游戏死后按键重开走的同一条路：擦黑、重置场景、从检查点开始）。rebuild 时一定重建砖块
+    /// （暂停菜单里「重新开始」走的路）。
+    /// 倍速和这一局不同时重建砖块（返回 true）：不重建的话游戏只换歌曲 pitch，砖块按 pitch 换算的时间（entryTimePitchAdj）还是旧倍速的，
+    /// 打击声、倒计时、星球转动都按它排（2026-12-09 用户：回放切换倍率后打击声音对不上）。游戏自己换倍速（速度挑战下一轮、暂停菜单重开）也重建。
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Restart(int floor, float speed)
+    public static bool Restart(int floor, float speed, bool rebuild = false)
     {
         GCS.checkpointNum = floor;
         GCS.nextSpeedRun = speed;
+        var remake = rebuild || SpeedChanges();
         var controller = scrController.instance;
-        controller.StartCoroutine(controller.ResetCustomLevel());
+        controller.StartCoroutine(controller.ResetCustomLevel(remake));
+        return remake;
+    }
+
+    /// <summary>现在所在的地方（场景、游戏记的自制关卡文件和官方关卡编号）：回放为播别的关卡载入它之前记下，退出时回到这里。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ReplayOrigin CurrentPlace() => new(ADOBase.sceneName ?? string.Empty, GCS.customLevelPaths, GCS.internalLevelName);
+
+    /// <summary>
+    /// 让关卡停住，照游戏暂停菜单里点退出时的样子（那时游戏是暂停着的，控制器停着）：不停住的话擦黑、换场景期间星球冲过去死掉，
+    /// 走一遍死亡流程（2026-12-09 日志：离开关卡时「显示关卡（Fail）」）。不弹暂停菜单；新场景的控制器载入时会把这些都还原。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Freeze()
+    {
+        var controller = scrController.instance;
+        if (controller == null)
+        {
+            return;
+        }
+
+        controller.paused = true;
+        controller.audioPaused = true;
+        controller.enabled = false;
+        UnityEngine.Time.timeScale = 0f;
+    }
+
+    /// <summary>
+    /// 回到回放前所在的地方（<see cref="CurrentPlace"/>）：菜单、选关界面、自制关卡列表等场景直接换回那个场景，并把游戏记的关卡还原成当时的；
+    /// 回放前在别的关卡里时，按那一关离开（scrController.QuitToMainMenu：自制关卡回自制关卡列表，官方关卡回选关）。
+    /// 原来一律调 QuitToMainMenu：从官方选关界面看自制关卡的回放，退出后进了没打开过的自制关卡列表，按什么都没有反应（2026-12-09 用户）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void LeaveTo(ReplayOrigin origin)
+    {
+        GCS.customLevelPaths = origin.LevelPaths;
+        GCS.internalLevelName = origin.InternalLevel;
+        var controller = scrController.instance;
+        if (origin.Scene.Length == 0 || origin.Scene == "scnGame")
+        {
+            controller.QuitToMainMenu();
+            return;
+        }
+
+        if (ADOBase.audioManager != null)
+        {
+            ADOBase.audioManager.StopLoadingMP3File();
+        }
+
+        controller.exitingToMainMenu = true;
+        GCS.currentSpeedTrial = 1f;
+        ADOBase.loader.LoadSceneWithTransition(WipeDirection.StartsFromRight, origin.Scene);
+    }
+
+    /// <summary>离开关卡后游戏的状态（日志用：再出现换了场景后按键没反应时，看是哪一项没还原）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string InputState()
+    {
+        var controller = scrController.instance;
+        var keyboard = RDInput.keyboardInput;
+        var async = RDInput.asyncKeyboard;
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "scene={0} timeScale={1} audioPause={2} paused={3} enabled={4} state={5} exiting={6} focused={7} asyncManager={8} asyncKeyboard={9} keyboard={10} keysHeld={11}",
+            ADOBase.sceneName, UnityEngine.Time.timeScale, UnityEngine.AudioListener.pause,
+            controller != null && controller.paused, controller != null && controller.enabled, controller != null ? State() : "-",
+            controller != null && controller.exitingToMainMenu, UnityEngine.Application.isFocused, AsyncInputManager.isActive,
+            async != null && async.isActive, keyboard != null && keyboard.isActive, AsyncInputManager.keyMask.Count);
+    }
+
+    /// <summary>下一局的倍速和这一局不同（重开时游戏会换歌曲 pitch，砖块时间要跟着重算）。只看关卡里的重开，练习模式游戏不换倍速。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SpeedChanges() => ADOBase.isScnGame && !GCS.practiceMode && Math.Abs(GCS.nextSpeedRun - GCS.currentSpeedTrial) > 1e-3f;
+
+    /// <summary>
+    /// 砖块按 pitch 换算的时间和现在歌曲 pitch 的最大偏差（毫秒）。打击声、倒计时、星球转动按它排，应为 0；
+    /// 不为 0 说明换了倍速、砖块时间没跟着重算，打击声会按旧倍速响。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static (double Pitch, double DriftMs) PitchDrift()
+    {
+        var pitch = (double)scrConductor.instance.song.pitch;
+        var floors = ADOBase.lm.listFloors;
+        var max = 0.0;
+        for (var i = 1; i < floors.Count; i++)
+        {
+            max = Math.Max(max, Math.Abs(floors[i].entryTimePitchAdj - (floors[i].entryTime / pitch)));
+        }
+
+        return (pitch, max * 1000);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -167,13 +429,37 @@ internal static class ReplayApi
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool TogglePause() => scrController.instance.TogglePauseGame();
 
+    /// <summary>
+    /// 确实解除暂停再重开：游戏在擦黑、载入的几帧里不理暂停切换（TogglePauseGame 开头几条直接返回），这时照它解除暂停的做法补齐。
+    /// 在暂停里重开的话，控制器停着（enabled = false）、声音停着（AudioListener.pause），重开后不动，再继续时音乐也排不上
+    /// （2026-12-09 用户：暂停时跳到上一处失误后不能继续播放，再按一下能播了，但是音乐没了）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void EnsureUnpaused()
+    {
+        var controller = scrController.instance;
+        if (controller == null || !controller.paused)
+        {
+            return;
+        }
+
+        controller.TogglePauseGame();
+        if (controller.paused)
+        {
+            controller.paused = false;
+            controller.audioPaused = false;
+            controller.enabled = true;
+            UnityEngine.Time.timeScale = 1f;
+        }
+    }
+
     /// <summary>当前关卡的路径、游戏的关卡标识、显示用的名字。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static (string Path, string Hash, string Title) Level()
     {
         var level = ADOBase.customLevel;
         var data = level.levelData;
-        return (level.levelPath ?? string.Empty, data.Hash ?? string.Empty, $"{data.artist} - {data.song}");
+        return (level.levelPath ?? string.Empty, data.Hash ?? string.Empty, Core.ReplayRecording.JoinTitle(data.artist, data.song));
     }
 
     /// <summary>一局结束时：歌曲时间、这一关几块砖、游戏算的准确率（0–1）、最后一块砖的时间（进度条总长）。</summary>

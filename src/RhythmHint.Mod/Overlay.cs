@@ -388,12 +388,13 @@ internal sealed class Overlay : MonoBehaviour
             _demoShowing = false;
         }
 
-        // 按 Esc 暂停时面板收起、游戏画面还原，不挡暂停菜单；暂停中打开本 Mod 的设置窗口时照常显示，方便看改设置的效果
+        // 按 Esc 暂停时面板收起、游戏画面还原，不挡暂停菜单；暂停中打开本 Mod 的设置窗口时照常显示，方便看改设置的效果。
+        // 回放的暂停不弹暂停菜单，面板照常显示、音符停在原处，方便对照这一下（2026-12-09 用户：回放暂停时不应该收回提示）
         var paused = levelShown && level.Controller.paused;
-        var pausedHide = paused && !_window.Visible;
+        var pausedHide = paused && !_window.Visible && !ReplayPlayer.Active;
         _playing = levelShown && !paused && !_window.Visible;
         _window.AutoOpen(inLevel); // 升级到 2.0.0 后在关卡外自动打开一次设置向导
-        _pacing = FrameCadence.Wanted(settings.NativeFramePacing, settings.ShowLanes || settings.ShowTaiko, levelShown, paused, demoRunning);
+        _pacing = FrameCadence.Wanted(settings.NativeFramePacing, PanelOverride.Lanes(settings) || PanelOverride.Taiko(settings), levelShown, paused, demoRunning);
         Frame.Presence = (float)_presence.Update((levelShown && !pausedHide) || preview, Time.unscaledDeltaTime);
         Frame.Judgments.Expire(Time.unscaledTime);
 

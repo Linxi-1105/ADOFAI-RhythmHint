@@ -237,7 +237,7 @@ internal sealed partial class SettingsWindow
     {
         var (icon, title, sub, hue) = Info(_category);
         var chips = HeroChips(s, overlay);
-        var chipsW = 0f;
+        var chipsW = _category == Category.Replay ? ReplayHeroWidth() : 0f; // 回放页右上角放打开回放文件夹（见 SettingsWindow.Replay.cs）
         foreach (var chip in chips)
         {
             chipsW += Ui.ChipWidth(chip) + 8;
@@ -267,6 +267,11 @@ internal sealed partial class SettingsWindow
             x += Ui.Chip(new Vector2(x, r.y + 24), chip) + 8;
         }
 
+        if (_category == Category.Replay)
+        {
+            ReplayHeroTools(new Rect(r.xMax - chipsW, r.y, chipsW, r.height));
+        }
+
         _ui.Gap(18);
     }
 
@@ -276,7 +281,6 @@ internal sealed partial class SettingsWindow
         Category.Look => new[] { NoteStyleName(s), LanesSideName(s), Times(s.LaneSpeed) },
         Category.Keys => new[] { s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K", KeyBindings.Display(s.SettingsHotkey) },
         Category.Rules => new[] { StyleName(s), Ms(s.ResetWindowMs) },
-        Category.Replay => new[] { KeyBindings.Display(s.ReplayHotkey.Trim()) },
         Category.Calib => new[] { Signed(s.VisualOffsetMs) },
         Category.General => new[] { LanguageName(s), Main.Mod.Info.Version },
         _ => Array.Empty<string>(),

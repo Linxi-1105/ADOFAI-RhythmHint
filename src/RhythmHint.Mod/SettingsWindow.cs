@@ -480,7 +480,7 @@ internal sealed partial class SettingsWindow
         Category.Keys => ("keyboard", Lang.T("按键"), Lang.T("键数、键位、快捷键"), Blue),
         Category.Rules => ("hand", Lang.T("排键"), Lang.T("排法、节奏分界、惯用手"), Purple),
         Category.Custom => ("file", Lang.T("专属手序"), Lang.T("为一首歌定制并分享"), Ok),
-        Category.Replay => ("repeat", Lang.T("回放"), Lang.T("回放库、自动保存与快捷键"), Gold),
+        Category.Replay => ("play", Lang.T("回放"), Lang.T("回放库、自动保存与快捷键"), Gold),
         Category.Calib => ("target", Lang.T("校准"), Lang.T("画面偏移与演示预览"), Teal),
         Category.General => ("gear", Lang.T("通用"), Lang.T("语言、更新与关于"), Rose),
         _ => ("palette", Lang.T("显示"), Lang.T("音符、位置、显示内容与大小"), Accent),

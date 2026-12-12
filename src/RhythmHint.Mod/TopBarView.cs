@@ -56,8 +56,8 @@ internal static class TopBarView
 
         var pad = 16 * l.Scale;
         var onRight = !l.LanesRight; // 面板在左边或中间：说明放右边那一块
-        var left = !s.ShowLanes ? pad : onRight ? l.PanelX + l.PanelWidth + pad : pad;
-        var right = !s.ShowLanes ? Screen.width - pad : onRight ? Screen.width - pad : l.PanelX - pad;
+        var left = !PanelOverride.Lanes(s) ? pad : onRight ? l.PanelX + l.PanelWidth + pad : pad;
+        var right = !PanelOverride.Lanes(s) ? Screen.width - pad : onRight ? Screen.width - pad : l.PanelX - pad;
         var strip = l.StripHeight;
         var y = l.TaikoBottom ? Screen.height - strip - (30 * l.Scale) : strip + (6 * l.Scale);
         Painter.FitText(new Rect(left, y, right - left, 24 * l.Scale), Lang.T(f.Caption),
@@ -127,7 +127,9 @@ internal static class TopBarView
         var alpha = Painter.Alpha;
         Painter.Alpha = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符按「音符不透明度」淡下去，判定圈不变
         DrawActiveHolds(f, l, judgeX, cy, speed, s.ShowChordCount);
+        ReplayLaneGhosts.DrawTaikoGhosts(f, l, judgeX, cy, speed, lookAhead); // 回放中谱面时刻的空心圈
         DrawNotes(f, l, judgeX, cy, speed, lookAhead, s.ShowChordCount);
+        ReplayLaneGhosts.DrawTaikoMarks(f, l, judgeX, cy, speed, lookAhead);
         Painter.Alpha = alpha;
 
         Painter.Text(new Rect(judgeX - (40 * l.Scale), area.height - (24 * l.Scale), 80 * l.Scale, 20 * l.Scale),
@@ -171,7 +173,7 @@ internal static class TopBarView
         for (var i = f.NextNote; i < f.VisibleEnd(lookAhead); i++)
         {
             var note = f.Notes[i];
-            var dt = f.TimeTo(i);
+            var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
             if (dt < -0.15)
             {
                 continue;
@@ -188,7 +190,7 @@ internal static class TopBarView
 
             if (hold > 0)
             {
-                var len = (float)(hold * speed);
+                var len = (float)(ReplayLaneGhosts.HoldLength(f, i, hold) * speed);
                 BallSkin.Tail(new Rect(x, cy - (r * 0.55f), len, r * 1.1f), color.WithAlpha(0.6f));
             }
 

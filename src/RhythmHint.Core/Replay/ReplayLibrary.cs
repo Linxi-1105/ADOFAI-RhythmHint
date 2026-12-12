@@ -20,6 +20,9 @@ public sealed class ReplaySummary
 
     public string Title { get; set; } = string.Empty;
 
+    /// <summary>显示用的标题（见 <see cref="ReplayRecording.CleanTitle"/>）。</summary>
+    public string DisplayTitle => ReplayRecording.CleanTitle(Title);
+
     public DateTime RecordedAt { get; set; }
 
     public int StartFloor { get; set; }
@@ -40,12 +43,37 @@ public sealed class ReplaySummary
 
     public double SongLength { get; set; }
 
+    /// <summary>标了「保留」，自动清理时不删。</summary>
+    public bool Keep { get; set; }
+
     public bool Won => Result == "won";
 
     public bool Died => Result.StartsWith("died", StringComparison.Ordinal);
 
+    /// <summary>从这一关的百分之几开始打的（0–1；从检查点开始时不是 0）。</summary>
+    public double StartProgress => FloorCount > 1 ? Math.Max(0, Math.Min(1, StartFloor / (double)(FloorCount - 1))) : 0;
+
     /// <summary>打到了这一关的百分之几（0–1，按砖数）。</summary>
     public double Progress => FloorCount > 1 ? Math.Max(0, Math.Min(1, EndFloor / (double)(FloorCount - 1))) : 0;
+
+    /// <summary>从内存里的一局生成概要（自动保存关着时刚才这一局没有文件，回放库照样列出它）。</summary>
+    public static ReplaySummary Of(ReplayRecording recording) => new()
+    {
+        ModVersion = recording.ModVersion,
+        LevelPath = recording.LevelPath,
+        LevelHash = recording.LevelHash,
+        Title = recording.Title,
+        RecordedAt = recording.RecordedAt,
+        StartFloor = recording.StartFloor,
+        Speed = recording.Speed,
+        Result = recording.Result,
+        EndFloor = recording.EndFloor,
+        EndT = recording.EndT,
+        FloorCount = recording.FloorCount,
+        Accuracy = recording.Accuracy,
+        SongLength = recording.SongLength,
+        Keep = recording.Keep,
+    };
 }
 
 /// <summary>
@@ -61,7 +89,7 @@ public static class ReplayLibrary
     /// <summary>这一局存成什么文件名：录制时间加曲名，曲名去掉文件名里不能用的字符、最长 60 个字。</summary>
     public static string FileName(ReplayRecording recording)
     {
-        var name = string.Join("_", recording.Title.Split(System.IO.Path.GetInvalidFileNameChars())).Trim();
+        var name = string.Join("_", recording.DisplayTitle.Split(System.IO.Path.GetInvalidFileNameChars())).Trim(); // 去掉富文本标签再取名
         if (name.Length > 60)
         {
             name = name.Substring(0, 60).TrimEnd();
@@ -101,8 +129,79 @@ public static class ReplayLibrary
         return result;
     }
 
+    /// <summary>
+    /// 预热：读一遍回放库的概要，再用一份很小的回放把 Newtonsoft 的类型信息建好。第一次反序列化回放在游戏里要上秒
+    /// （2026-12-09 日志：第一次在 F8 回放页点观看，那一帧用了 2.7 秒）。可以在后台线程调。
+    /// </summary>
+    public static void Warm(string folder)
+    {
+        List(folder, 60);
+        ReplayRecording.FromJson(WarmSample);
+    }
+
+    private const string WarmSample = "{\"format\":\"rhythmhint-replay\",\"schemaVersion\":1,\"recordedAt\":\"2026-01-01T00:00:00\","
+        + "\"keys\":[{\"t\":0,\"down\":true,\"key\":0,\"label\":\"\"}],\"hits\":[{\"floor\":0,\"t\":0,\"ms\":0,\"margin\":\"\",\"advanced\":false,\"keyIndex\":0}]}";
+
     /// <summary>这一关最近一局（没有时 null）。</summary>
     public static ReplaySummary? Latest(string folder, string levelPath) => List(folder, 1, levelPath).FirstOrDefault();
+
+    /// <summary>
+    /// 标上或取消「保留」：改文件里的 keep 字段（整份读出、改完先写临时文件再替换，见 <see cref="ReplayRecording.Save"/>）。
+    /// 读写失败、不是回放文件时返回 false，文件保持原样。
+    /// </summary>
+    public static bool SetKeep(string path, bool keep)
+    {
+        try
+        {
+            var recording = Load(path);
+            if (recording.Keep == keep)
+            {
+                return true;
+            }
+
+            recording.Keep = keep;
+            recording.Save(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 自动清理：这一关只留最近 <paramref name="keepPerLevel"/> 局（标了保留的另算、不删），更早的删掉，返回删了几个。
+    /// keepPerLevel ≤ 0 时不删（默认，见设置 ReplaysPerLevel）。删不掉的（被占用、没有权限）跳过，下次保存时再删。
+    /// </summary>
+    public static int Prune(string folder, string levelPath, int keepPerLevel)
+    {
+        if (keepPerLevel <= 0 || levelPath.Length == 0)
+        {
+            return 0;
+        }
+
+        var recent = 0;
+        var deleted = 0;
+        foreach (var run in List(folder, int.MaxValue, levelPath))
+        {
+            if (run.Keep || ++recent <= keepPerLevel)
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(run.Path);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 删不掉的留着，下次保存这一关时再试
+            }
+        }
+
+        return deleted;
+    }
 
     /// <summary>读一局的全部内容（播放用）。</summary>
     public static ReplayRecording Load(string path) => ReplayRecording.FromJson(File.ReadAllText(path));
@@ -196,6 +295,7 @@ public static class ReplayLibrary
                 case "floorCount": s.FloorCount = Convert.ToInt32(value, CultureInfo.InvariantCulture); break;
                 case "accuracy": s.Accuracy = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
                 case "songLength": s.SongLength = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
+                case "keep": s.Keep = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
                 default: break; // 以后加的字段
             }
         }

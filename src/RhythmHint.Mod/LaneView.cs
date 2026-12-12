@@ -126,6 +126,7 @@ internal static class LaneView
         var opacity = Mathf.Clamp01(s.PanelOpacity); // 按键框、判定圈的底色跟着面板底色（面板放中间时不挡结算画面）
         DrawLaneBackground(l, panel.height); // 轨道一直通到底，接收器、判定圈落在轨道里
         DrawBeats(f, l, hitY, speed, lookAhead);
+        ReplayLaneGhosts.DrawLaneGhosts(f, l, s, hitY, speed, lookAhead); // 回放中谱面时刻的虚影，画在音符下面
         var alpha = Painter.Alpha;
         var notes = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符、长按按「音符不透明度」淡下去，判定线、按键框、闪光不变
         if (s.ArrowNotes)
@@ -157,6 +158,7 @@ internal static class LaneView
         if (ReplayPlayer.Active && ReplayPlayer.Analysis != null)
         {
             // 回放中判定线旁标出每个键实际按下的位置和毫秒数，代替判定小字（同一件事不重复写）
+            ReplayLaneGhosts.DrawLaneMarks(f, l, s, hitY, speed, lookAhead);
             ReplayLaneMarks.Draw(f, l, ReplayPlayer.Analysis, hitY);
         }
         else
@@ -288,7 +290,7 @@ internal static class LaneView
         for (var i = f.NextNote; i < f.Notes.Count; i++)
         {
             var note = f.Notes[i];
-            var dt = f.TimeTo(i);
+            var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
             if (dt > lookAhead)
             {
                 break;
@@ -299,15 +301,15 @@ internal static class LaneView
                 continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
             }
 
-            var y = hitY - (float)(dt * speed);
             var color = Painter.NoteColor(note);
             foreach (var kv in note.Lanes)
             {
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
                 var x = l.LaneX(kv.Key) + inset;
                 var w = l.LaneWidth - (inset * 2);
                 if (kv.Value > 0)
                 {
-                    var tail = (float)(kv.Value * speed);
+                    var tail = (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed);
                     Painter.Rect(new Rect(x + (w * 0.25f), y - tail, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
                 }
 
@@ -435,20 +437,20 @@ internal static class LaneView
         for (var i = f.VisibleEnd(lookAhead) - 1; i >= f.NextNote; i--)
         {
             var note = f.Notes[i];
-            var dt = f.TimeTo(i);
+            var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
             if (dt < -0.15)
             {
                 continue; // 已经晚了很多还没按到（例如在等检查点），不再往判定圈里画
             }
 
-            var y = hitY - (float)(dt * speed);
             var color = Painter.NoteColor(note);
             foreach (var kv in note.Lanes)
             {
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
                 var x = l.LaneCenter(kv.Key);
                 if (kv.Value > 0)
                 {
-                    BallSkin.HoldBody(x, y, y - (float)(kv.Value * speed), r, color, BallRim * l.Scale);
+                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed), r, color, BallRim * l.Scale);
                 }
 
                 NoteSprites.Ball(new Vector2(x, y), r, color, BallRim * l.Scale);
@@ -520,20 +522,20 @@ internal static class LaneView
         for (var i = f.VisibleEnd(lookAhead) - 1; i >= f.NextNote; i--)
         {
             var note = f.Notes[i];
-            var dt = f.TimeTo(i);
+            var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
             if (dt < -0.15)
             {
                 continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
             }
 
-            var y = hitY - (float)(dt * speed);
             var color = Painter.NoteColor(note);
             foreach (var kv in note.Lanes)
             {
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
                 var x = l.LaneCenter(kv.Key);
                 if (kv.Value > 0)
                 {
-                    BallSkin.HoldBody(x, y, y - (float)(kv.Value * speed), ArrowHoldRadius * l.Unit, color, rim);
+                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed), ArrowHoldRadius * l.Unit, color, rim);
                 }
 
                 NoteSprites.Arrow(new Vector2(x, y), size, color, rim, ArrowShape.Direction(l.Keys, kv.Key));

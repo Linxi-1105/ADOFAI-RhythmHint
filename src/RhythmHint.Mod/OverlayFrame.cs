@@ -149,7 +149,7 @@ internal readonly record struct PanelPose(float Width, float Right, float Center
         s.LanesInCenter || !s.LanesOnRight ? 0 : 1,
         s.LanesInCenter ? 1 : 0,
         s.TaikoAtBottom ? 1 : 0,
-        s.ShowTaiko ? 1 : 0,
+        PanelOverride.Taiko(s) ? 1 : 0,
         s.ShowBpm ? 1 : 0);
 }
 
@@ -185,10 +185,10 @@ internal static class PanelMotion
             Motion.Set("panel:taiko", target.Taiko);
             Motion.Set("panel:bpm", target.Bpm);
             Motion.Set("panel:fade", 1);
-            Motion.Set("panel:lanes", s.ShowLanes ? 1 : 0);
+            Motion.Set("panel:lanes", PanelOverride.Lanes(s) ? 1 : 0);
             Pose = target;
             ContentAlpha = 1;
-            LanesShown = s.ShowLanes ? 1 : 0;
+            LanesShown = PanelOverride.Lanes(s) ? 1 : 0;
             _keys = keys;
             return;
         }
@@ -207,7 +207,7 @@ internal static class PanelMotion
             Motion.Ease("panel:taiko", target.Taiko, Duration),
             Motion.Ease("panel:bpm", target.Bpm, Duration));
         ContentAlpha = Motion.Ease("panel:fade", 1, 0.3f);
-        LanesShown = Motion.Ease("panel:lanes", s.ShowLanes ? 1 : 0, Duration);
+        LanesShown = Motion.Ease("panel:lanes", PanelOverride.Lanes(s) ? 1 : 0, Duration);
     }
 }
 

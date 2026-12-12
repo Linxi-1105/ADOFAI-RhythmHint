@@ -22,6 +22,11 @@ internal static class ReplayPatches
     /// <summary>重演用的补丁都装上了（含录制的）。</summary>
     public static bool PlayReady { get; private set; }
 
+    /// <summary>
+    /// 回放游戏自带、DLC 关卡要的补丁也装上了（这类关卡另有一套写成绩、写「继续」进度、记尝试次数的地方）；没装上时只播自制关卡。
+    /// </summary>
+    public static bool OfficialReady { get; private set; }
+
     /// <summary>倍速用的补丁（按录制结果判定、倍速下不过载）也装上了；没装上时回放只能原速。</summary>
     public static bool ForceReady { get; private set; }
 
@@ -59,6 +64,32 @@ internal static class ReplayPatches
         var save = Try("scrMistakesManager.SaveCustom", () => Prefix(SaveCustomTarget(), nameof(ReplayHooks.SaveCustomPrefix)));
         PlayReady = RecordReady && inject && pause && anyKey && save;
 
+        // 游戏自带、DLC 的关卡（CETX-X 这类编号，2026-12-09 用户实测）：死亡、通关走 scrMistakesManager.Save 写成绩，
+        // 开始时 Persistence.IncrementWorldAttempts / IncrementWorldAttemptsWithoutNewBest 记尝试次数，
+        // scrController.saveProgressConditions 为真时还会存、删、读「继续」进度（死亡时存、通关时删、开局时读）。
+        // 非补不可：回放里的重开、死亡、通关都不能算成玩家的成绩和尝试；开局读进度还会让重演和录制对不上。回放中跳过前三个、让最后一个为假
+        var officialSave = Try("scrMistakesManager.Save", () => Prefix(SaveTarget(), nameof(ReplayHooks.SaveCustomPrefix)));
+        var attempts = Try("Persistence.IncrementWorldAttempts", () => Prefix(AttemptsTarget("IncrementWorldAttempts"), nameof(ReplayHooks.SkipDuringReplayPrefix)));
+        var attemptsNoBest = Try("Persistence.IncrementWorldAttemptsWithoutNewBest", () => Prefix(AttemptsTarget("IncrementWorldAttemptsWithoutNewBest"), nameof(ReplayHooks.SkipDuringReplayPrefix)));
+        var progress = Try("scrController.saveProgressConditions", () => Postfix(SaveProgressConditionsTarget(), nameof(ReplayHooks.SaveProgressConditionsPostfix)));
+        OfficialReady = PlayReady && officialSave && attempts && attemptsNoBest && progress;
+
+        // scrPlayer.Die：跳转、换倍速时游戏要先擦黑半秒左右再重置关卡，这段时间旧的一局还在转，回放已经不给它按键，
+        // 星球会冲过去炸掉（2026-12-09 用户：跳转时可能会直接死亡）。非补不可：游戏没有「擦黑时别判死」的开关。
+        // 只在回放重开期间跳过；没装上时跳转前偶尔看到一下爆炸，回放本身照常
+        Try("scrPlayer.Die", () => Prefix(DieTarget(), nameof(ReplayHooks.DiePrefix)));
+
+        // scrController.ResetCustomLevel：换倍速重开时要重建砖块，不然砖块按 pitch 换算的时间还是旧倍速的，打击声对不上（见 ReplayApi.Restart）。
+        // 回放自己的重开已经按需重建；这个补丁管回放结束后的重开：回放把这一局换成了别的倍速、因跳转失败退出时，玩家自己按键重开走的是不重建的路。
+        // 非补不可：那条路在游戏里，回放不经手。只在下一局倍速和这一局不同时把 remakeFloors 改成 true（游戏自己换倍速时就是这样），不碰判定；
+        // 没装上时只有「回放跳转失败退出后玩家接着打」这一种情况打击声会错位
+        Try("scrController.ResetCustomLevel", () => Prefix(ResetCustomLevelTarget(), nameof(ReplayHooks.ResetCustomLevelPrefix)));
+
+        // scrCamera.UpdateCustomFrameRateScreen：关卡开了自定义帧率时，游戏按那个帧率把摄像机的图拷到显示的面片上，画面比摄像机慢。
+        // 非补不可：拷图是游戏私有的方法，没有事件；回放的砖上标记要按拷图那一刻的摄像机换算才对得上画面（见 TileProjector）。
+        // 只记下矩阵，不改画面；没装上时自定义帧率的关卡里标记会领先画面一点
+        Try("scrCamera.UpdateCustomFrameRateScreen", () => Postfix(CustomFrameTarget(), nameof(ReplayHooks.CustomFramePostfix)));
+
         // scrMisc.GetHitMarginInSec / GetHitMarginInDeg：判定种类。非补不可：倍速不是 1× 时游戏的判定窗口按毫秒下限变化，
         // 同一下可能判出不同结果（原本死了、慢放时没死）。回放中把这一下的结果换成录制时的，只在回放里、只换正在注入的那一下
         var forceSec = Try("scrMisc.GetHitMarginInSec", () => Postfix(HitMarginInSecTarget(), nameof(ReplayHooks.HitMarginPostfix)));
@@ -73,7 +104,7 @@ internal static class ReplayPatches
     {
         _harmony?.UnpatchAll(HarmonyId);
         _harmony = null;
-        RecordReady = PlayReady = ForceReady = false;
+        RecordReady = PlayReady = ForceReady = OfficialReady = false;
     }
 
     private static bool Try(string what, Action patch)
@@ -133,6 +164,24 @@ internal static class ReplayPatches
     private static MethodBase FailBarDamageTarget() => Need(AccessTools.Method(typeof(scrFailBar), "Damage", new[] { typeof(float) }), "scrFailBar.Damage");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase CustomFrameTarget() => Need(AccessTools.Method(typeof(scrCamera), "UpdateCustomFrameRateScreen"), "scrCamera.UpdateCustomFrameRateScreen");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase ResetCustomLevelTarget() => Need(AccessTools.Method(typeof(scrController), "ResetCustomLevel", new[] { typeof(bool) }), "scrController.ResetCustomLevel");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase DieTarget() => Need(AccessTools.Method(typeof(scrPlayer), "Die", new[] { typeof(bool), typeof(bool), typeof(string), typeof(bool) }), "scrPlayer.Die");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase SaveTarget() => Need(AccessTools.Method(typeof(scrMistakesManager), "Save", new[] { typeof(int), typeof(bool), typeof(float) }), "scrMistakesManager.Save");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase AttemptsTarget(string name) => Need(AccessTools.Method(typeof(Persistence), name, new[] { typeof(int), typeof(bool) }), "Persistence." + name);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase SaveProgressConditionsTarget() => Need(AccessTools.PropertyGetter(typeof(scrController), "saveProgressConditions"), "scrController.saveProgressConditions");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static MethodBase SaveCustomTarget() => Need(AccessTools.Method(typeof(scrMistakesManager), "SaveCustom"), "scrMistakesManager.SaveCustom");
 
     private static MethodBase Need(MethodBase? method, string name) => method ?? throw new MissingMethodException(name);
@@ -183,18 +232,50 @@ internal static class ReplayHooks
     {
         if (ReplayPlayer.StartPressDue)
         {
-            ReplayPlayer.ConsumeStartPress();
             __result = true; // 重开后替玩家按「任意键开始」
             return;
         }
 
-        if (ReplayPlayer.Active || ReplayHud.PointerOverButton)
+        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard || ReplayHud.PointerOverButton)
         {
             __result = false;
         }
     }
 
-    /// <summary>回放中不写成绩：跳过原方法，结果是「没有新纪录」（游戏据此不放掌声、不显示新纪录）。</summary>
+    /// <summary>回放重开期间（擦黑、等开始）旧的一局不判死。</summary>
+    internal static bool DiePrefix() => !ReplayPlayer.Busy;
+
+    /// <summary>游戏按自定义帧率拷图之后，记下这时的摄像机（标记按它换算）。</summary>
+    internal static void CustomFramePostfix(scrCamera __instance)
+    {
+        if (__instance != null && __instance.camobj != null)
+        {
+            TileProjector.CaptureShown(__instance.camobj);
+        }
+    }
+
+    /// <summary>下一局换了倍速时重建砖块（游戏自己换倍速时就这样重开）。</summary>
+    internal static void ResetCustomLevelPrefix(ref bool remakeFloors)
+    {
+        if (!remakeFloors && ReplayApi.SpeedChanges())
+        {
+            remakeFloors = true;
+        }
+    }
+
+    /// <summary>回放中跳过原方法（官方关卡的尝试次数）。</summary>
+    internal static bool SkipDuringReplayPrefix() => !ReplayPlayer.Active;
+
+    /// <summary>回放中官方关卡不存、不删、不读「继续」进度。</summary>
+    internal static void SaveProgressConditionsPostfix(ref bool __result)
+    {
+        if (ReplayPlayer.Active)
+        {
+            __result = false;
+        }
+    }
+
+    /// <summary>回放中不写成绩（自制关卡 SaveCustom、官方关卡 Save 共用）：跳过原方法，结果是「没有新纪录」（游戏据此不放掌声、不显示新纪录）。</summary>
     internal static bool SaveCustomPrefix(ref scrMistakesManager.EndLevelInfo __result)
     {
         if (!ReplayPlayer.Active)

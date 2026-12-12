@@ -70,6 +70,70 @@ public static class ReplayPlan
         return floor;
     }
 
+    /// <summary>
+    /// 重演和录制第一处对不上的那一下：录制里让星球前进的各下（fromFloor 之后）中时间最早的一下，它在重演里没有同一块砖、
+    /// 偏差相差不超过 toleranceMs 的判定。都对得上时为 null。重演在录制没死的地方死掉时，回放从这一下之前重开对齐（见 ReplayPlayer）。
+    /// </summary>
+    public static ReplayHit? FirstMismatch(IReadOnlyList<ReplayHit> recorded, IReadOnlyList<ReplayHit> replayed, int fromFloor, double toleranceMs = 20)
+    {
+        var got = new Dictionary<int, ReplayHit>();
+        foreach (var hit in replayed)
+        {
+            if (hit.Advanced && !got.ContainsKey(hit.Floor))
+            {
+                got[hit.Floor] = hit;
+            }
+        }
+
+        ReplayHit? first = null;
+        foreach (var want in recorded)
+        {
+            if (!want.Advanced || want.Floor <= fromFloor)
+            {
+                continue;
+            }
+
+            if (got.TryGetValue(want.Floor, out var hit) && Math.Abs(hit.Ms - want.Ms) <= toleranceMs)
+            {
+                continue;
+            }
+
+            if (first == null || want.T < first.T)
+            {
+                first = want;
+            }
+        }
+
+        return first;
+    }
+
+    /// <summary>给日志看：录制里的这一下在重演里怎么了（没有判定、判了但没前进、被算到别的砖上）。</summary>
+    public static string ExplainMismatch(ReplayHit want, IReadOnlyList<ReplayHit> replayed)
+    {
+        ReplayHit? same = null;
+        foreach (var hit in replayed)
+        {
+            if (Math.Abs(hit.T - want.T) < 0.0005)
+            {
+                same = hit;
+                if (hit.Advanced)
+                {
+                    break;
+                }
+            }
+        }
+
+        var head = string.Format(CultureInfo.InvariantCulture, "录制第 {0} 块 {1:0.###} 秒那一下（{2} {3:0.#} 毫秒）", want.Floor, want.T, want.Margin, want.Ms);
+        if (same == null)
+        {
+            return head + "在重演里没有判定";
+        }
+
+        return same.Advanced
+            ? head + string.Format(CultureInfo.InvariantCulture, "在重演里算作第 {0} 块 {1} {2:0.#} 毫秒", same.Floor, same.Margin, same.Ms)
+            : head + string.Format(CultureInfo.InvariantCulture, "在重演里判成 {0}，星球没有前进", same.Margin);
+    }
+
     /// <summary>逐下比对录制和重演的判定，返回不一致的条目（给日志看）。只比让星球前进的判定，按砖号对齐。</summary>
     public static ReplayComparison Compare(IReadOnlyList<ReplayHit> recorded, IReadOnlyList<ReplayHit> replayed, int fromFloor)
     {

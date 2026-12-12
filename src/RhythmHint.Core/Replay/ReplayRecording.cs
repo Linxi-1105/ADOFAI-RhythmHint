@@ -31,6 +31,38 @@ public sealed class ReplayRecording
 
     public string Title { get; set; } = string.Empty;
 
+    /// <summary>显示用的标题：去掉作者或曲名为空时留下的「 - 」（2.0.0 开发版存的回放里有「 - CE-TX Dramatic Entrance!」这样的）。</summary>
+    [JsonIgnore]
+    public string DisplayTitle => CleanTitle(Title);
+
+    /// <summary>「作者 - 曲名」，有一边为空时只写另一边。</summary>
+    public static string JoinTitle(string? artist, string? song)
+    {
+        artist = artist?.Trim() ?? string.Empty;
+        song = song?.Trim() ?? string.Empty;
+        return artist.Length == 0 ? song : song.Length == 0 ? artist : artist + " - " + song;
+    }
+
+    /// <summary>
+    /// 显示用的标题：去掉游戏曲名、作者里的富文本标签（2026-12-09 用户截图：回放库写着「&lt;size=65&gt;linear ring - deleted&lt;/size&gt;」），
+    /// 再去掉开头、结尾多出来的「-」（作者或曲名为空时拼出来的）。文件里照存游戏给的原样，旧回放读进来也按这里显示。
+    /// </summary>
+    public static string CleanTitle(string? title)
+    {
+        var t = CustomFingering.PlainText(title ?? string.Empty);
+        if (t.StartsWith("-", StringComparison.Ordinal))
+        {
+            t = t.Substring(1).TrimStart();
+        }
+
+        if (t.EndsWith("-", StringComparison.Ordinal))
+        {
+            t = t.Substring(0, t.Length - 1).TrimEnd();
+        }
+
+        return t;
+    }
+
     public DateTime RecordedAt { get; set; }
 
     /// <summary>从第几块砖开始打的（检查点、练习模式）。</summary>
@@ -61,6 +93,9 @@ public sealed class ReplayRecording
 
     /// <summary>歌曲长度（秒，歌曲时间轴；进度条的总长）。</summary>
     public double SongLength { get; set; }
+
+    /// <summary>玩家标了「保留」（2026-12-09 用户：回放每一局都存，要能把重要的留下来）：自动清理旧回放时不删。只加的字段，老版本读到时忽略。</summary>
+    public bool Keep { get; set; }
 
     public List<ReplayKey> Keys { get; set; } = new();
 

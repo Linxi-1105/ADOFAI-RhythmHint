@@ -171,6 +171,16 @@ public sealed class SettingsFileTests : IDisposable
     }
 
     [Fact]
+    public void ReplayButtonIsOnForFilesWrittenBeforeItExisted()
+    {
+        // 结算画面的观看按钮开关是 2.0.0 加的：老文件里没有这一项，读进来是开着的
+        var load = SettingsFile.Load<Settings>(Copy("v1.5.0/custom.xml"), Now);
+        Assert.Equal(SettingsReadResult.Read, load.Result);
+        Assert.True(load.Value.ShowReplayButton);
+        Assert.True(new Settings().ShowReplayButton);
+    }
+
+    [Fact]
     public void ElementNamesAndOrderOnlyGrow()
     {
         // 现在写出的元素 = 已发布各版的元素按原顺序都在，新加的只能接在后面或插在中间，不能少、不能改名

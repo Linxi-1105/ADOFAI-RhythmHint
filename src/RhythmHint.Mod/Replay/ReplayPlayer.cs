@@ -16,6 +16,17 @@ internal static class ReplayPlayer
 
     private static readonly Stopwatch RestartWatch = new();
 
+    /// <summary>退出回放后多久（秒）内仍挡住玩家的按键（见 <see cref="ExitGuard"/>）。</summary>
+    private const double ExitGuardSeconds = 0.5;
+
+    private static readonly Stopwatch ExitWatch = new();
+
+    /// <summary>
+    /// 重开最多等多久（秒）：游戏还没开始重置关卡、或者重置后停在「按任意键开始」超过这么久，就退出回放（见 <see cref="Tick"/>）。
+    /// 倒计时、检查点前的预备拍不算（慢放时会很长）；正常擦黑加重置一两秒。
+    /// </summary>
+    private const double RestartTimeout = 10;
+
     private static ReplayExpectations? _expectations;
 
     private static int _cursor;
@@ -28,25 +39,76 @@ internal static class ReplayPlayer
 
     private static float _savedNextSpeed;
 
+    /// <summary>退出回放后离开关卡（回放前不在这一关）；否则从 <see cref="_exitFloor"/> 重开。见 <see cref="ExitPlan"/>。</summary>
+    private static bool _exitLeaves;
+
+    /// <summary>离开关卡后过一会儿记一次游戏的输入状态（见 <see cref="ReportAfterLeave"/>）。</summary>
+    private static readonly Stopwatch LeftWatch = new();
+
+    /// <summary>
+    /// 注入暂停过（游戏暂停、窗口失去焦点）：下一次注入前核对游戏收到的按键数，少了的重新注入（见 <see cref="Inject"/>）。
+    /// </summary>
+    private static bool _resync;
+
+    private static int _exitFloor;
+
     private static bool _waitingForStart;
 
-    private static bool _startPressed;
+    /// <summary>重开前游戏等过几次「按任意键开始」（见 <see cref="ResetStarted"/>）。</summary>
+    private static int _waitCount;
+
+    /// <summary>重开后见到过不是 PlayerControl 的状态（读不到游戏的计数时的退路）。</summary>
+    private static bool _resetSeen;
+
+    /// <summary>计数涨了以后见到过新一局的开局状态（Start、倒计时、检查点）：之后的 PlayerControl 才是新一局的。</summary>
+    private static bool _sawNewRun;
+
+    /// <summary>上一次重开还没完成时又要跳转：记下最后一次要去的地方，等上一次完成后再重开。</summary>
+    private static (int Floor, double Time, RestartReason Reason)? _queued;
+
+    /// <summary>已经为对齐重开过的那一下（录制里的砖号）：同一处再对不上就不再重开，照常停下。</summary>
+    private static int _realignFloor = -1;
+
+    /// <summary>注入时游戏的时间起点（offsetTick + 歌曲零点 + 输入偏移，秒）：变了就记日志（之后的按键本来就按新起点换算）。</summary>
+    private static double? _clockOrigin;
+
+    /// <summary>
+    /// 录制里这一下属于别的砖、游戏却拿它判这块砖时，偏差相差超过这么多（毫秒）就不按录制结果判定。
+    /// 伪双押同一时刻的几下可能换个顺序判，偏差只差几十毫秒；差得多说明重演已经和录制错开（见 <see cref="BeginJudging"/>）。
+    /// </summary>
+    private const double ForceToleranceMs = 100;
 
     private static string _state = string.Empty;
 
     /// <summary>
     /// 重开后游戏停在「按任意键开始」（scrController.WaitForStartCo 一直等 AnyValidInputWasTriggered）。回放里玩家的按键都被扔掉、
-    /// 这个方法也被补丁压成 false，所以由回放替玩家按这一下（每次重开一次），游戏才会接着倒计时、开始重演（2026-12-09 实测卡在这里）。
+    /// 这个方法也被补丁压成 false，所以由回放替玩家按（2026-12-09 实测卡在这里）。只在这次重开真的开始等了以后才按：
+    /// 擦黑期间旧的一局可能也停在开始前，替它按了会让旧的一局开跑；同一次等待里多按几帧没关系，游戏收到第一下就不再问。
     /// </summary>
-    public static bool StartPressDue => Active && _waitingForStart && !_startPressed && _state == "Start";
+    public static bool StartPressDue => Active && _waitingForStart && _state == "Start" && ResetStarted && ReplayApi.SongReady();
 
-    public static void ConsumeStartPress() => _startPressed = true;
+    /// <summary>
+    /// 这次重开已经把关卡重置好、开始等「按任意键开始」了：游戏每重置一次关卡就新开一次等待（scnGame.Play → WaitForStartCo，
+    /// 计数 waitForStartCoCallCount 加一）。不能只看状态名：擦黑要半秒左右，这段时间旧的一局还停在 PlayerControl，
+    /// 2026-12-09 日志里第二次跳转就因此「0 毫秒重开完成」，提前开始注入，按键时间基准错开约 75 秒。
+    /// </summary>
+    private static bool ResetStarted
+    {
+        get
+        {
+            var count = ReplayApi.WaitForStartCount();
+            return count >= 0 ? count > _waitCount : _resetSeen;
+        }
+    }
 
     private static int _forcedCount;
 
     private static int _forcedChanged;
 
     public static bool Active { get; private set; }
+
+    /// <summary>回放前玩家所在的地方（回放自己载入了这一关时），退出回放时回到这里；就在这一关里开始的为 null。</summary>
+    public static ReplayOrigin? Origin { get; private set; }
 
     public static ReplayRecording? Recording { get; private set; }
 
@@ -57,8 +119,29 @@ internal static class ReplayPlayer
     /// <summary>正在重开（跳转、换倍速），画面在擦黑。</summary>
     public static bool Busy => Active && _waitingForStart;
 
-    /// <summary>播到录制的结尾（死亡、通关、退出的地方）了。</summary>
+    /// <summary>
+    /// 重开中、画面已经到了新的位置（擦黑结束、新一局进了开局状态：等开始、倒计时、检查点），只差预备拍走完。
+    /// 顶部「正在跳转」到这时就收起（2026-12-09 用户：实际上已经跳转过去了，提示要等倒计时结束才消失）。
+    /// </summary>
+    public static bool Arrived => Busy && _sawNewRun;
+
+    /// <summary>播到录制的结尾（死亡、通关、退出的地方）了，或者重演在半路断了（见 <see cref="Interrupted"/>）。</summary>
     public static bool Ended { get; private set; }
+
+    /// <summary>停下时游戏的状态（Fail、Fail2、Won；播到录制结尾自己停住时是 end）。</summary>
+    public static string EndState { get; private set; } = string.Empty;
+
+    /// <summary>停下时星球所在的砖、歌曲时间。</summary>
+    public static int EndFloor { get; private set; }
+
+    public static double EndTime { get; private set; }
+
+    /// <summary>
+    /// 重演在录制没有死的地方死了（游戏死了，录制却是通关、退出，或者死在别处）：本局总结写「重演中断」，不写录制的结果
+    /// （2026-12-09 用户：按 Win 键强制死亡后还弹出通关界面）。
+    /// </summary>
+    public static bool Interrupted => Ended && EndState is "Fail" or "Fail2" && Recording != null
+        && !(Recording.Result.StartsWith("died", StringComparison.Ordinal) && Math.Abs(EndFloor - Recording.EndFloor) <= 1);
 
     /// <summary>回放中暂停时不弹游戏的暂停菜单。</summary>
     public static bool SuppressPauseMenu => Active;
@@ -78,18 +161,27 @@ internal static class ReplayPlayer
     /// <summary>跳转、重开前的歌曲时间（画面擦黑时进度条停在这里）。</summary>
     public static double PendingTime { get; private set; }
 
-    public static void Start(ReplayRecording recording)
+    /// <summary>
+    /// 开始播一局。origin：这一关是回放自己载入的时，载入前玩家所在的地方（菜单、选关界面、自制关卡列表，或在别的关卡里点了 F8 回放库）；
+    /// 就在这一关里开始时为 null。
+    /// </summary>
+    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null)
     {
         if (!Active)
         {
             (_savedCheckpoint, _savedNextSpeed, _) = ReplayApi.SpeedState();
+            Origin = origin;
+            (_exitLeaves, _exitFloor) = ExitPlan(origin != null);
+            PanelOverride.Clear();
         }
 
         Recording = recording;
         Analysis = new ReplayAnalysis(recording);
         Active = true;
+        _realignFloor = -1;
+        ReplayApi.LockOtherInputs(true);
         Speed = (float)recording.Speed;
-        Main.Mod.Logger.Log($"回放：开始（{recording.Title}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}）");
+        Main.Mod.Logger.Log($"回放：开始（{recording.DisplayTitle}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}）");
         RestartAt(recording.StartFloor, recording.Hits.Count > 0 ? recording.Hits[0].T : 0, RestartReason.Start);
     }
 
@@ -123,6 +215,22 @@ internal static class ReplayPlayer
     /// </summary>
     public static double Now => !Active || Recording == null ? ReplayApi.SongPosition() : Busy ? PendingTime : Ended ? Recording.EndT : ReplayApi.SongPosition();
 
+    /// <summary>
+    /// 窗口失去焦点（按 Win 键、切到别的程序）时暂停回放：游戏的 UpdateInput 在失焦时每帧清空按键队列（AsyncInputManager.ClearKeys），
+    /// 注入的按键会被清掉、星球冲过去死掉（2026-12-09 用户：按 Win 键会强制死亡；日志里注入 257 个、游戏只收到 252 个）。
+    /// 回来后按空格继续。
+    /// </summary>
+    public static void PauseForFocusLoss()
+    {
+        if (!Active || _waitingForStart || Ended || ReplayApi.Paused() || ReplayApi.State() != "PlayerControl")
+        {
+            return;
+        }
+
+        ReplayApi.TogglePause();
+        Main.Mod.Logger.Log("回放：窗口失去焦点，已暂停（游戏失焦时会清空按键队列）");
+    }
+
     /// <summary>游戏暂停着（回放中暂停复用游戏自己的暂停；玩家按 Esc 暂停也算）。</summary>
     public static bool Paused => Active && ReplayApi.Paused();
 
@@ -144,7 +252,7 @@ internal static class ReplayPlayer
     /// <summary>暂停时逐下：往后是接着播到下一下再停住（不用重开）；往前要从附近的砖重开，停在上一下。</summary>
     public static void Step(int direction)
     {
-        if (!Active || Analysis == null || _waitingForStart)
+        if (!Active || Analysis == null || (_waitingForStart && !ResetStarted))
         {
             return;
         }
@@ -175,7 +283,33 @@ internal static class ReplayPlayer
 
     private static double? _stepTarget;
 
-    /// <summary>退出回放：还原倍速和检查点，从原来的位置重开这一关，可以接着打。</summary>
+    /// <summary>
+    /// 刚退出回放：点「退出回放」的那一下还会被游戏收到（按钮在鼠标按下时响应，异步输入里的鼠标按键晚一帧才进队列），
+    /// 停在死亡、通关画面时游戏会拿它再重开一次或离开关卡，擦黑音效响两声（2026-12-09 用户）。这段时间里照回放中一样挡住。
+    /// </summary>
+    public static bool ExitGuard => ExitWatch.IsRunning && ExitWatch.Elapsed.TotalSeconds < ExitGuardSeconds;
+
+    /// <summary>
+    /// 退出回放后去哪（2026-12-09 用户：退出后人在关卡里，倒计时已经开始，没操作就死了两次）。回放前不在这一关
+    /// （从菜单、选关界面、别的关卡的 F8 回放库载入的）：离开关卡，同游戏暂停菜单里的退出。回放前在这一关：
+    /// 死亡画面、开局前从游戏本来要重开的地方（这一局的检查点）重开；通关画面从头重开。
+    /// 通关后游戏不清检查点，打到通关时 GCS.checkpointNum 还是最后经过的检查点（Avantgarde 打到通关后是第 634 块），
+    /// 原来退出时还原它再重开，就成了「从第 634 块继续」。
+    /// </summary>
+    private static (bool Leave, int Floor) ExitPlan(bool loaded)
+    {
+        if (loaded)
+        {
+            return (true, 0);
+        }
+
+        return ReplayApi.State() == "Won" ? (false, 0) : (false, Math.Max(0, ReplayApi.SpeedState().Checkpoint));
+    }
+
+    /// <summary>
+    /// 退出回放：还原倍速，回到进回放之前的地方（见 <see cref="ExitPlan"/>）。重开时重建砖块（同暂停菜单的重新开始），
+    /// 停在「按任意键开始」，由玩家自己开始。
+    /// </summary>
     public static void Exit()
     {
         if (!Active)
@@ -183,35 +317,66 @@ internal static class ReplayPlayer
             return;
         }
 
-        var checkpoint = _savedCheckpoint;
         var speed = _savedNextSpeed;
+        var floor = _exitFloor;
+        ExitWatch.Restart();
+        if (_exitLeaves && Origin is { } origin)
+        {
+            // 照游戏暂停菜单的退出：先让关卡停住再离开（回放中暂停时不弹暂停菜单，这时 Active 还为真）
+            ReplayApi.Freeze();
+            Stop(unpause: false);
+            Main.Mod.Logger.Log($"回放：退出后回到回放前所在的地方（{(origin.Scene.Length > 0 ? origin.Scene : "选关")}），关卡停住后离开");
+            ReplayApi.LeaveTo(origin);
+            LeftWatch.Restart();
+            return;
+        }
+
         Stop();
-        ReplayApi.Restart(checkpoint, speed);
+        Main.Mod.Logger.Log($"回放：退出后从第 {floor} 块重开，停在「按任意键开始」");
+        ReplayApi.Restart(floor, speed, rebuild: true);
     }
 
     private static void RestartAt(int floor, double songTime, RestartReason reason)
     {
-        if (ReplayApi.Paused())
+        PendingTime = songTime;
+        PendingSpeedChange = reason == RestartReason.Speed;
+        if (_waitingForStart && !ResetStarted)
         {
-            ReplayApi.TogglePause();
+            // 上一次重开还在擦黑：两次重开叠在一起，游戏会先后重置两遍，后一遍发生在已经开始注入以后，
+            // 按键时间基准错开，之后还会卡在「按任意键开始」（2026-12-09 日志）；擦黑途中再擦黑，游戏不回调，重开会一直等。
+            // 等这次重置好再跳到最后要去的地方。已经重置好、在走倒计时或检查点前的预备拍时直接重开，不等倒计时走完
+            // （2026-12-12 用户：快进、慢放、快放都要等倒计时结束才执行；游戏暂停菜单在倒计时里重新开始也是这样）
+            _queued = (floor, songTime, reason);
+            return;
         }
 
+        _queued = null;
+
+        _clockOrigin = null;
+
+        ReplayApi.EnsureUnpaused();
         _fromFloor = floor;
         _firstKey = ReplayPlan.FirstKeyFrom(Recording!, floor);
         _cursor = _firstKey;
         _expectations = new ReplayExpectations(Recording!);
         _waitingForStart = true;
-        _startPressed = false;
+        _waitCount = ReplayApi.WaitForStartCount();
+        _resetSeen = false;
+        _sawNewRun = false;
         Ended = false;
-        PendingTime = songTime;
-        PendingSpeedChange = reason == RestartReason.Speed;
         _forcedCount = _forcedChanged = 0;
         _stepTarget = null;
 
         ReplayRecorder.BeginReplaySegment();
         RestartWatch.Restart();
-        Main.Mod.Logger.Log($"回放：{(reason == RestartReason.Start ? "从头重演" : reason == RestartReason.Speed ? $"倍速改为 {Speed}×" : "跳转")}，从第 {floor} 块、{Speed}× 重开，从第 {_firstKey} 个按键事件注入");
-        ReplayApi.Restart(floor, Speed);
+        _resync = false;
+        // 开始播放、错开后对齐时重建砖块，和游戏暂停菜单里的「重新开始」一样（scrController 里那条路 remakeFloors 为 true）。
+        // 游戏只有死后重开才不重建；通关后从不这样重开。2026-12-09 打完 Avantgarde 马上观看，不重建地重开后第 10 块那一下游戏没有判定，
+        // 星球冲过去死掉；之后死后跳转到第 3 块（不重建）一直播到了后面
+        var rebuild = reason is RestartReason.Start or RestartReason.Realign;
+        var remake = ReplayApi.Restart(floor, Speed, rebuild);
+        Main.Mod.Logger.Log($"回放：{(reason == RestartReason.Start ? "从头重演" : reason == RestartReason.Speed ? $"倍速改为 {Speed}×" : reason == RestartReason.Realign ? "对齐" : "跳转")}，从第 {floor} 块、{Speed}× 重开"
+            + $"{(remake ? rebuild ? "（重建砖块）" : "（倍速变了，重建砖块）" : string.Empty)}，从第 {_firstKey} 个按键事件注入");
     }
 
     /// <summary>每帧由 ReplayController 调：等重开完成；播到录制结尾时停住。</summary>
@@ -223,10 +388,45 @@ internal static class ReplayPlayer
             return;
         }
 
-        if (_waitingForStart && state == "PlayerControl")
+        if (_waitingForStart)
         {
-            _waitingForStart = false;
-            Main.Mod.Logger.Log($"回放：重开到可以操作用了 {RestartWatch.ElapsedMilliseconds} 毫秒（含擦黑和预备拍）");
+            var started = ResetStarted;
+            if (started && state != "PlayerControl")
+            {
+                _sawNewRun = true;
+            }
+
+            if ((!started || state == "Start") && RestartWatch.Elapsed.TotalSeconds > RestartTimeout)
+            {
+                // 兜底：不让回放永远卡在「正在跳转」（2026-12-09 用户：经常性卡死）。退出后游戏停在开始前，玩家按任意键可以自己打
+                Main.Mod.Logger.Warning($"回放：跳转 {RestartTimeout} 秒还没完成（游戏状态 {state}，重置{(started ? "已开始" : "未开始")}，"
+                    + $"等待计数 {ReplayApi.WaitForStartCount()} / 跳转前 {_waitCount}），退出回放");
+                Stop();
+                ReplayHud.Notice(Lang.M("回放未能完成跳转，已退出回放。"));
+                return;
+            }
+
+            if (state != "PlayerControl")
+            {
+                _resetSeen = true;
+            }
+            else if (started && _sawNewRun)
+            {
+                // 重开完成、开始可以操作。只看「计数涨了 + PlayerControl」不够：游戏重置关卡时计数当帧就涨，状态要到下一帧才换成 Start，
+                // 那一帧读到的还是旧一局的 PlayerControl（2026-12-09 日志：暂停中跳到上一处失误，368 毫秒就「完成」，新一局停在开始前没人按）：清掉游戏记的「正按着的键」再开始注入（见 ReplayApi.ClearHeldKeys），收起开局提示
+                _waitingForStart = false;
+                ReplayApi.ClearHeldKeys();
+                ReplayApi.HidePressToStart();
+                var (pitch, drift) = ReplayApi.PitchDrift();
+                Main.Mod.Logger.Log($"回放：重开到可以操作用了 {RestartWatch.ElapsedMilliseconds} 毫秒（含擦黑和预备拍）；{Speed}×，歌曲 pitch {pitch:0.###}，"
+                    + $"砖块时间按 pitch 换算最大偏差 {drift:0.###} 毫秒（打击声按它排，应为 0）");
+                if (_queued is { } next)
+                {
+                    _queued = null;
+                    RestartAt(next.Floor, next.Time, next.Reason);
+                    return;
+                }
+            }
         }
 
         if (_waitingForStart || Ended)
@@ -238,6 +438,11 @@ internal static class ReplayPlayer
         {
             _stepTarget = null;
             ReplayApi.TogglePause();
+            return;
+        }
+
+        if (state is "Fail" or "Fail2" && Realign())
+        {
             return;
         }
 
@@ -253,9 +458,41 @@ internal static class ReplayPlayer
         }
     }
 
+    /// <summary>
+    /// 重演在录制没有死的地方死了（游戏没有判定某一下、星球冲过去死掉，2026-12-09 Avantgarde 第 10 块）：
+    /// 从第一处对不上的那一下之前的砖重开，接着播。同一处只试一次，再死就照常停下、本局总结写「重演中断」。
+    /// </summary>
+    private static bool Realign()
+    {
+        var recording = Recording!;
+        var floor = ReplayApi.CurrentFloor();
+        if (recording.Result.StartsWith("died", StringComparison.Ordinal) && Math.Abs(floor - recording.EndFloor) <= 1)
+        {
+            return false; // 录制也死在这里
+        }
+
+        var miss = ReplayPlan.FirstMismatch(recording.Hits, ReplayRecorder.Replayed, _fromFloor);
+        if (miss == null || miss.Floor <= _realignFloor)
+        {
+            return false;
+        }
+
+        _realignFloor = miss.Floor;
+        var target = Math.Max(0, miss.T - 0.05);
+        var from = ReplayPlan.SeekFloor(recording, target);
+        Main.Mod.Logger.Warning($"回放：重演死在第 {floor} 块（{ReplayApi.SongPosition():0.###} 秒），录制没有死在这里；第一处对不上：{ReplayPlan.ExplainMismatch(miss, ReplayRecorder.Replayed)}。"
+            + $"注入 {_cursor - _firstKey} 个按键事件、游戏收到 {ReplayRecorder.ReplayedKeyCount} 个，按录制结果判定 {_forcedCount} 下；从第 {from} 块重开对齐");
+        RestartAt(from, target, RestartReason.Realign);
+        ReplayHud.Notice(Lang.M("重演与录制不一致，已从第 {0} 块重新开始。", from));
+        return true;
+    }
+
     private static void Finish(string state)
     {
         Ended = true;
+        EndState = state;
+        EndFloor = ReplayApi.CurrentFloor();
+        EndTime = ReplayApi.SongPosition();
         var recording = Recording!;
         var comparison = ReplayPlan.Compare(recording.Hits, ReplayRecorder.Replayed, _fromFloor);
         Main.Mod.Logger.Log($"回放：播到结尾（游戏 {state}；录制 {recording.Result}，第 {recording.EndFloor} 块；重演停在第 {ReplayApi.CurrentFloor()} 块），{Speed}×，"
@@ -268,17 +505,37 @@ internal static class ReplayPlayer
     {
         if (!Active || Recording == null)
         {
+            if (ExitGuard)
+            {
+                ReplayApi.DrainKeyQueue(); // 退出回放的那一下不交给游戏（见 ExitGuard）
+            }
+
             return;
         }
 
         ReplayApi.DrainKeyQueue();
-        if (_waitingForStart || Ended || ReplayApi.Paused() || ReplayApi.State() != "PlayerControl")
+        if (_waitingForStart || Ended || ReplayApi.Paused() || ReplayApi.State() != "PlayerControl" || !UnityEngine.Application.isFocused)
         {
+            _resync |= !_waitingForStart && !Ended; // 暂停、失焦：游戏可能清掉了已经注入、还没处理的按键
             return;
+        }
+
+        if (_resync)
+        {
+            _resync = false;
+            Resync();
         }
 
         var keys = Recording.Keys;
         var (offset, zero, calibration, pitch) = ReplayApi.Clock();
+        var origin = (offset / (double)ReplayTiming.TicksPerSecond) + zero + calibration;
+        if (_clockOrigin is double before && Math.Abs(origin - before) > 0.002)
+        {
+            // 暂停再继续时游戏会挪歌曲零点；按键每帧按当时的起点换算，不受影响，这里只记下来（2026-12-09 排查重演中途死亡时要看）
+            Main.Mod.Logger.Log($"回放：游戏的时间起点变了 {(origin - before) * 1000:0.#} 毫秒（歌曲时间 {ReplayApi.SongPosition():0.###} 秒，零点 {zero:0.####}），之后的按键按新起点换算");
+        }
+
+        _clockOrigin = origin;
         var frame = ReplayApi.FrameTick();
         while (_cursor < keys.Count)
         {
@@ -299,8 +556,30 @@ internal static class ReplayPlayer
         }
     }
 
-    /// <summary>SwitchChosen 开始时（回放中）：找出录制里这一下的判定，接下来游戏算判定时换成它。</summary>
-    public static void BeginJudging(long? hitTick, int floor)
+    /// <summary>
+    /// 暂停、失焦之后核对：游戏收到的按键事件比注入的少，就从第一个没收到的重新注入（按现在的时间起点换算）。
+    /// 2026-12-09 日志：窗口失焦暂停又恢复的那一下（录制第 423 块）游戏没有判定，后面的按键被拿去判前一块砖，星球死掉，
+    /// 靠重开对齐才救回来。只补最近 2 秒歌曲时间里的，免得别的原因少计的一下把很早的按键重放一遍。
+    /// </summary>
+    private static void Resync()
+    {
+        var received = _firstKey + ReplayRecorder.ReplayedKeyCount;
+        var keys = Recording!.Keys;
+        if (received >= _cursor || received >= keys.Count || keys[received].T < ReplayApi.SongPosition() - 2.0)
+        {
+            return;
+        }
+
+        Main.Mod.Logger.Log($"回放：暂停或失焦后游戏少收了 {_cursor - received} 个按键事件（第 {received} 个起，录制 {keys[received].T:0.###} 秒），重新注入");
+        _cursor = received;
+    }
+
+    /// <summary>
+    /// SwitchChosen 开始时（回放中）：找出录制里这一下的判定，接下来游戏算判定时换成它。ms 是游戏要判的这块砖算出的偏差（和录制同一单位）。
+    /// 录制里这一下属于别的砖、偏差又差得远时不钉：重演已经错开（某一下游戏没有判定），钉成录制的判定会让星球跟着错一块，
+    /// 2026-12-09 Avantgarde 第 11 块那一下被当成第 10 块的「完美」，晚了 1.2 秒。
+    /// </summary>
+    public static void BeginJudging(long? hitTick, int floor, double ms)
     {
         ForcedMargin = null;
         if (!Active || !SpeedAvailable || hitTick is not long tick || _expectations == null)
@@ -308,7 +587,14 @@ internal static class ReplayPlayer
             return;
         }
 
-        ForcedMargin = _expectations.Take(tick, floor)?.Margin;
+        var hit = _expectations.Take(tick, floor);
+        if (hit != null && hit.Floor != floor && Math.Abs(hit.Ms - ms) > ForceToleranceMs)
+        {
+            Main.Mod.Logger.Warning($"回放：录制里第 {hit.Floor} 块的这一下（{hit.Ms:0.#} 毫秒）被游戏拿去判第 {floor} 块（{ms:0.#} 毫秒），重演已和录制错开，这一下照游戏自己的判定");
+            return;
+        }
+
+        ForcedMargin = hit?.Margin;
     }
 
     public static void EndJudging() => ForcedMargin = null;
@@ -322,23 +608,41 @@ internal static class ReplayPlayer
         }
     }
 
-    public static void Stop()
+    /// <summary>离开关卡后 2.5 秒记一次游戏的输入状态（2026-12-09 用户：退出回放后选关界面按什么都没有反应；再出现时看是哪一项没还原）。</summary>
+    public static void ReportAfterLeave()
+    {
+        if (!LeftWatch.IsRunning || LeftWatch.Elapsed.TotalSeconds < 2.5)
+        {
+            return;
+        }
+
+        LeftWatch.Reset();
+        Main.Mod.Logger.Log($"回放：离开关卡后游戏的状态：{ReplayApi.InputState()}");
+    }
+
+    /// <summary>结束回放。unpause：确实解除暂停（离开关卡时为 false：照游戏暂停菜单的退出，停着离开）。</summary>
+    public static void Stop(bool unpause = true)
     {
         if (!Active)
         {
             return;
         }
 
-        if (ReplayApi.Paused())
+        if (unpause)
         {
-            ReplayApi.TogglePause();
+            ReplayApi.EnsureUnpaused();
         }
 
         Active = false;
         Ended = false;
+        PanelOverride.Clear(); // 播放条上临时开关的太鼓条、下落面板回到设置里的样子
+        _waitingForStart = false;
+        _queued = null;
         ForcedMargin = null;
         _expectations = null;
         ReplayApi.RestoreSpeedState(_savedCheckpoint, _savedNextSpeed);
+        ReplayApi.LockOtherInputs(false);
+        ReplayApi.ClearHeldKeys(); // 回放停在某个键按着时，不清掉的话玩家接着打时这个键的第一下不算
         Main.Mod.Logger.Log("回放：结束，倍速和检查点已还原");
     }
 }
@@ -349,4 +653,7 @@ internal enum RestartReason
     Start,
     Seek,
     Speed,
+
+    /// <summary>重演在录制没死的地方死了，从对不上的那一下之前重开（见 ReplayPlayer.Realign）。</summary>
+    Realign,
 }

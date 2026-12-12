@@ -71,11 +71,17 @@ internal sealed partial class ReplayHud
 
     private static double TimeAt(Rect line, float x, double start, double length) => start + (Math.Max(0, Math.Min(1, (x - line.x) / line.width)) * (length - start));
 
-    /// <summary>贴图按控制栏的实际宽度画（两倍像素，缩放后更清楚）；宽度变了、换了一局时重画。</summary>
+    /// <summary>进度条贴图的高度（像素），画进控制栏时拉伸。</summary>
+    private const int TimelineHeight = 128;
+
+    /// <summary>
+    /// 贴图按屏幕宽度画、高度固定，画进控制栏时拉伸；只在换了一局、屏幕尺寸变了时重画。原来按控制栏的实际宽度画，
+    /// 开局、跳转时提示面板滑进来，控制栏每帧变宽变窄，贴图每帧重画一遍（每帧约 3 MB、20 多毫秒，2026-12-09 帧记录）。
+    /// </summary>
     private void EnsureTimeline(ReplayRecording recording, ReplayAnalysis analysis, double start, double length, Rect line)
     {
-        var width = Mathf.Clamp(Mathf.RoundToInt(line.width * 2), 64, 4096);
-        var height = Mathf.Clamp(Mathf.RoundToInt(line.height * 2), 16, 256);
+        var width = Mathf.Clamp(Screen.width, 512, 4096);
+        const int height = TimelineHeight;
         if (_timeline != null && ReferenceEquals(_timelineFor, recording) && _timelineWidth == width && _timeline.height == height)
         {
             return;
@@ -101,7 +107,7 @@ internal sealed partial class ReplayHud
         var h = S(150);
         var x = Mathf.Clamp(line.x + ((float)((t - 0) / Math.Max(1e-6, Math.Max(recording.SongLength, recording.EndT + 1))) * line.width) - (w / 2), S(12), Screen.width - w - S(12));
         var r = new Rect(x, line.y - S(26) - h, w, h);
-        WindowSkin.Shadow(r, S(20), 0.55f, S(6));
+        SoftShadow(r, S(14), 1.2f);
         WindowSkin.Fill(r, Surface2, S(14));
 
         var from = t - MagnifySpan;

@@ -64,6 +64,7 @@ public sealed class ReplayLibraryTests : IDisposable
         Assert.Equal(0.9876, s.Accuracy);
         Assert.Equal(120, s.SongLength);
         Assert.Equal(0.51, s.Progress, 6);
+        Assert.Equal(0.03, s.StartProgress, 6); // 从第 3 块开始
     }
 
     [Fact]
@@ -94,6 +95,107 @@ public sealed class ReplayLibraryTests : IDisposable
 
         Assert.Single(list);
         Assert.Equal("A", list[0].Title);
+    }
+
+    [Fact]
+    public void WarmReadsTheLibraryAndToleratesAMissingFolder()
+    {
+        Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+
+        ReplayLibrary.Warm(_folder);
+        ReplayLibrary.Warm(Path.Combine(_folder, "none"));
+
+        Assert.Single(ReplayLibrary.List(_folder));
+    }
+
+    [Theory]
+    [InlineData("Artist", "Song", "Artist - Song")]
+    [InlineData("", "CE-TX Dramatic Entrance!", "CE-TX Dramatic Entrance!")]
+    [InlineData("  ", "Song", "Song")]
+    [InlineData("Artist", "", "Artist")]
+    public void JoinTitleSkipsTheEmptySide(string artist, string song, string expected) => Assert.Equal(expected, ReplayRecording.JoinTitle(artist, song));
+
+    [Theory]
+    [InlineData(" - CE-TX Dramatic Entrance!", "CE-TX Dramatic Entrance!")]
+    [InlineData("Artist - ", "Artist")]
+    [InlineData("Artist - Song", "Artist - Song")]
+    [InlineData("", "")]
+    [InlineData("<size=65>linear ring - deleted</size>", "linear ring - deleted")] // 2026-12-09 用户截图
+    [InlineData("<color=#FF8800>Artist</color> - <b>Song</b>", "Artist - Song")]
+    [InlineData(" - <size=65>Song</size>", "Song")]
+    public void CleanTitleDropsTheDanglingDash(string title, string expected)
+    {
+        Assert.Equal(expected, ReplayRecording.CleanTitle(title));
+        Assert.Equal(expected, new ReplaySummary { Title = title }.DisplayTitle);
+    }
+
+    [Fact]
+    public void FileNameLeavesOutRichTextTags()
+    {
+        var recording = new ReplayRecording { Title = "<size=65>linear ring - deleted</size>", RecordedAt = new DateTime(2026, 12, 10, 4, 59, 42) };
+        Assert.Equal("20261210-045942 linear ring - deleted.json", ReplayLibrary.FileName(recording));
+    }
+
+    [Fact]
+    public void SummaryOfARecordingMatchesTheSummaryReadFromItsFile()
+    {
+        var recording = Recording(" - Song", "a", new DateTime(2026, 12, 9, 10, 0, 0));
+        recording.StartFloor = 3;
+        var path = Path.Combine(_folder, ReplayLibrary.FileName(recording));
+        File.WriteAllText(path, recording.ToJson());
+        var read = ReplayLibrary.Summary(path)!;
+        var made = ReplaySummary.Of(recording);
+        Assert.Equal(read.LevelPath, made.LevelPath);
+        Assert.Equal(read.DisplayTitle, made.DisplayTitle);
+        Assert.Equal(read.StartFloor, made.StartFloor);
+        Assert.Equal(read.Result, made.Result);
+        Assert.Equal(read.EndFloor, made.EndFloor);
+        Assert.Equal(read.FloorCount, made.FloorCount);
+        Assert.Equal(read.Progress, made.Progress, 6);
+        Assert.Equal(read.StartProgress, made.StartProgress, 6);
+        Assert.Equal(string.Empty, made.Path); // 没有文件
+    }
+
+    [Fact]
+    public void KeepIsReadIntoTheSummaryAndSetKeepRewritesTheFile()
+    {
+        var path = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        Assert.False(ReplayLibrary.Summary(path)!.Keep);
+
+        Assert.True(ReplayLibrary.SetKeep(path, true));
+
+        Assert.True(ReplayLibrary.Summary(path)!.Keep);
+        var loaded = ReplayLibrary.Load(path);
+        Assert.True(loaded.Keep);
+        Assert.Equal(2, loaded.Keys.Count); // 按键和判定原样留着
+        Assert.False(ReplayLibrary.SetKeep(Path.Combine(_folder, "none.json"), true));
+    }
+
+    [Fact]
+    public void PruneKeepsTheNewestRunsOfThatLevelAndEveryKeptRun()
+    {
+        var kept = Save(Recording("A", "a", new DateTime(2026, 12, 9, 9, 0, 0)));
+        ReplayLibrary.SetKeep(kept, true);
+        for (var hour = 10; hour <= 14; hour++)
+        {
+            Save(Recording("A", "a", new DateTime(2026, 12, 9, hour, 0, 0)));
+        }
+
+        var other = Save(Recording("B", "b", new DateTime(2026, 12, 9, 8, 0, 0)));
+
+        Assert.Equal(0, ReplayLibrary.Prune(_folder, "a", 0)); // 0 = 不清理
+        Assert.Equal(3, ReplayLibrary.Prune(_folder, "a", 2));
+
+        var left = ReplayLibrary.List(_folder, int.MaxValue, "a");
+        Assert.Equal(new[] { 14, 13, 9 }, left.Select(s => s.RecordedAt.Hour));
+        Assert.True(File.Exists(other)); // 别的关不动
+    }
+
+    [Fact]
+    public void DisplayTitleIsNotWrittenIntoTheFile()
+    {
+        var json = Recording(" - Song", "a", new DateTime(2026, 12, 9, 10, 0, 0)).ToJson();
+        Assert.DoesNotContain("displayTitle", json);
     }
 
     [Fact]

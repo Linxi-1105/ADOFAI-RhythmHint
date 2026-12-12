@@ -176,7 +176,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
             WindowSkin.Ensure();
             var saved = WindowSkin.Alpha;
             var area = GameArea();
-            _s = Mathf.Clamp(area.height / 720f, 0.6f, 2.5f);
+            // 按屏幕高度缩放，不按游戏画面：每次开局、跳转，提示面板滑进来那半秒游戏画面每帧都在变，
+            // 跟着它缩放的话字号每帧都换，系统字体每帧都要重新排字（2026-12-09 帧记录：回放开始、跳转后连续十几帧每帧 25 毫秒）
+            _s = Mathf.Clamp(Screen.height / 720f, 0.6f, 2.5f);
             if (active)
             {
                 Draw(area, ReplayPlayer.Recording!, ReplayPlayer.Analysis!);
@@ -213,17 +215,21 @@ internal sealed partial class ReplayHud : MonoBehaviour
         return new Rect((float)margins.Left, (float)margins.Top, Screen.width - (float)(margins.Left + margins.Right), Screen.height - (float)(margins.Top + margins.Bottom));
     }
 
-    /// <summary>死亡、通关画面上放「观看这一局」按钮（这一关刚录到一局、回放能用时）。</summary>
+    /// <summary>死亡、通关画面上放「观看这一局」按钮（刚结束的这一局录下了、回放能用、设置里没关掉时）。</summary>
     private static bool WantsHint() =>
         ReplayController.State is "Fail" or "Fail2" or "Won"
+        && Main.Settings.ShowReplayButton
         && ReplayPatches.PlayReady
+        && ReplayRecorder.LastIsLatestRun
         && ReplayRecorder.Last is { AsyncInput: true } last
         && string.Equals(last.LevelPath, ReplayController.LevelPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 死亡、通关画面的「观看这一局」按钮（2026-12-09 用户：原来底部居中的小提示位置不好、要能用鼠标点、样子要好看；
-    /// 看了效果图选了方案 B）：游戏画面下方居中一颗橙色胶囊按钮（播放三角、标题、快捷键键帽），下面一行小字写这一局怎么结束的。
-    /// 进死亡画面后稍等一下再从下往上淡入。
+    /// 看了效果图选了方案 B）：一颗橙色胶囊按钮（播放三角、标题、快捷键键帽）。进死亡画面后稍等一下再从下往上淡入。
+    /// 放在游戏画面左下角（2026-12-09 用户：放在下方居中时挡住了结算的「精准度」「已用检查点」；各关结算的行数、位置不同，
+    /// 角落一般空着，右下角有游戏自己的圆形图标、底部中间有准度条），下面原来那行「已通关 准确率」去掉，结算画面上本来就有。
+    /// 设置里可关（ShowReplayButton），关掉后快捷键照样能看。
     /// </summary>
     private void DrawHint(Rect area)
     {
@@ -238,54 +244,45 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
 
         var title = Lang.T("观看这一局");
-        var sub = last.Result.StartsWith("died", StringComparison.Ordinal)
-            ? Lang.T("死亡于第 {0} 块", last.EndFloor) + Gap + Lang.T("进度 {0}%", (Progress(last) * 100).ToString("0.0", CultureInfo.InvariantCulture))
-            : last.Accuracy > 0 ? Lang.T("已通关") + Gap + Lang.T("准确率") + " " + (last.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%" : Lang.T("已通关");
         var key = ReplayController.Hotkey != KeyCode.None ? KeyBindings.Display(Main.Settings.ReplayHotkey.Trim()) : string.Empty;
-        var titleSize = Font(15);
-        var keySize = Font(11.5f);
-        var subSize = Font(11.5f);
+        var titleSize = Font(13.5f);
+        var keySize = Font(10.5f);
         var titleWidth = MeasureText(title, titleSize, WindowSkin.Face.Body, true).x;
-        var keyWidth = key.Length > 0 ? MeasureText(key, keySize, WindowSkin.Face.Display, true).x + S(20) : 0;
-        var h = S(46);
-        var w = S(18) + S(11) + S(10) + titleWidth + (keyWidth > 0 ? S(10) + keyWidth + S(8) : S(18));
+        var keyWidth = key.Length > 0 ? MeasureText(key, keySize, WindowSkin.Face.Display, true).x + S(16) : 0;
+        var h = S(38);
+        var w = S(15) + S(10) + S(9) + titleWidth + (keyWidth > 0 ? S(9) + keyWidth + S(6) : S(15));
         var lift = S(8) * (1 - ease);
-        var r = new Rect(area.center.x - (w / 2), area.yMax - S(96) - h + lift, w, h);
+        var r = new Rect(area.x + S(24), area.yMax - S(24) - h + lift, w, h);
         _hintRect = r;
         var hover = Hover(r);
         var ink = new Color(0.1f, 0.05f, 0.01f);
         WindowSkin.Alpha = ease;
-        WindowSkin.Glow(new Rect(r.x - S(18), r.y - S(14), r.width + S(36), r.height + S(28)), new Color(Accent.r, Accent.g, Accent.b, hover ? 0.6f : 0.42f));
-        WindowSkin.Shadow(r, S(20), 0.5f, S(6));
+        WindowSkin.Glow(new Rect(r.x - S(14), r.y - S(10), r.width + S(28), r.height + S(20)), new Color(Accent.r, Accent.g, Accent.b, hover ? 0.5f : 0.32f));
+        SoftShadow(r, h / 2, 1f);
         WindowSkin.Fill(r, hover ? Accent2 : Accent, h / 2);
-        WindowSkin.Icon(new Vector2(r.x + S(18) + S(5.5f), r.center.y), S(15), "play", ink);
-        var textX = r.x + S(18) + S(11) + S(10);
-        Text(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
+        WindowSkin.Icon(new Vector2(r.x + S(15) + S(5), r.center.y), S(13), "play", ink);
+        var textX = r.x + S(15) + S(10) + S(9);
+        MidText(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
         if (keyWidth > 0)
         {
-            var cap = new Rect(r.xMax - S(8) - keyWidth, r.center.y - S(15), keyWidth, S(30));
-            WindowSkin.Fill(cap, new Color(ink.r, ink.g, ink.b, 0.18f), S(15));
-            WindowSkin.Stroke(cap, new Color(ink.r, ink.g, ink.b, 0.28f), S(1), S(15));
-            Text(cap, key, keySize, ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+            var cap = new Rect(r.xMax - S(6) - keyWidth, r.center.y - S(13), keyWidth, S(26));
+            WindowSkin.Fill(cap, new Color(ink.r, ink.g, ink.b, 0.18f), S(13));
+            WindowSkin.Stroke(cap, new Color(ink.r, ink.g, ink.b, 0.28f), S(1), S(13));
+            MidText(cap, key, keySize, ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
         }
 
-        var subWidth = MeasureText(sub, subSize).x;
-        Text(new Rect(area.center.x - (subWidth / 2) - S(2), r.yMax + S(8), subWidth + S(4), S(18)), sub, subSize, Text2);
         if (Clicked(r))
         {
             ReplayController.StartLast();
         }
     }
 
-    private static double Progress(ReplayRecording recording) =>
-        recording.FloorCount > 1 ? Math.Min(1, recording.EndFloor / (double)(recording.FloorCount - 1)) : 0;
-
     private void DrawNotice(Rect area, string text)
     {
         var size = Font(12.5f);
         var w = MeasureText(text, size).x + S(32);
         var r = new Rect(area.center.x - (w / 2), area.y + S(20), w, S(32));
-        WindowSkin.Shadow(r, S(10), 0.35f, S(3));
+        SoftShadow(r, S(10), 0.6f);
         WindowSkin.Fill(r, Surface2, S(10));
         Text(r, text, size, Text1, anchor: TextAnchor.MiddleCenter);
     }
@@ -296,17 +293,18 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var length = Math.Max(recording.SongLength, recording.EndT + 1);
 
         var bar = BarRect(area);
-        var card = _cardOpen && !ReplayPlayer.Ended ? CardRect(area, analysis) : (Rect?)null;
         _barShield?.Cover(_shown > 0.05f ? bar : null);
-        _cardShield?.Cover(card);
 
         WindowSkin.Alpha = _shown;
-        DrawTitle(area, recording);
         DrawBar(bar, recording, analysis, now, length);
         WindowSkin.Alpha = 1;
-        if (card is Rect cardRect)
+        if (ReplayPlayer.Ended)
         {
-            DrawCard(cardRect, analysis, now);
+            _cardShield?.Cover(null);
+        }
+        else
+        {
+            DrawDrawer(area, analysis, now);
         }
 
         DrawTileLabels(analysis, now);
@@ -352,6 +350,85 @@ internal sealed partial class ReplayHud : MonoBehaviour
         style.Draw(r, TextContent, false, false, false, false);
     }
 
+    /// <summary>
+    /// 按字形实际的上下边在 r 里竖直居中（2026-12-09 用户：卡片里的字似乎没有居中）。IMGUI 的 Middle 对齐把整行的行框（含字体自带的上下留白）居中，
+    /// 西文、数字和中文几种字体的留白不一样，字看上去偏上或偏下；这里量出字形实际占的高度（<see cref="GlyphSpan"/>），把它的中线挪到 r 的中线。
+    /// 只用于 Middle 对齐（左、中、右都行）。
+    /// </summary>
+    private static void MidText(Rect r, string text, int size, Color color, WindowSkin.Face face = WindowSkin.Face.Body, bool bold = false, TextAnchor anchor = TextAnchor.MiddleLeft)
+    {
+        var span = GlyphSpan(text, size, face, bold);
+        Text(new Rect(r.x, r.y - ((span.x + span.y) / 2), r.width, r.height), text, size, color, face, bold, anchor);
+    }
+
+    /// <summary>
+    /// 一段字按 Middle 对齐画在框里时，字形实际的上边、下边离框中线多远（像素，向下为正）。用 TextGenerator 排一遍取字形网格的上下边，
+    /// 没有字形的（空格）跳过；按字、字号、字体、粗细缓存。排不出来时返回 0（不挪）。
+    /// </summary>
+    private static Vector2 GlyphSpan(string text, int size, WindowSkin.Face face, bool bold)
+    {
+        var key = (text, size, face, bold);
+        if (GlyphSpans.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (GlyphSpans.Count > 2000)
+        {
+            GlyphSpans.Clear();
+        }
+
+        var span = Vector2.zero;
+        var font = WindowSkin.FontOf(face) ?? GUI.skin.font;
+        if (font != null && text.Length > 0)
+        {
+            _generator ??= new TextGenerator();
+            var settings = new TextGenerationSettings
+            {
+                font = font,
+                fontSize = size,
+                fontStyle = bold || face == WindowSkin.Face.Display ? FontStyle.Bold : FontStyle.Normal,
+                textAnchor = TextAnchor.MiddleCenter,
+                generationExtents = new Vector2(10000, 1000),
+                pivot = new Vector2(0.5f, 0.5f),
+                richText = false,
+                scaleFactor = 1,
+                color = Color.white,
+                lineSpacing = 1,
+                horizontalOverflow = HorizontalWrapMode.Overflow,
+                verticalOverflow = VerticalWrapMode.Overflow,
+                generateOutOfBounds = true,
+            };
+            if (_generator.PopulateWithErrors(text, settings, null))
+            {
+                var verts = _generator.verts;
+                float min = float.MaxValue, max = float.MinValue;
+                for (var i = 0; i + 3 < verts.Count; i += 4)
+                {
+                    var a = verts[i].position.y;
+                    var c = verts[i + 2].position.y;
+                    if (Mathf.Abs(a - c) < 0.01f)
+                    {
+                        continue; // 空格这类没有字形的
+                    }
+
+                    min = Mathf.Min(min, Mathf.Min(a, c));
+                    max = Mathf.Max(max, Mathf.Max(a, c));
+                }
+
+                if (min < max)
+                {
+                    span = new Vector2(-max, -min); // TextGenerator 向上为正，换成向下为正
+                }
+            }
+        }
+
+        return GlyphSpans[key] = span;
+    }
+
+    private static readonly Dictionary<(string, int, WindowSkin.Face, bool), Vector2> GlyphSpans = new();
+    private static TextGenerator? _generator;
+
     private static Vector2 MeasureText(string text, int size, WindowSkin.Face face = WindowSkin.Face.Body, bool bold = false)
     {
         var key = (text, size, face, bold);
@@ -371,72 +448,132 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private Rect BarRect(Rect area)
     {
-        var height = S(116);
+        var height = S(146); // 顶上一行是回放标题（2026-12-09 起从画面顶部挪进来）
         return new Rect(area.x + S(20), area.yMax - S(16) - height, area.width - S(40), height);
     }
 
     // ---------------- 顶部标记 ----------------
 
-    private void DrawTitle(Rect area, ReplayRecording recording)
+    /// <summary>
+    /// 控制栏顶上一行（2026-12-09 用户：原来放在画面顶部正中，和游戏自己的关卡名大字重叠）：左边回放和关卡名、录制时间，
+    /// 右边几个胶囊（正在跳转、从第几块开始、倍速、已暂停），出现、消失时从下面浮上来、淡入淡出，宽度收放、旁边的平滑让位，倍速换档时宽度渐变。
+    /// 放进控制栏是因为控制栏是回放自己的界面，在游戏画面里不会压到游戏自带的字，面板放在哪边都一样；控制栏淡出时它也一起淡出，
+    /// 暂停、跳转中控制栏一直显示，「已暂停」「正在跳转」照样看得到。「正在跳转」画面到了新位置（<see cref="ReplayPlayer.Arrived"/>）就收起。
+    /// </summary>
+    private void DrawBarHeader(Rect header, ReplayRecording recording)
     {
-        var items = new System.Collections.Generic.List<(string Text, Color Back, Color Fore, bool Dot)>
-        {
-            (Lang.T("回放") + Gap + recording.Title + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture), Surface, Text2, true),
-        };
-        if (recording.StartFloor > 0)
-        {
-            items.Add((Lang.T("从第 {0} 块开始", recording.StartFloor), Surface, Text2, false));
-        }
-
+        var size = Font(12);
         if (Math.Abs(ReplayPlayer.Speed - 1) > 1e-3)
         {
-            items.Add((Speed(ReplayPlayer.Speed), Accent, new Color(0.1f, 0.05f, 0.01f), false));
+            _speedPill = Speed(ReplayPlayer.Speed); // 回到 1× 时胶囊淡出，期间还写着原来的倍速
         }
 
-        if (ReplayPlayer.Paused && !ReplayPlayer.Ended)
+        var jumping = ReplayPlayer.Busy && !ReplayPlayer.Arrived;
+        if (jumping)
         {
-            items.Add((Lang.T("已暂停"), Surface, Text1, false));
-        }
-
-        var size = Font(12.5f);
-        var widths = new float[items.Count];
-        var total = 0f;
-        for (var i = 0; i < items.Count; i++)
-        {
-            widths[i] = MeasureText(items[i].Text, size).x + S(items[i].Dot ? 38 : 24);
-            total += widths[i] + (i > 0 ? S(8) : 0);
-        }
-
-        var x = area.center.x - (total / 2);
-        var y = area.y + S(20);
-        for (var i = 0; i < items.Count; i++)
-        {
-            var r = new Rect(x, y, widths[i], S(30));
-            WindowSkin.Shadow(r, S(10), 0.35f, S(3));
-            WindowSkin.Fill(r, items[i].Back, S(10));
-            var textX = r.x + S(12);
-            if (items[i].Dot)
-            {
-                WindowSkin.Circle(new Vector2(r.x + S(16), r.center.y), S(3), Accent);
-                textX += S(14);
-            }
-
-            Text(new Rect(textX, r.y, r.xMax - textX, r.height), items[i].Text, size, items[i].Fore);
-            x += widths[i] + S(8);
-        }
-
-        if (ReplayPlayer.Busy)
-        {
-            var text = ReplayPlayer.PendingSpeedChange
+            _jumpText = ReplayPlayer.PendingSpeedChange
                 ? Lang.T("正在切换到 {0}", Speed(ReplayPlayer.Speed))
                 : Lang.T("正在跳转到 {0}", Clock(ReplayPlayer.PendingTime));
-            var w = MeasureText(text, size).x + S(44);
-            var r = new Rect(area.center.x - (w / 2), y + S(40), w, S(32));
-            WindowSkin.Fill(r, Surface2, S(10));
-            var angle = Time.unscaledTime * 360f;
-            WindowSkin.Icon(new Vector2(r.x + S(18), r.center.y), S(12), "spinner", Accent, angle);
-            Text(new Rect(r.x + S(32), r.y, w - S(36), r.height), text, size, Text1);
         }
+
+        var pills = new (string Key, string Text, bool Show, Color Back, Color Fore, bool Spinner)[]
+        {
+            ("jump", _jumpText, jumping, Tint2, Text1, true),
+            ("from", Lang.T("从第 {0} 块开始", recording.StartFloor), recording.StartFloor > 0, Tint2, Text2, false),
+            ("speed", _speedPill, Math.Abs(ReplayPlayer.Speed - 1) > 1e-3, Accent, new Color(0.1f, 0.05f, 0.01f), false),
+            ("paused", Lang.T("已暂停"), ReplayPlayer.Paused && !ReplayPlayer.Ended, Tint2, Text1, false),
+        };
+
+        var shown = new float[pills.Length];
+        var widths = new float[pills.Length];
+        var total = 0f;
+        for (var i = 0; i < pills.Length; i++)
+        {
+            shown[i] = Motion.Ease("replay:pill:" + pills[i].Key, pills[i].Show ? 1 : 0, 0.22f);
+            var measured = MeasureText(pills[i].Text, size).x + S(pills[i].Spinner ? 40 : 22);
+            widths[i] = Motion.Ease("replay:pillw:" + pills[i].Key, measured, 0.22f);
+            total += (widths[i] + S(6)) * shown[i];
+        }
+
+        var x = header.xMax - total + S(6);
+        for (var i = 0; i < pills.Length; i++)
+        {
+            var t = shown[i];
+            if (t > 0.01f && pills[i].Text.Length > 0)
+            {
+                var r = new Rect(x, header.y + ((1 - t) * S(6)), widths[i] * Mathf.Lerp(0.85f, 1, t), S(24));
+                var saved = WindowSkin.Alpha;
+                WindowSkin.Alpha *= t;
+                WindowSkin.Fill(r, pills[i].Back, S(12));
+                WindowSkin.Alpha = saved * t * t; // 字比底色淡得快，胶囊收窄时不露出挤在一起的字
+                var textX = r.x + S(11);
+                if (pills[i].Spinner)
+                {
+                    WindowSkin.Icon(new Vector2(r.x + S(16), r.center.y), S(11), "spinner", Accent, Time.unscaledTime * 360f);
+                    textX += S(16);
+                }
+
+                Text(new Rect(textX, r.y, r.xMax - textX, r.height), pills[i].Text, size, pills[i].Fore);
+                WindowSkin.Alpha = saved;
+            }
+
+            x += (widths[i] + S(6)) * t;
+        }
+
+        // 左边：回放和关卡名、录制时间，放不下时截短
+        var room = header.width - total - S(20);
+        WindowSkin.Circle(new Vector2(header.x + S(4), header.center.y), S(3), Accent);
+        var title = Lang.T("回放") + Gap + recording.DisplayTitle + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        Text(new Rect(header.x + S(14), header.y, room, header.height), Fit(title, size, room), size, Text2);
+    }
+
+    /// <summary>一行字放不下时截短，末尾加省略号。</summary>
+    private string Fit(string text, int size, float room)
+    {
+        if (room <= 0)
+        {
+            return string.Empty;
+        }
+
+        if (MeasureText(text, size).x <= room)
+        {
+            return text;
+        }
+
+        var cut = text.Length;
+        while (cut > 1 && MeasureText(text.Substring(0, cut) + "…", size).x > room)
+        {
+            cut--;
+        }
+
+        return text.Substring(0, cut) + "…";
+    }
+
+    private string _speedPill = string.Empty;
+    private string _jumpText = string.Empty;
+
+    /// <summary>
+    /// 跟着圆角走的柔和阴影：往外扩三圈、越外越淡的圆角矩形。不用 WindowSkin.Shadow：它的贴图是方的，圆角外面会露出一块方形深色底
+    /// （2026-12-09 用户两次指出：右上角卡片、本局总结和控制栏后面的方块）。
+    /// </summary>
+    private void SoftShadow(Rect r, float radius, float strength = 1)
+    {
+        for (var i = 1; i <= 3; i++)
+        {
+            var grow = S(2.5f) * i;
+            WindowSkin.Fill(new Rect(r.x - grow, r.y - grow + S(2), r.width + (grow * 2), r.height + (grow * 2)), new Color(0, 0, 0, 0.09f * strength / i), radius + grow);
+        }
+    }
+
+    /// <summary>悬停时在上方出一个小提示（名字或对应的键），播放条上的按钮用。</summary>
+    private void Tip(Rect anchor, string text, bool key)
+    {
+        var size = Font(11.5f);
+        var face = key ? WindowSkin.Face.Mono : WindowSkin.Face.Body;
+        var w = Mathf.Max(S(28), MeasureText(text, size, face, key).x + S(16));
+        var tip = new Rect(anchor.center.x - (w / 2), anchor.y - S(30), w, S(24));
+        WindowSkin.Fill(tip, new Color(0.05f, 0.05f, 0.06f, 0.95f), S(7));
+        Text(tip, text, size, Text1, face, key, TextAnchor.MiddleCenter);
     }
 
     // ---------------- 控制栏 ----------------
@@ -448,11 +585,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
             return;
         }
 
-        WindowSkin.Shadow(bar, S(24), 0.5f, S(6));
+        SoftShadow(bar, S(18), 1.2f);
         WindowSkin.Fill(bar, Surface, S(18));
         WindowSkin.Fill(new Rect(bar.x + S(18), bar.y, bar.width - S(36), 1), new Color(1, 1, 1, 0.06f));
 
-        var line = new Rect(bar.x + S(16), bar.y + S(12), bar.width - S(32), S(46));
+        DrawBarHeader(new Rect(bar.x + S(16), bar.y + S(12), bar.width - S(32), S(24)), recording);
+        var line = new Rect(bar.x + S(16), bar.y + S(42), bar.width - S(32), S(46));
         DrawTimeline(line, recording, analysis, now, length);
 
         var row = new Rect(bar.x + S(16), line.yMax + S(8), bar.width - S(32), S(40));
@@ -462,6 +600,11 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var play = new Rect(x, row.y, S(40), S(40));
         WindowSkin.Circle(play.center, S(20), Hover(play) ? Accent2 : Accent);
         WindowSkin.Icon(play.center, S(18), ReplayPlayer.Paused || ReplayPlayer.Ended ? "play" : "pause", new Color(0.1f, 0.05f, 0.01f));
+        if (Hover(play))
+        {
+            Tip(play, Lang.T("空格"), false);
+        }
+
         if (Clicked(play))
         {
             if (ReplayPlayer.Ended)
@@ -482,8 +625,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
         x += timeWidth + S(14);
 
         // 上一处 / 下一处失误（2026-12-09 用户：紧跟在时间右边）
-        x = Chip(new Vector2(x, row.center.y), Lang.T("上一处失误"), "prev", true, () => JumpMistake(analysis, -1)) + S(6);
-        Chip(new Vector2(x, row.center.y), Lang.T("下一处失误"), "next", false, () => JumpMistake(analysis, 1));
+        x = Chip(new Vector2(x, row.center.y), Lang.T("上一处失误"), "prev", true, () => JumpMistake(analysis, -1), "[") + S(6);
+        Chip(new Vector2(x, row.center.y), Lang.T("下一处失误"), "next", false, () => JumpMistake(analysis, 1), "]");
 
         // 右边：倍速档位 | 退出回放
         var right = row.xMax;
@@ -494,10 +637,45 @@ internal sealed partial class ReplayHud : MonoBehaviour
         right = exit.x - S(10);
         WindowSkin.Fill(new Rect(right - 1, row.center.y - S(10), 1, S(20)), new Color(1, 1, 1, 0.1f));
         right -= S(10);
-        DrawSpeeds(right, row.center.y, recording);
+        right = DrawSpeeds(right, row.center.y, recording) - S(10);
+
+        // 太鼓条、下落面板的临时开关（2026-12-09 用户：只针对回放界面；不改设置，退出回放就恢复，见 PanelOverride）
+        WindowSkin.Fill(new Rect(right - 1, row.center.y - S(10), 1, S(20)), new Color(1, 1, 1, 0.1f));
+        right -= S(10);
+        var s = Main.Settings;
+        var lanes = new Rect(right - S(34), row.center.y - S(17), S(34), S(34));
+        var taiko = new Rect(lanes.x - S(6) - S(34), lanes.y, S(34), S(34));
+        if (ToggleButton(taiko, "drum", PanelOverride.Taiko(s), Lang.T("太鼓条")))
+        {
+            PanelOverride.ToggleTaiko(s);
+        }
+
+        if (ToggleButton(lanes, "lanes", PanelOverride.Lanes(s), Lang.T("下落面板")))
+        {
+            PanelOverride.ToggleLanes(s);
+        }
     }
 
-    private void DrawSpeeds(float right, float centerY, ReplayRecording recording)
+    /// <summary>
+    /// 播放条上的开关钮（太鼓条、下落面板）：开着时淡橙底、图标亮橙，关着时只有灰色图标；切换时颜色渐变，悬停时上方出名字。
+    /// 面板滑出滑入、游戏画面让位的过渡由 PanelMotion 做。
+    /// </summary>
+    private bool ToggleButton(Rect r, string icon, bool on, string name)
+    {
+        var hover = Hover(r);
+        var t = Motion.Ease("replay:toggle:" + icon, on ? 1 : 0, 0.15f);
+        WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : Tint, new Color(Accent.r, Accent.g, Accent.b, 0.22f), t), S(10));
+        WindowSkin.Icon(r.center, S(17), icon, Color.Lerp(hover ? Text1 : Text3, Accent2, t));
+        if (hover)
+        {
+            Tip(r, name, false);
+        }
+
+        return Clicked(r);
+    }
+
+    /// <summary>倍速档位，右边贴着 right。返回左边缘。</summary>
+    private float DrawSpeeds(float right, float centerY, ReplayRecording recording)
     {
         var speeds = ReplayPlayer.Speeds;
         var cell = S(46);
@@ -525,20 +703,41 @@ internal sealed partial class ReplayHud : MonoBehaviour
                 ReplayPlayer.SetSpeed(speed);
             }
         }
+
+        return r.x;
     }
 
+    /// <summary>
+    /// 跳到上一处、下一处失误：停在失误前一段，看着星球走过去（2026-12-09 用户：不要直接落在失误那块砖上，稍微提前几个，配合提前标记）。
+    /// 往前留的长度见 <see cref="MistakeLead"/>。连按时从刚才跳到的那一处接着找，不会因为往前留了一段又找回同一处。
+    /// </summary>
     private static void JumpMistake(ReplayAnalysis analysis, int direction)
     {
         var now = ReplayPlayer.Now;
-        // 跳过去时停在失误前 1.2 秒；再按一次要越过刚才那一处
-        if (analysis.NextMistake(now + (direction > 0 ? 1.2 : -1.2), direction) is double t)
+        var from = _jumpTarget is double last && now > last - 5 && now < last + 0.05 ? last : now;
+        if (analysis.NextMistake(from, direction) is double t)
         {
-            ReplayPlayer.SeekTo(t - 1.2);
+            _jumpTarget = t;
+            ReplayPlayer.SeekTo(t - MistakeLead(analysis, t, ReplayPlayer.Speed));
         }
     }
 
+    private static double? _jumpTarget;
+
+    /// <summary>
+    /// 跳到失误时往前留多少歌曲时间：失误之前 5 下所占的时间，夹在 1–2.5 秒之间（快段多留几块砖、慢段不至于退太远）；
+    /// 慢放时再按真实时间封顶 4 秒（0.25× 时最多退 1 秒歌曲时间），免得等太久。
+    /// </summary>
+    internal static double MistakeLead(ReplayAnalysis analysis, double t, double speed)
+    {
+        var index = analysis.LastAt(t);
+        var before = index >= 5 ? analysis.Presses[index - 5].T : index >= 0 ? analysis.Presses[0].T : t;
+        var lead = Math.Max(1.0, Math.Min(2.5, t - before));
+        return speed < 1 ? Math.Min(lead, Math.Max(0.6, 4 * speed)) : lead;
+    }
+
     /// <summary>带图标的小按钮（上一处失误、下一处失误）；返回右边缘。</summary>
-    private float Chip(Vector2 leftCenter, string text, string icon, bool iconFirst, Action action)
+    private float Chip(Vector2 leftCenter, string text, string icon, bool iconFirst, Action action, string? key = null)
     {
         var size = Font(12.5f);
         var w = MeasureText(text, size).x + S(40);
@@ -548,6 +747,11 @@ internal sealed partial class ReplayHud : MonoBehaviour
         WindowSkin.Icon(new Vector2(iconX, r.center.y), S(14), icon, Hover(r) ? Text1 : Text2);
         var textX = iconFirst ? r.x + S(28) : r.x + S(12);
         Text(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
+        if (key != null && Hover(r))
+        {
+            Tip(r, key, true);
+        }
+
         if (Clicked(r))
         {
             action();

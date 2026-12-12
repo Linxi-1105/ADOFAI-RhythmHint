@@ -22,6 +22,9 @@ internal sealed class ReplayController : MonoBehaviour
 
     private static float _pendingSince;
 
+    /// <summary>为播 <see cref="_pending"/> 载入关卡之前玩家所在的地方（退出回放时回到这里）。</summary>
+    private static ReplayOrigin? _pendingOrigin;
+
     private bool _disabled;
 
     /// <summary>游戏现在的状态（scrController 状态机的名字）；不在自制关卡里时空字符串。</summary>
@@ -42,6 +45,25 @@ internal sealed class ReplayController : MonoBehaviour
             }
 
             return _hotkey;
+        }
+    }
+
+    /// <summary>启动时在后台预热回放库和读回放用的 JSON（见 ReplayLibrary.Warm），第一次打开 F8 回放页、点观看时不卡。</summary>
+    private void Start()
+    {
+        var folder = ReplayRecorder.ReplayFolder;
+        System.Threading.Tasks.Task.Run(() => Warm(folder));
+    }
+
+    private static void Warm(string folder)
+    {
+        try
+        {
+            Core.ReplayLibrary.Warm(folder);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            // 只是预热：读不了就算了，第一次真正用到时会再读一遍（那时读不了会提示），只是慢一点
         }
     }
 
@@ -68,6 +90,7 @@ internal sealed class ReplayController : MonoBehaviour
 
         try
         {
+            ReplayPlayer.ReportAfterLeave();
             Step();
         }
         catch (Exception ex) when (ex is TypeLoadException or MissingMemberException)
@@ -117,7 +140,29 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         ReplayPlayer.Tick(state);
+        if (!Application.isFocused)
+        {
+            ReplayPlayer.PauseForFocusLoss(); // 重开期间失焦的：重开完成后的第一帧暂停
+        }
+
         HandleKeys();
+    }
+
+    /// <summary>窗口失去焦点时暂停回放（见 ReplayPlayer.PauseForFocusLoss）。失焦的那一帧先到这里，赶在游戏清空按键队列之前。</summary>
+    private void OnApplicationFocus(bool focused)
+    {
+        if (!focused && !_disabled)
+        {
+            try
+            {
+                ReplayPlayer.PauseForFocusLoss();
+            }
+            catch (Exception ex) when (ex is TypeLoadException or MissingMemberException)
+            {
+                _disabled = true;
+                Main.Mod.Logger.Warning($"回放：读游戏的接口缺失（{ex.Message}），这次运行关闭回放");
+            }
+        }
     }
 
     private static void OnStateChanged(string before, string state)
@@ -284,6 +329,14 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
+        // 游戏自带、DLC 的关卡：存的是关卡编号，不是文件；回放它要多几个补丁（官方关卡另写成绩、进度、尝试次数）
+        var official = IsInternalLevel(recording.LevelPath);
+        if (official && !ReplayPatches.OfficialReady)
+        {
+            ReplayHud.Notice(Lang.M("回放所需的游戏接口缺失，无法播放。"));
+            return;
+        }
+
         if (State.Length > 0 && SameLevel(recording.LevelPath, ReplayApi.Level().Path))
         {
             if (!ReplayApi.AsyncInputActive())
@@ -304,7 +357,7 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        if (!System.IO.File.Exists(recording.LevelPath))
+        if (!official && !System.IO.File.Exists(recording.LevelPath))
         {
             ReplayHud.Notice(Lang.M("找不到这一局的关卡文件，可能已被移动或删除。"));
             return;
@@ -315,12 +368,21 @@ internal sealed class ReplayController : MonoBehaviour
             ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
         }
 
+        // 回放里再从回放库换看别的关卡：仍回到最初进回放之前的地方
+        _pendingOrigin = ReplayPlayer.Active && ReplayPlayer.Origin is { } before ? before : ReplayApi.CurrentPlace();
         ReplayPlayer.Stop();
         _pending = recording;
         _pendingSince = Time.unscaledTime;
-        ReplayHud.Notice(Lang.M("正在载入关卡：{0}", recording.Title));
-        Main.Mod.Logger.Log($"回放：载入 {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
-        ReplayApi.LoadCustomLevel(recording.LevelPath);
+        ReplayHud.Notice(Lang.M("正在载入关卡：{0}", recording.DisplayTitle));
+        Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
+        if (official)
+        {
+            ReplayApi.LoadInternalLevel(recording.LevelPath);
+        }
+        else
+        {
+            ReplayApi.LoadCustomLevel(recording.LevelPath);
+        }
     }
 
     /// <summary>
@@ -350,7 +412,24 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        ReplayPlayer.Start(recording);
+        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace());
+    }
+
+    /// <summary>
+    /// 关卡编号还是文件（见 <see cref="ReplayApi.IsInternalLevel"/>）。设置窗口的回放库在它自己的 OnGUI 里调到这里，
+    /// 读游戏关卡表的接口缺了也只当作自制关卡，不让异常落到设置窗口里。
+    /// </summary>
+    private static bool IsInternalLevel(string levelPath)
+    {
+        try
+        {
+            return ReplayApi.IsInternalLevel(levelPath);
+        }
+        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException)
+        {
+            Main.Mod.Logger.Warning($"回放：读不了游戏的关卡表（{ex.Message}），{levelPath} 按自制关卡处理");
+            return false;
+        }
     }
 
     private static bool SameLevel(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

@@ -34,6 +34,17 @@ internal static class ReplayRecorder
     /// <summary>录到的最后一局（F7 播放它）。</summary>
     public static ReplayRecording? Last { get; private set; }
 
+    // 开始录的局数、正在录的是第几局、Last 是第几局（见 LastIsLatestRun）
+    private static int _runs;
+    private static int _run;
+    private static int _lastRun = -1;
+
+    /// <summary>
+    /// <see cref="Last"/> 就是最近开始的那一局。一下都没按就结束的一局不存，这时 Last 是更早的一局：
+    /// 死亡画面的「观看这一局」不显示（2026-12-09 用户：死了，按钮上写的却是上一局的「已通关」）。
+    /// </summary>
+    public static bool LastIsLatestRun => Last != null && _lastRun == _runs;
+
     /// <summary>回放中算毫秒数用录制时的 pitch，才能和录制的直接比。</summary>
     private static double MsPitch => ReplayPlayer.Active && ReplayPlayer.Recording != null ? ReplayPlayer.Recording.Pitch : Current?.Pitch ?? 1;
 
@@ -41,6 +52,7 @@ internal static class ReplayRecorder
 
     public static void Begin(ReplayRecording recording)
     {
+        _run = ++_runs;
         Current = recording;
         _pending = null;
         _lastDownIndex = -1;
@@ -101,13 +113,14 @@ internal static class ReplayRecorder
         var (offset, zero, calibration, pitch) = ReplayApi.Clock();
         var t = hitTick is long tick ? ReplayTiming.SongTime(tick, offset, zero, calibration, pitch) : ReplayApi.SongPosition();
         var next = floor.nextfloor;
+        var ms = next != null ? ReplayTiming.OffsetMs(t, next.entryTime, MsPitch) : 0;
         _pendingFloorBefore = floor.seqID;
-        ReplayPlayer.BeginJudging(hitTick, floor.seqID + 1);
+        ReplayPlayer.BeginJudging(hitTick, floor.seqID + 1, ms);
         _pending = new ReplayHit
         {
             Floor = floor.seqID + 1,
             T = t,
-            Ms = next != null ? ReplayTiming.OffsetMs(t, next.entryTime, MsPitch) : 0,
+            Ms = ms,
             KeyIndex = hitTick is long ht && ht == _lastDownTick ? _lastDownIndex : -1,
         };
     }
@@ -164,6 +177,7 @@ internal static class ReplayRecorder
         recording.Accuracy = result == "quit" ? 0 : accuracy;
         recording.SongLength = songLength;
         Last = recording;
+        _lastRun = _run;
         if (!Main.Settings.AutoSaveReplays)
         {
             Main.Mod.Logger.Log($"回放：自动保存已关闭，这一局只留在内存里（{recording.Result}，第 {recording.StartFloor}–{endFloor} 块）");
@@ -175,6 +189,11 @@ internal static class ReplayRecorder
             var path = Path.Combine(ReplayFolder, ReplayLibrary.FileName(recording));
             recording.Save(path);
             Main.Mod.Logger.Log($"回放：已保存 {path}（{recording.Keys.Count} 个按键事件，{recording.Hits.Count} 次判定，{recording.Result}，第 {recording.StartFloor}–{endFloor} 块）");
+            var pruned = ReplayLibrary.Prune(ReplayFolder, recording.LevelPath, Main.Settings.ReplaysPerLevel);
+            if (pruned > 0)
+            {
+                Main.Mod.Logger.Log($"回放：这一关只留最近 {Main.Settings.ReplaysPerLevel} 局（保留的另算），删掉了 {pruned} 个更早的回放");
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

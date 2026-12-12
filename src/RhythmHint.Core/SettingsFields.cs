@@ -156,6 +156,18 @@ public sealed partial class Settings
     /// <summary>观看刚才这一局的按键（Unity 按键名，默认 F7：游戏不把 F1–F12 当作游戏按键，死亡画面按它不会重开）。</summary>
     public string ReplayHotkey = "F7";
 
+    /// <summary>
+    /// 每关保留最近几局回放（2026-12-09 用户：每打一把就记录，要能清理）：保存新回放时删掉这一关更早的，标了保留的不删。
+    /// 0 = 不清理（默认：删文件是玩家自己选的事，不替玩家默认打开）。设置窗口里可选 0、20、50、100。
+    /// </summary>
+    public int ReplaysPerLevel;
+
+    /// <summary>
+    /// 死亡、通关画面上显示「观看这一局」按钮（2026-12-09 用户：按钮挡住结算文字，要能关掉）。关掉后快捷键照样能看。
+    /// 默认开；老设置文件里没有这一项，读进来是开着的。
+    /// </summary>
+    public bool ShowReplayButton = true;
+
     /// <summary>界面语言代码（见 Core 的 Languages.All）；空 = 跟随游戏的语言。</summary>
     public string Language = string.Empty;
 
@@ -450,6 +462,12 @@ public sealed partial class Settings
 
         SettingsHotkey = Fix(nameof(SettingsHotkey), SettingsHotkey, d.SettingsHotkey, changed);
         ReplayHotkey = Fix(nameof(ReplayHotkey), ReplayHotkey, d.ReplayHotkey, changed);
+        if (ReplaysPerLevel < 0 || ReplaysPerLevel > 1000)
+        {
+            ReplaysPerLevel = d.ReplaysPerLevel;
+            changed.Add(nameof(ReplaysPerLevel));
+        }
+
         Language = Fix(nameof(Language), Language, d.Language, changed);
         LatestVersion = Fix(nameof(LatestVersion), LatestVersion, d.LatestVersion, changed);
         FingeringChoices = Fix(nameof(FingeringChoices), FingeringChoices, d.FingeringChoices, changed);
@@ -573,12 +591,14 @@ public sealed partial class Settings
         NativeFramePacing = d.NativeFramePacing; // 2.0.0 起「对齐屏幕刷新」放在通用这一类
     }
 
-    /// <summary>回放：自动保存、观看刚才这一局的按键。</summary>
+    /// <summary>回放：自动保存、每关保留几局、观看刚才这一局的按键、结算画面的观看按钮。</summary>
     public void ResetReplay()
     {
         var d = new Settings();
         AutoSaveReplays = d.AutoSaveReplays;
+        ReplaysPerLevel = d.ReplaysPerLevel;
         ReplayHotkey = d.ReplayHotkey;
+        ShowReplayButton = d.ShowReplayButton;
     }
 
     /// <summary>
