@@ -113,7 +113,7 @@
 
   function emptyExtras() {
     return { keyLabels: ['D', 'F', 'J', 'K'], keyChoices: [], refs: { standard: new Map(), alternate: new Map(), steady: new Map() }, beats: [], tempo: [], path: [], fx: null,
-      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, sessionId: '', hitSound: '', fromGame: false };
+      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, sessionId: '', hitSound: '', fromGame: false, level: false };
   }
 
   /**
@@ -200,12 +200,36 @@
     const fingering = parseFingering(k.fingering);
     const auto = Array.isArray(k.fromAuto) ? k.fromAuto : [];
     fingering.notes.forEach((n, i) => { n.filled = auto[i] === 1 || auto[i] === true; });
-    const refs = { standard: refMap(k.references && k.references.standard), alternate: refMap(k.references && k.references.alternate),
-      steady: refMap(k.references && k.references.steady) };
-    return finish(fingering, {
+    return finish(fingering, Object.assign(gameData(s), levelData(s, k, fingering.keys), {
       keyChoices: variants.map(v => v.keys),
-      keyLabels: Array.isArray(k.keyLabels) && k.keyLabels.length === fingering.keys ? k.keyLabels.map(String) : defaultLabels(fingering.keys),
-      refs,
+      fileName: typeof k.fileName === 'string' ? k.fileName : '',
+      usedFile: typeof k.usedFile === 'string' ? k.usedFile : '',
+      language: typeof s.language === 'string' ? s.language : '',
+      modVersion: typeof s.modVersion === 'string' ? s.modVersion : '', // 导出这份会话的 Mod 版本（关于里显示）
+      sessionId: typeof k.id === 'string' ? k.id : '', // 这一关在「历史」里的 Id（谱面指纹，6K、8K 带 -6k、-8k），草稿按它存
+      fromGame: true,
+    }));
+  }
+
+  /** 这台电脑上的游戏的设置，和哪一关无关：手序存到哪里、音符画成什么样。打开别人分享的手序文件时也照它（fromFileText）。 */
+  function gameData(s) {
+    return {
+      saveFolder: typeof s.saveFolder === 'string' ? s.saveFolder : '',
+      // 选文件夹时从哪打开：游戏装在浏览器不让写的地方时，Mod 让编辑器存到文档里的中转文件夹
+      saveStartIn: s.saveStartIn === 'documents' ? 'documents' : '',
+      roundNotes: s.roundNotes === true,
+    };
+  }
+
+  /**
+   * 这一关的数据，和哪份手序无关：键位、自动排法参考（k：会话里这种键数的那份）、节拍线、轨道、音乐、打击声。
+   * 打开同一关的手序文件时也带上（fromFileText）。
+   */
+  function levelData(s, k, keys) {
+    return {
+      keyLabels: k && Array.isArray(k.keyLabels) && k.keyLabels.length === keys ? k.keyLabels.map(String) : defaultLabels(keys),
+      refs: { standard: refMap(k && k.references && k.references.standard), alternate: refMap(k && k.references && k.references.alternate),
+        steady: refMap(k && k.references && k.references.steady) },
       beats: Array.isArray(s.beats) ? s.beats.filter(b => Array.isArray(b) && finite(b[0])).map(b => ({ time: b[0], measure: b[1] === 1 })) : [],
       tempo: Array.isArray(s.tempo) ? s.tempo.filter(b => Array.isArray(b) && finite(b[0]) && finite(b[1]) && b[1] > 0).map(b => ({ time: b[0], bpm: b[1] })) : [],
       path: Array.isArray(s.path) ? s.path.filter(p => Array.isArray(p) && finite(p[0]) && finite(p[1]) && finite(p[2])).map((p, i) => ({ x: p[0], y: p[1], time: p[2], hit: p[3] === 1, tile: int(p[4]) ? p[4] : i,
@@ -219,26 +243,56 @@
         calibration: finite(s.audio.calibration) ? s.audio.calibration : 0, // 游戏的画面校准（秒）：编辑器照样补
         peaksPerSecond: int(s.audio.peaksPerSecond) ? s.audio.peaksPerSecond : 0, peaks: decodePeaks(s.audio.peaks),
       } : null,
-      fileName: typeof k.fileName === 'string' ? k.fileName : '',
-      saveFolder: typeof s.saveFolder === 'string' ? s.saveFolder : '',
-      // 选文件夹时从哪打开：游戏装在浏览器不让写的地方时，Mod 让编辑器存到文档里的中转文件夹
-      saveStartIn: s.saveStartIn === 'documents' ? 'documents' : '',
-      usedFile: typeof k.usedFile === 'string' ? k.usedFile : '',
-      language: typeof s.language === 'string' ? s.language : '',
-      modVersion: typeof s.modVersion === 'string' ? s.modVersion : '', // 导出这份会话的 Mod 版本（关于里显示）
-      roundNotes: s.roundNotes === true,
       fx: s.fx && typeof s.fx === 'object' && !Array.isArray(s.fx) ? s.fx : null, // 轨道和镜头事件（trackfx.js 重放）
-      sessionId: typeof k.id === 'string' ? k.id : '', // 这一关在「历史」里的 Id（谱面指纹，6K、8K 带 -6k、-8k），草稿按它存
       hitSound: typeof s.hitSound === 'string' ? s.hitSound : '',
-      fromGame: true,
-    });
+    };
   }
 
-  /** 读别人分享的手序文件（JSON 文本）。 */
-  function fromFileText(text) {
+  /**
+   * 读别人分享的手序文件（JSON 文本）。sessions：编辑器手上的游戏会话（游戏最近导出的一关放第一个）。
+   * 存到哪里、音符样式照第一个会话（2026-12-12 玩家反馈：游戏装在 Program Files 时，打开的文件不知道要存进文档里的中转文件夹，存不进游戏）；
+   * 文件就是其中某一关的手序（砖块完全一样）时带上那一关的音乐、轨道、节拍线和自动排法参考（level 为 true）。
+   * 草稿仍按文件内容存（sessionId 为空），不和那一关自己的草稿混在一起。
+   */
+  function fromFileText(text, sessions) {
     let obj;
     try { obj = JSON.parse(text); } catch (e) { throw new FingeringError('notJson', e.message); }
-    return finish(parseFingering(obj), { keyLabels: defaultLabels(obj.keys || 4) });
+    const fingering = parseFingering(obj);
+    const games = (Array.isArray(sessions) ? sessions : []).filter(s => s && s.format === SESSION_FORMAT);
+    const extras = { keyLabels: defaultLabels(fingering.keys), level: false };
+    if (games.length) Object.assign(extras, gameData(games[0]));
+    const level = sameLevelSession(fingering, games);
+    if (level) Object.assign(extras, levelData(level.session, level.variant, fingering.keys), { level: true });
+    return finish(fingering, extras);
+  }
+
+  /**
+   * sessions 里和这份手序是同一关的那个：砖块（砖号、时间、长按）完全一样才算，只是谱面指纹对得上、砖块时间不同的对不齐音乐，不算。
+   * variant 是会话里键数和手序一样的那份（键位、自动排法参考从它读），没有时为 null。都不是时返回 null。
+   */
+  function sameLevelSession(fingering, sessions) {
+    const sig = signature(fingering.hits);
+    for (const s of sessions) {
+      let hits;
+      try { hits = parseFingering(s.fingering).hits; } catch (e) {
+        if (e instanceof FingeringError) continue; // 这份会话读不出来：不是这一关
+        throw e;
+      }
+      if (signature(hits) !== sig) continue;
+      const variant = sessionVariants(s).find(v => v.keys === fingering.keys);
+      return { session: s, variant: variant ? variant.value : null };
+    }
+    return null;
+  }
+
+  /**
+   * 「历史」里和这份手序是同一关的一项（文件认得的谱面指纹就是历史的 Id，6K、8K 带 -6k、-8k）；没有为 null。
+   * 只是按指纹找，载进来后还要 fromFileText 核对砖块。
+   */
+  function recentFor(doc, recent) {
+    const suffix = doc.keys !== 4 ? '-' + doc.keys + 'k' : '';
+    const ids = new Set((doc.meta.charts || []).map(c => c + suffix));
+    return (Array.isArray(recent) ? recent : []).find(item => ids.has(item.id)) || null;
   }
 
   // 游戏里各键数的默认键位（同 Mod 的 Settings.KeyLabels、KeyLabels6、KeyLabels8）
@@ -805,7 +859,7 @@
   }
 
   return {
-    FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, toFileText, parseRecent,
+    FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
     defaultLabels, suggestedFileName, cleanFileName, numberedFileName, sameLevelFile, saveName, signature, ops, History, jacks, noteValue, secondsPerBeat, stats, refLanes, laneKey,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,
     baseFor, baseOf, fileDraftId,

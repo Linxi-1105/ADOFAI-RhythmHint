@@ -320,5 +320,5 @@
     if (state.history && (state.history.dirty || App.metaDirty)) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  Object.assign(App, { recent, renderHistory, DRAFT_PREFIX, writeDraft, scheduleDraft, pruneDrafts, allowDraft, restoreDraft });
+  Object.assign(App, { recent, loadRecent, renderHistory, DRAFT_PREFIX, writeDraft, scheduleDraft, pruneDrafts, allowDraft, restoreDraft });
 })(window.EditorApp);

@@ -1,4 +1,4 @@
-/* 打开和音乐：打开游戏导出的关卡、选的或拖进来的手序文件（都走 openDoc / loadDoc），载入这一关的音乐、整首解码、算波形，音量和打拍声开关。 */
+/* 打开和音乐：打开游戏导出的关卡、选的或拖进来的手序文件（都走 openDoc / loadDoc；手序文件是认得的关卡时带上那一关的音乐和轨道），载入这一关的音乐、整首解码、算波形，音量和打拍声开关。 */
 (function (App) {
   'use strict';
 
@@ -42,7 +42,7 @@
     player.userOffsetMs = extra;
     player.seek(state.time);
     state.audioOffset = player.offset;
-    if (doc.fromGame) player.setHitSound(doc.hitSound); // 打开的是手序文件时没有打击声，留着上一关的
+    if (doc.fromGame || doc.level) player.setHitSound(doc.hitSound); // 打开的手序文件不是认得的关卡时没有打击声，留着上一关的
     player.load(doc.audio && doc.audio.file ? doc.audio.file + '?v=' + Date.now() : '')
       .then(renderAudioName)
       .catch(e => { renderAudioName(); toast(state.t('audio.failed', e.message), 'error'); });
@@ -57,6 +57,11 @@
     App.tellClashes();
   }
 
+  // 最近一次从游戏或历史打开的会话：打开手序文件后 gameSession 清掉了，再打开同一关的另一份文件时还认得这一关
+  let lastSession = null;
+  /** 打开手序文件时交给模型认关卡的会话：游戏最近导出的一关（session.js，存到哪里照它）放第一个，再是正在看、刚才看的那一关。 */
+  const knownSessions = () => [App.session, state.gameSession, lastSession].filter((s, i, list) => s && list.indexOf(s) === i);
+
   /**
    * 打开游戏给的会话（session.js 或历史里的一关）。keys：换成会话里带的另一种键数（左边「文件」里切换，2026-11-22）；
    * 记下会话，切换键数时从它重新打开。读不出来时抛出，原来的照旧。
@@ -65,23 +70,35 @@
     const previous = state.gameSession;
     state.gameSession = s; // 先记下：打开时画的文件面板要知道能不能切换
     try {
-      return openDoc(() => M.fromSession(s, keys), 'game');
+      const doc = openDoc(() => M.fromSession(s, keys), 'game');
+      lastSession = s;
+      return doc;
     } catch (e) {
       state.gameSession = previous;
       throw e;
     }
   }
 
-  function openFromText(text, name) {
+  /**
+   * 打开别人分享的手序文件。文件是编辑器认得的某一关（正在看的、游戏最近导出的、历史里的）时带上那一关的音乐、轨道和节拍线，
+   * 存进游戏时照游戏最近导出的一关存到哪里（2026-12-12 玩家反馈：导入不了群里分享的手序，游戏装在 Program Files 时存不进去）。
+   */
+  async function openFromText(text, name) {
+    const seq = ++App.openSeq; // 等着载入历史里的那一关时又打开了别的：以后打开的为准
+    let sessions = knownSessions();
     try {
-      const doc = openDoc(() => {
-        const d = M.fromFileText(text);
+      const doc = M.fromFileText(text, sessions); // 先读一遍：读不出来马上告诉玩家
+      const item = doc.level ? null : M.recentFor(doc, App.recent);
+      if (item) sessions = sessions.concat(await App.loadRecent(item).catch(() => [])); // 历史里那一关的文件不在了：不带音乐打开
+      if (seq !== App.openSeq) return;
+      const opened = openDoc(() => {
+        const d = M.fromFileText(text, sessions);
         d.fileName = name || d.fileName;
         return d;
       }, 'file');
       state.gameSession = null; // 手序文件的键数是固定的，不能切换
       App.renderFilePanel();
-      toast(state.t('toast.opened', doc.opened.fileName), 'ok'); // 打开的那个文件（草稿里记的文件名可能不一样）
+      toast(state.t('toast.opened', opened.opened.fileName), 'ok'); // 打开的那个文件（草稿里记的文件名可能不一样）
     } catch (e) {
       toast(state.t('toast.openFailed', errorText(e)), 'error');
     }
@@ -98,7 +115,7 @@
       toast(state.t('toast.openFailed', errorText(e)), 'error');
       return;
     }
-    openFromText(text, file.name);
+    await openFromText(text, file.name);
   }
 
   function askOpen() {

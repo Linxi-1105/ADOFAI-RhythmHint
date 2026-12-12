@@ -293,6 +293,60 @@ test('the session says which level it is in the history', () => {
   assert.equal(M.fromFileText(M.toFileText(doc)).sessionId, '', 'a fingering file opened on its own has no history entry');
 });
 
+test('a shared file takes where to save from the game, and the level data only when its tiles are the same', () => {
+  // 2026-12-12 玩家反馈：导入不了群里分享的手序。游戏装在 Program Files 时打开的文件不知道要存进文档里的中转文件夹
+  const game = session();
+  game.saveFolder = 'C:\\Users\\A\\Documents\\RhythmHint\\Fingerings';
+  game.saveStartIn = 'documents';
+  game.roundNotes = true;
+  game.audio = { file: 'recent/a.ogg', script: 'recent/a.ogg.js', offset: 0.5 };
+  const friend = Object.assign(JSON.parse(JSON.stringify(game.fingering)), { author: 'Friend' });
+
+  const alone = M.fromFileText(JSON.stringify(friend));
+  assert.equal(alone.saveStartIn, '', 'no game export: as before');
+  assert.equal(alone.level, false);
+
+  const same = M.fromFileText(JSON.stringify(friend), [game]);
+  assert.equal(same.level, true);
+  assert.equal(same.saveFolder, game.saveFolder);
+  assert.equal(same.saveStartIn, 'documents');
+  assert.equal(same.roundNotes, true);
+  assert.equal(same.audio.file, 'recent/a.ogg');
+  assert.equal(same.path.length, game.path.length);
+  assert.equal(same.beats.length, game.beats.length);
+  assert.equal(same.refs.standard.size, game.references.standard.length);
+  assert.deepEqual(same.keyLabels, game.keyLabels);
+  assert.equal(same.meta.author, 'Friend');
+  assert.equal(same.sessionId, '', 'the draft goes by the file, not the level');
+  assert.equal(same.fromGame, false);
+  assert.deepEqual(same.keyChoices, [], 'a file has one key count');
+
+  const moved = JSON.parse(JSON.stringify(friend));
+  moved.hits.forEach(h => { h[1] += 0.01; }); // 谱面改过：时间对不上音乐
+  const other = M.fromFileText(JSON.stringify(moved), [game]);
+  assert.equal(other.level, false);
+  assert.equal(other.audio, null);
+  assert.equal(other.path.length, 0);
+  assert.equal(other.saveStartIn, 'documents', 'still saved through the documents folder');
+
+  const broken = Object.assign(session(), { fingering: { format: 'nope' } }); // 读不出来的会话：跳过，不连累文件
+  assert.equal(M.fromFileText(JSON.stringify(friend), [broken, game]).level, true);
+});
+
+test('a 6K shared file uses the 6K key labels of its level and finds its history entry', () => {
+  const game = session();
+  const six = game.variants.find(v => v.fingering.keys === 6);
+  six.keyLabels = ['A', 'S', 'D', 'J', 'K', 'L'];
+  const doc = M.fromFileText(JSON.stringify(six.fingering), [game]);
+  assert.equal(doc.level, true);
+  assert.deepEqual(doc.keyLabels, six.keyLabels);
+  const chart = game.fingering.charts[0];
+  const recent = [{ id: chart }, { id: chart + '-6k' }, { id: chart + '-8k' }];
+  assert.equal(M.recentFor(doc, recent).id, chart + '-6k');
+  assert.equal(M.recentFor(M.fromFileText(JSON.stringify(game.fingering)), recent).id, chart);
+  assert.equal(M.recentFor(Object.assign(doc, { meta: Object.assign(doc.meta, { charts: [] }) }), recent), null, 'a file that knows no chart');
+});
+
 test('reads the history list the mod writes and ignores anything odd', () => {
   const recent = JSON.parse(fs.readFileSync(path.join(fixtures, 'recent.json'), 'utf8'));
   const items = M.parseRecent(recent);
