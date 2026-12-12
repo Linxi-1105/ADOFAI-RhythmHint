@@ -45,7 +45,21 @@ internal sealed class ReplayController : MonoBehaviour
         }
     }
 
+    // 临时：测试版里超过 50 毫秒记日志（FrameLog.Slow）
     private void Update()
+    {
+        var slow = FrameLog.Start();
+        try
+        {
+            UpdateBody();
+        }
+        finally
+        {
+            FrameLog.Slow("ReplayController.Update", slow);
+        }
+    }
+
+    private void UpdateBody()
     {
         if (_disabled || !ReplayPatches.RecordReady)
         {

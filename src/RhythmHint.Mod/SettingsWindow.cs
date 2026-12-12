@@ -189,6 +189,9 @@ internal sealed partial class SettingsWindow
     /// 字形、字的宽高都提前算好，打开窗口、第一次点进每一页时就不卡（2026-11-19 用户：第一次点进选项卡还是会卡）。
     /// 只在布局事件里做（只量字、不画），不改玩家的设置；排完记一条日志。
     /// </summary>
+    /// <summary>后台预排已经做完（或出错放弃）：进游戏时的加载提示（<see cref="StartupToast"/>）等它。打开过窗口也算做完。</summary>
+    public bool Prewarmed => _prewarmed >= 1 + Categories.Length + WizardSteps || Visible;
+
     public void Prewarm(Overlay overlay)
     {
         var total = 1 + Categories.Length + WizardSteps;

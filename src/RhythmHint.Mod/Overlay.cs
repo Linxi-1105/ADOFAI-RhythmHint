@@ -48,6 +48,11 @@ internal sealed class Overlay : MonoBehaviour
     private bool _pacing; // 这一帧对齐屏幕刷新（音符在动就对齐，设置窗口开着也一样，见 FrameCadence.Wanted）
     private LevelSnapshot? _snapshot;
     private bool _levelActive;
+    private bool _panelWarmed; // 面板已经画过一次（预加载或真进了关卡），见 WarmPanel
+
+    // 帧记录（临时）用：这一帧关卡的控制器、游戏的歌曲进度、摊平后的进度
+    private scrController? _logController;
+    private double _logSong, _logSmooth;
     private (int, int, int, double, bool)? _waitingPrint; // 还没开始的那一关：读过的指纹、排键设置和快照
     private string _waitingKey = string.Empty;
     private LevelSnapshot? _waitingSnapshot;
@@ -183,6 +188,8 @@ internal sealed class Overlay : MonoBehaviour
 
     private void OnDisable() => NativePacing.Stop();
 
+    private void OnApplicationQuit() => FrameLog.Flush(sync: true); // 打到一半直接关游戏：帧记录也写出去
+
     private void OnDestroy()
     {
         NoteSprites.Clear();
@@ -192,7 +199,21 @@ internal sealed class Overlay : MonoBehaviour
         AutoUpdater.Abort();
     }
 
+    // 临时：测试版里超过 50 毫秒记日志（FrameLog.Slow）
     private void Update()
+    {
+        var slow = FrameLog.Start();
+        try
+        {
+            UpdateBody();
+        }
+        finally
+        {
+            FrameLog.Slow("Overlay.Update", slow);
+        }
+    }
+
+    private void UpdateBody()
     {
         if (_failed)
         {
@@ -201,6 +222,7 @@ internal sealed class Overlay : MonoBehaviour
 
         try
         {
+            FrameLog.BeginUpdate(); // 临时：只在测试版里记
             Lang.Update(Main.Settings);
             if (!_preloaded)
             {
@@ -218,6 +240,7 @@ internal sealed class Overlay : MonoBehaviour
 
             Tick();
             NativePacing.Update(_pacing);
+            FrameLog.Step(_playing, _logController, _logSong, _logSmooth, Frame.Now); // 临时：只在测试版里记
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮
             _shield.Cover(_window.ScreenRect);
@@ -431,6 +454,7 @@ internal sealed class Overlay : MonoBehaviour
         var song = _smooth.Advance(conductor.songposition_minusi, Time.unscaledTimeAsDouble,
             conductor.song != null ? conductor.song.pitch : 1f, !level.Controller.paused);
         Frame.Now = _clock.Advance(song + (settings.VisualOffsetMs / 1000.0), failed);
+        (_logController, _logSong, _logSmooth) = (level.Controller, conductor.songposition_minusi, song);
         Frame.Bpm = GameReader.CurrentBpm(level);
         Frame.TrackHits(level.Controller.currentSeqID);
         Frame.RealBpm = (float)RealBpm.At(Frame.Notes, Frame.NextNote, conductor.song != null ? conductor.song.pitch : 1f);
@@ -704,7 +728,21 @@ internal sealed class Overlay : MonoBehaviour
         Main.Mod.Logger.Log($"画面：{text}");
     }
 
+    // 临时：测试版里超过 50 毫秒记日志（FrameLog.Slow）
     private void OnGUI()
+    {
+        var slow = FrameLog.Start();
+        try
+        {
+            OnGUIBody();
+        }
+        finally
+        {
+            FrameLog.Slow("Overlay.OnGUI", slow);
+        }
+    }
+
+    private void OnGUIBody()
     {
         GUI.depth = 100; // 让 UMM 设置窗口等其它界面盖在上面
         var drawn = false;
@@ -712,7 +750,9 @@ internal sealed class Overlay : MonoBehaviour
         {
             try
             {
+                FrameLog.BeginDraw();
                 DrawOverlay();
+                FrameLog.EndDraw();
                 drawn = true;
             }
             catch (Exception ex) when (ex is not ExitGUIException)
@@ -748,6 +788,67 @@ internal sealed class Overlay : MonoBehaviour
         if (!_failed && Event.current.type == EventType.Repaint && Frame.Presence <= 0 && Time.frameCount % 30 == 0)
         {
             LaneView.Prewarm(Main.Settings); // 面板没显示时把键名字形先排好，进场时不卡；隔一会儿看一次，没变化时直接返回
+        }
+
+        if (drawn)
+        {
+            _panelWarmed = true; // 预加载还没轮到就进了关卡：真画过一次也算
+        }
+
+        if (!_failed && !StartupToast.Finished)
+        {
+            if (!_panelWarmed && StartupToast.Settled && Frame.Presence <= 0 && !_window.Visible && Event.current.type == EventType.Repaint)
+            {
+                WarmPanel();
+            }
+
+            if (_preloaded && _panelWarmed && _window.Prewarmed)
+            {
+                StartupToast.Done();
+            }
+
+            StartupToast.Draw();
+        }
+    }
+
+    /// <summary>
+    /// 进游戏就把面板画一遍（2026-12-09 帧记录：没开过设置窗口就进关卡时，面板第一次绘制用了 1.5 秒，画面卡住、音乐照放，
+    /// 开过设置窗口时演示已经替它画过，不卡）。用设置页的演示谱填一帧，画进左上角 1 像素大的裁剪区：
+    /// 字体资源、纹理这些第一次画才做的事照样做完，屏幕上看不出来。之后清掉演示的状态，进关卡时照常装入关卡。
+    /// </summary>
+    private void WarmPanel()
+    {
+        _panelWarmed = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var presence = Frame.Presence;
+        try
+        {
+            LaneView.Prewarm(Main.Settings);
+            _demo.Tick(Frame, Main.Settings, sound: false, sampleJudgments: true);
+            Frame.Presence = 1;
+            GUI.BeginGroup(new Rect(0, 0, 1, 1));
+            try
+            {
+                DrawOverlay();
+            }
+            finally
+            {
+                GUI.EndGroup();
+            }
+
+            Main.Mod.Logger.Log($"预加载：先把面板画了一遍（{watch.ElapsedMilliseconds} 毫秒）");
+        }
+        catch (Exception ex) when (ex is not ExitGUIException)
+        {
+            // 只是提速：出错就算了，第一次进关卡时照常现画
+            Main.Mod.Logger.Warning($"预加载：先画面板出错，第一次进关卡时再画：{ex.Message}");
+        }
+        finally
+        {
+            Frame.Presence = presence;
+            Frame.Judgments.Clear();
+            _demo.Stop();
+            _fingerprint = null; // 演示用过 Frame，进关卡时重新装入关卡的音符
         }
     }
 

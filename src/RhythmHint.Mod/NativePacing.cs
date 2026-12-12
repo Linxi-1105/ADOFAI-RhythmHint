@@ -31,6 +31,15 @@ internal static class NativePacing
     private static long _frequency, _start, _nextQuery;
     private static double _period, _anchor, _drawCost;
 
+    /// <summary>这一帧开头为对齐刷新等了多少秒（帧记录用）。</summary>
+    internal static double LastWait { get; private set; }
+
+    /// <summary>估算的「开帧到画完提示」要多少秒（帧记录用）。</summary>
+    internal static double DrawCostEstimate => _drawCost;
+
+    /// <summary>屏幕刷新周期（秒）；0 表示这一帧不对齐（帧记录用）。</summary>
+    internal static double Period => _active ? _period : 0;
+
     public static void Update(bool active)
     {
         _active = active && !_failed && Application.platform == RuntimePlatform.WindowsPlayer &&
@@ -81,6 +90,7 @@ internal static class NativePacing
 
     private static void BeginFrame()
     {
+        LastWait = 0;
         if (!_active) { return; }
         try
         {
@@ -92,6 +102,7 @@ internal static class NativePacing
             }
 
             var delay = FrameCadence.Delay((double)now / _frequency, _anchor, _period, _drawCost);
+            LastWait = delay;
             var end = now + (long)(delay * _frequency);
             while (now < end)
             {

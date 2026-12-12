@@ -81,7 +81,21 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
     }
 
+    // 临时：测试版里超过 50 毫秒记日志（FrameLog.Slow）
     private void Update()
+    {
+        var slow = FrameLog.Start();
+        try
+        {
+            UpdateBody();
+        }
+        finally
+        {
+            FrameLog.Slow("ReplayHud.Update", slow);
+        }
+    }
+
+    private void UpdateBody()
     {
         var hint = !ReplayPlayer.Active && WantsHint();
         _hintSince = hint ? (_hintSince < 0 ? Time.unscaledTime : _hintSince) : -1;
@@ -132,7 +146,21 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
     }
 
+    // 临时：测试版里超过 50 毫秒记日志（FrameLog.Slow）
     private void OnGUI()
+    {
+        var slow = FrameLog.Start();
+        try
+        {
+            OnGUIBody();
+        }
+        finally
+        {
+            FrameLog.Slow("ReplayHud.OnGUI", slow);
+        }
+    }
+
+    private void OnGUIBody()
     {
         GUI.depth = 101; // 画在提示面板（100）底下：面板放在游戏画面中间时盖得住控制栏，设置窗口照样在最上面
         var active = ReplayPlayer.Active && ReplayPlayer.Recording != null && ReplayPlayer.Analysis != null;

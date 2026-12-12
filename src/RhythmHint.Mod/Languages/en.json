@@ -518,5 +518,7 @@
   "找不到这一局的关卡文件，可能已被移动或删除。": "The level file for this run could not be found. It may have been moved or deleted.",
   "正在载入关卡：{0}": "Loading level: {0}",
   "关卡未能载入，已取消回放。": "The level did not load, so the replay was canceled.",
-  "从第 {0} 块开始": "From tile {0}"
+  "从第 {0} 块开始": "From tile {0}",
+  "全节奏提示正在加载": "RhythmHint is loading",
+  "全节奏提示加载完成": "RhythmHint has finished loading"
 }
