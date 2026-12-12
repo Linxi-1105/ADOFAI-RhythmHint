@@ -1,8 +1,8 @@
 namespace RhythmHint.Core.Tests;
 
 /// <summary>
-/// 判定线位置（2.0.0，GitHub Issue #2 玩家：判定位置不能调）：设置 <see cref="Settings.JudgeLineRaise"/> 和下落面板里判定线离底边多高
-/// （<see cref="JudgeLinePosition"/>，Mod 的 OverlayLayout 按它算判定线、按键框、判定圈、接收器的位置）。
+/// 判定线位置（2.0.0，GitHub Issue #2 玩家：判定位置不能调）：设置 <see cref="Settings.JudgeLineRaise"/> 和下落面板里判定处离底边多高
+/// （<see cref="JudgeLinePosition"/>，Mod 的 OverlayLayout 按它算横条、箭头的接收器和圆形判定圈的位置）。
 /// </summary>
 public class JudgeLineTests
 {
@@ -117,26 +117,27 @@ public class JudgeLineTests
     [InlineData(1080f, 1f)] // 太鼓条、BPM 框都关着
     [InlineData(634.67f, 0.6667f)] // 720p
     [InlineData(824f, 2f)] // 1080p、面板缩放 2：面板高 1080 − 256
-    public void AtZeroTheLineStaysWhereItWasBefore(float panelHeight, float scale)
+    public void AtZeroEveryStyleHitsWhereCirclesAndArrowsAlwaysDid(float panelHeight, float scale)
     {
-        // 2.0.0 之前：横条判定线离底边 = 按键框 64 + 下面留 16；圆形、箭头判定圈圆心离底边 = 半径 29（按轨道宽缩）+ 18
-        Assert.Equal((64 * scale) + (16 * scale), JudgeLinePosition.Bars(panelHeight, scale, 0), 3);
+        // 圆形、箭头一直是判定圈圆心离底边 = 半径 29（按轨道宽缩）+ 18；横条改成重叠式（2026-12-09）后接收器中心也在这里，
+        // 三种样式切换时到点位置不跳（原来横条的判定线离底边 80）
         foreach (var unit in new[] { scale, scale * 56 / 68, scale * 48 / 68 }) // 4K、6K、8K
         {
-            Assert.Equal((29 * unit) + (18 * scale), JudgeLinePosition.Round(panelHeight, scale, unit, 0), 3);
+            Assert.Equal((29 * unit) + (18 * scale), JudgeLinePosition.Hit(panelHeight, scale, unit, 0), 3);
         }
     }
 
     [Fact]
-    public void RaisingMovesEveryStyleUpByTheSameShareOfThePanel()
+    public void RaisingMovesUpByTheSameShareOfThePanel()
     {
         const float panel = 952f;
         const float scale = 1f;
-        var unit = scale * 56 / 68f;
-        foreach (var raise in new[] { 0.1f, 0.25f, 0.5f })
+        foreach (var unit in new[] { scale, scale * 56 / 68f, scale * 48 / 68f })
         {
-            Assert.Equal(80 + (raise * panel), JudgeLinePosition.Bars(panel, scale, raise), 3);
-            Assert.Equal(JudgeLinePosition.Round(panel, scale, unit, 0) + (raise * panel), JudgeLinePosition.Round(panel, scale, unit, raise), 3);
+            foreach (var raise in new[] { 0.1f, 0.25f, 0.5f })
+            {
+                Assert.Equal(JudgeLinePosition.Hit(panel, scale, unit, 0) + (raise * panel), JudgeLinePosition.Hit(panel, scale, unit, raise), 3);
+            }
         }
     }
 
@@ -147,9 +148,9 @@ public class JudgeLineTests
     [InlineData(float.PositiveInfinity, 0f)]
     public void LayoutClampsHandEditedValuesToo(float raise, float used)
     {
-        // 设置读进来已经夹过；布局再夹一次，判定线怎么都不会画出面板
+        // 设置读进来已经夹过；布局再夹一次，判定处怎么都不会画出面板
         Assert.Equal(used, JudgeLinePosition.ClampRaise(raise));
-        Assert.Equal(80 + (used * 952), JudgeLinePosition.Bars(952, 1, raise), 3);
+        Assert.Equal(29 + 18 + (used * 952), JudgeLinePosition.Hit(952, 1, 1, raise), 3);
     }
 
     [Theory]
@@ -159,15 +160,13 @@ public class JudgeLineTests
     [InlineData(2160, 2f)]
     public void TheHighestLineStillLeavesRoomForNotesToFall(int screenHeight, float uiScale)
     {
-        // 屏幕高、面板缩放取各种组合，太鼓条开着（面板最矮）：抬到最高时判定线上方还剩至少面板高度的三成给音符下落
+        // 屏幕高、面板缩放取各种组合，太鼓条开着（面板最矮）：抬到最高时判定处最上沿（判定圈上沿，横条接收器更矮）上方还剩至少面板高度的三成给音符下落
         var scale = screenHeight / 1080f * uiScale;
         var panel = screenHeight - (128 * scale);
         foreach (var unit in new[] { scale, scale * 48 / 68 })
         {
-            var bars = JudgeLinePosition.Bars(panel, scale, JudgeLinePosition.MaxRaise);
-            var round = JudgeLinePosition.Round(panel, scale, unit, JudgeLinePosition.MaxRaise);
-            Assert.InRange(bars, 0, panel * 0.7f);
-            Assert.InRange(round + (JudgeLinePosition.CircleRadius * unit), 0, panel * 0.7f);
+            var hit = JudgeLinePosition.Hit(panel, scale, unit, JudgeLinePosition.MaxRaise);
+            Assert.InRange(hit + (JudgeLinePosition.CircleRadius * unit), 0, panel * 0.7f);
         }
     }
 }

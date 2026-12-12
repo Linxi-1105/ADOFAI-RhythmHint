@@ -296,7 +296,7 @@ internal sealed partial class SettingsWindow
         var labels = SettingsArt.KeyLabels(s);
         var style = Options("wstyle", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("横条"), Lang.T("默认"), Lang.T("音符为横条，按键框为方形。横条下沿到达判定线时按下。"), r => SettingsArt.LanePreview(r, false, labels), !s.BallNotes && !s.ArrowNotes),
+            (Lang.T("横条"), Lang.T("默认"), Lang.T("音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels), !s.BallNotes && !s.ArrowNotes),
             (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels), s.BallNotes),
             (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true), s.ArrowNotes),
         }, 118, 0);

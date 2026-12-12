@@ -1,4 +1,3 @@
-using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
 
@@ -75,12 +74,13 @@ internal static class SettingsPointer
     }
 
     /// <summary>
-    /// 按键框：横条样式是判定线下面那一排方形框（判定线位置往上抬时跟着走，下面的空面板不算）；
-    /// 圆形、箭头样式是判定圈、接收器那一排。
+    /// 按键框：判定处那一排接收器、判定圈（横条样式连同下面的键名），判定线位置往上抬时跟着走，下面的空面板不算。
     /// </summary>
-    private static Rect KeysRect(OverlayLayout l) => l.RoundTargets
-        ? HitBand(l, (JudgeLinePosition.CircleRadius * l.Unit) + (8 * l.Scale))
-        : new Rect(l.PanelX, l.JudgeY - (8 * l.Scale), l.PanelWidth, l.KeyBoxHeight + (24 * l.Scale));
+    private static Rect KeysRect(OverlayLayout l)
+    {
+        var top = l.JudgeTop - (8 * l.Scale);
+        return new Rect(l.PanelX, top, l.PanelWidth, l.KeysBottom + (6 * l.Scale) - top);
+    }
 
     /// <summary>以音符到点的位置（<see cref="OverlayLayout.HitY"/>）为中线、上下各 half 高的一条，横贯面板。</summary>
     private static Rect HitBand(OverlayLayout l, float half) => new(l.PanelX, l.HitY - half, l.PanelWidth, half * 2);

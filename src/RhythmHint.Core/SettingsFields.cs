@@ -40,7 +40,7 @@ public sealed partial class Settings
     /// </summary>
     public bool NativeFramePacing = true;
 
-    /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条和方形按键框。</summary>
+    /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条（按键框是比横条略大一圈的同形框，2026-12-09 起；原来是判定线下面一排方形按键框）。</summary>
     public bool RoundNotes;
 
     /// <summary>
@@ -117,8 +117,8 @@ public sealed partial class Settings
     public float NoteOpacity = 1f;
 
     /// <summary>
-    /// 下落面板判定线的位置（2.0.0，GitHub Issue #2 玩家：判定位置不能调）：判定线连同按键框（圆形是判定圈，箭头是接收器）
-    /// 从默认位置往上抬面板高度的这么多比例，0 = 原来的位置，最多 <see cref="JudgeLinePosition.MaxRaise"/>。
+    /// 下落面板判定线的位置（2.0.0，GitHub Issue #2 玩家：判定位置不能调）：判定处连同按键框（横条、箭头的接收器，圆形的判定圈）
+    /// 从默认位置往上抬面板高度的这么多比例，0 = 默认位置，最多 <see cref="JudgeLinePosition.MaxRaise"/>。
     /// 存比例不存像素，换分辨率、面板缩放后位置不变（见 <see cref="JudgeLinePosition"/>）。1.x 不认这个字段，照默认位置画。
     /// </summary>
     public float JudgeLineRaise;

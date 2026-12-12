@@ -1,6 +1,6 @@
 /* 手序编辑器的谱面画布：时间从下往上走，判定线在下面（和游戏里音符往下落一样）。
  * 所有列放在同一块面板里：两边是两种自动排法（和当前手序一样的地方压暗，不一样的亮着），中间是当前手序，
- * 中间那列的音符、判定线和按键框照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
+ * 中间那列的音符和判定处（横条的接收器、圆形的判定圈）照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
  * 只负责画和点中了什么，改动由 app.js 做。 */
 (function (root) {
   'use strict';
@@ -19,7 +19,7 @@
   // 游戏里四轨面板的颜色（Painter.PanelColor、LaneView、BallSkin 里的 RGB 换成十六进制），编辑器照着画
   const GAME = {
     panel: '#121214', sep: '#333338', measure: '#5c5c66', beat: '#33333b',
-    keyFill: '#242429', keyFillLit: '#4d4d57', keyBorder: '#595966', keyText: '#d9d9e6',
+    keyFillLit: '#4d4d57', keyText: '#d9d9e6',
     judgeLine: '#474752', judgeFill: '#29292e', judgeRim: '#80808c', judgeInner: '#52525c', ballShadow: 'rgba(0,0,0,0.75)',
   };
   const FLASH_MS = 180; // LaneView.FlashSeconds
@@ -95,9 +95,8 @@
       let x = Math.max(left + 12, left + (right - left - total) / 2);
       const g = { lane, refLane, keys, top: 14, header: 40, playY: this.h - 150, s: lane / 68, sr: refLane / 68, round: !!state.round };
       g.noteTop = g.top + g.header + 6;
-      // 游戏里（1080p）轨道宽 68：按键框在判定线下 10、高 52；圆形样式的判定圈半径 29、下面留 18
-      g.keyRow = g.playY + 10 * g.s;
-      g.bottom = g.round ? g.playY + 47 * g.s : g.keyRow + 58 * g.s;
+      // 游戏里（1080p）轨道宽 68：判定处离面板底边 47（判定圈半径 29、下面留 18），横条（重叠式）的接收器中心也在这里
+      g.bottom = g.playY + 47 * g.s;
       g.frame = { x, w: total };
       if (showStd) { g.std = { x, w: refW, lanesX: x + refPad }; x += refW; }
       g.ruler = { x, w: ruler }; x += ruler;
@@ -343,6 +342,15 @@
       g.fillRect(col.lanesX, Math.max(geo.noteTop - 6, y0), width, Math.min(geo.bottom, y1) - Math.max(geo.noteTop - 6, y0));
     }
 
+    /**
+     * 音符画到哪里为止：横条到接收器下沿（高 24 × s 的一半），过了判定处的横条不盖住下面的键名
+     * （游戏里按到就消失，编辑器暂停时刚过去的音符还在）；圆形样式落进判定圈，画到面板底。
+     */
+    clipBottom(s) {
+      const geo = this.geom;
+      return geo.round ? geo.bottom : geo.playY + 12 * s;
+    }
+
     /** 编辑器自己的标记画在音符外面一圈：选中（白色、轻轻呼吸）、连按（红）、自动补齐（黄虚线）。 */
     mark(box, color, dashed, width) {
       const g = this.g, pad = 3 * box.s + 1;
@@ -362,8 +370,8 @@
     drawReference(col, which, state, t0, t1) {
       const g = this.g, geo = this.geom, doc = this.doc, lw = geo.refLane, s = geo.sr, refs = doc.refs[which];
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
-      // 和中间一样：音符到判定线就收住（圆形样式落进判定区）
-      const clipBottom = geo.round ? geo.bottom : geo.playY + 8 * s;
+      // 和中间一样：横条画到接收器下沿为止，圆形样式落进判定圈、画到面板底
+      const clipBottom = this.clipBottom(s);
       g.save();
       g.beginPath();
       g.rect(col.x, geo.noteTop - 6, col.w, clipBottom - geo.noteTop + 6);
@@ -388,9 +396,9 @@
 
     drawMain(state, t0, t1) {
       const g = this.g, geo = this.geom, doc = this.doc, lw = geo.lane, col = geo.main, s = geo.s, width = lw * geo.keys;
-      this.gameLanes(col, lw, s, state, t0, t1, geo.round ? geo.bottom : geo.playY);
+      this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
 
-      // 判定处的命中光柱（横条样式，从判定线往上淡出）；圆形样式是判定圈
+      // 判定处：横条样式先画命中光柱（从接收器往上淡出）再画接收器，圆形样式是判定圈；音符压在上面（同游戏）
       if (!geo.round) {
         for (let lane = 0; lane < geo.keys; lane++) {
           const f = state.flash[lane], a = f ? 1 - (state.now - f.t) / FLASH_MS : 0;
@@ -401,10 +409,11 @@
           g.fillStyle = grad;
           g.fillRect(col.lanesX + lane * lw, geo.playY - h, lw, h);
         }
+        this.drawBarReceptors(state);
       } else this.drawJudgeCircles(state);
 
-      // 音符：横条样式到按键框就消失，圆形样式落进判定圈
-      const clipBottom = geo.round ? geo.bottom : geo.playY + 8 * s;
+      // 音符：横条落进接收器、画到接收器下沿为止，圆形样式落进判定圈、画到面板底
+      const clipBottom = this.clipBottom(s);
       g.save();
       g.beginPath();
       g.rect(col.x, geo.noteTop - 6, col.w, clipBottom - geo.noteTop + 6);
@@ -480,39 +489,47 @@
         }
       }
       g.restore();
-
-      if (!geo.round) this.drawJudgeAndKeys(state);
     }
 
-    /** 横条样式的判定线（黑底白线）和按键框：和游戏里一样大小、颜色；播放时命中闪一下，编辑时按轨道键亮一下。 */
-    drawJudgeAndKeys(state) {
+    /**
+     * 横条样式的判定处（重叠式，同游戏 LaneView.DrawBarReceptors）：一条细线串起各条轨道的接收器，
+     * 接收器是比横条宽 6、高 8 的同形框（深色底、灰色描边），横条中心到点时落在框中心；键名写在框下面。
+     * 播放时命中染上音符颜色、描边往外扩一下，编辑时按轨道键亮一下（底色变亮、描边变白）。
+     */
+    drawBarReceptors(state) {
       const g = this.g, geo = this.geom, s = geo.s, lw = geo.lane, col = geo.main, keys = geo.keys;
       const labels = state.labels || this.doc.keyLabels;
-      g.fillStyle = 'rgba(0,0,0,0.7)';
-      g.fillRect(col.lanesX, geo.playY - 4 * s, lw * keys, 8 * s);
-      g.fillStyle = '#ffffff';
-      g.fillRect(col.lanesX, geo.playY - 2 * s, lw * keys, 4 * s);
+      const h = 24 * s, inset = 3 * s, radius = 5 * s, rim = Math.max(1, 2 * s);
+      const size = Math.max(9, Math.round(14 * s)); // 编辑器的轨道比游戏窄时字不小于 9 像素
+      g.fillStyle = GAME.judgeLine;
+      g.fillRect(col.lanesX, geo.playY - s, lw * keys, 2 * s);
       for (let lane = 0; lane < keys; lane++) {
-        const x = col.lanesX + lane * lw + 4 * s, w = lw - 8 * s, y = geo.keyRow, h = 52 * s;
-        const pressed = state.press[lane] !== undefined && state.now - state.press[lane] < 140;
-        roundRect(g, x, y, w, h, 6 * s);
-        g.fillStyle = pressed ? GAME.keyFillLit : GAME.keyFill;
+        const x = col.lanesX + lane * lw + inset, w = lw - inset * 2, y = geo.playY - h / 2;
+        const lit = state.press[lane] !== undefined && state.now - state.press[lane] < 140;
+        const f = state.flash[lane], a = f ? Math.max(0, 1 - (state.now - f.t) / FLASH_MS) : 0;
+        roundRect(g, x, y, w, h, radius);
+        g.fillStyle = lit ? GAME.keyFillLit : GAME.judgeFill;
         g.fill();
-        const f = state.flash[lane], a = f ? 1 - (state.now - f.t) / FLASH_MS : 0;
         if (a > 0) {
-          g.fillStyle = mixAlpha(f.color, 0.7 * a);
+          g.fillStyle = mixAlpha(f.color, 0.55 * a);
           g.fill();
         }
-        roundRect(g, x + s, y + s, w - 2 * s, h - 2 * s, 5 * s);
-        g.strokeStyle = pressed ? '#ffffff' : GAME.keyBorder;
-        g.lineWidth = 2 * s;
+        g.lineWidth = rim;
+        roundRect(g, x + rim / 2, y + rim / 2, w - rim, h - rim, radius - rim / 2);
+        g.strokeStyle = lit ? '#ffffff' : GAME.judgeRim;
         g.stroke();
+        if (a > 0) {
+          const grow = 5 * s * (1 - a);
+          roundRect(g, x - grow + rim / 2, y - grow + rim / 2, w + grow * 2 - rim, h + grow * 2 - rim, radius + grow);
+          g.strokeStyle = mixAlpha(f.color, a);
+          g.stroke();
+        }
         g.lineWidth = 1;
         g.fillStyle = GAME.keyText;
-        g.font = '700 ' + Math.round(22 * s) + 'px ' + FONT;
+        g.font = '700 ' + size + 'px ' + FONT;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(labels[lane] || String(lane + 1), x + w / 2, y + h / 2 + 1, w - 4);
+        g.fillText(labels[lane] || String(lane + 1), x + w / 2, y + h + 2 * s + size * 0.7, w - 2);
       }
     }
 

@@ -217,6 +217,16 @@ internal static class PanelMotion
 /// </summary>
 internal readonly struct OverlayLayout
 {
+    /// <summary>
+    /// 横条样式的接收器（重叠式，2026-12-09 用户选的「略大的底框」）：比横条宽 6、高 8 的同形框，左右各离轨道边 3（按 <see cref="Unit"/> 缩），
+    /// 高 24（按 <see cref="Scale"/> 缩，同横条的 16）。键名写在接收器下面，字号 14（按 Unit 缩），离接收器下沿 2。
+    /// </summary>
+    public const float BarReceptorHeight = 24f;
+
+    public const float BarReceptorInset = 3f;
+    public const float BarLabelSize = 14f;
+    public const float BarLabelGap = 2f;
+
     /// <summary>直接按设置到位（不带过渡）。</summary>
     /// <param name="keys">下落面板几条轨道（这一关按几键显示，<see cref="OverlayFrame.Keys"/>）。</param>
     public OverlayLayout(Settings s, int keys = 4)
@@ -242,7 +252,6 @@ internal readonly struct OverlayLayout
         // 开关的途中（pose.Taiko、pose.Bpm 在 0 和 1 之间）这一行从屏幕边滑进滑出，下落面板、游戏画面让出的高度跟着连续变
         TopHeight = Mathf.Round(RowHeight * Mathf.Max(pose.Taiko, pose.Bpm));
         StripHeight = Mathf.Round(RowHeight * pose.Taiko);
-        KeyBoxHeight = 64 * Scale;
         LanesRight = pose.Right > 0.5f;
         TaikoBottom = pose.Bottom > 0.5f;
         PanelX = Mathf.Round((pose.Right + (pose.Center / 2)) * (Screen.width - PanelWidth));
@@ -254,12 +263,19 @@ internal readonly struct OverlayLayout
         // 太鼓条开着时关掉 BPM 框，框往它那一侧的屏幕边滑出去（太鼓条关着时跟着这一行竖着滑出）
         BoxX = Mathf.Round(Mathf.Lerp(PanelX, pose.Right * (Screen.width - PanelWidth), pose.Taiko)
             + ((1 - pose.Bpm) * pose.Taiko * (PanelWidth + 8) * ((2 * pose.Right) - 1)));
-        // 判定线位置（2.0.0，Issue #2）：默认离面板底边 80（横条）或一个判定圈（圆形、箭头），设置里再往上抬面板高度的一个比例
-        var raise = s.JudgeLineRaise;
-        JudgeY = PanelY + PanelHeight - JudgeLinePosition.Bars(PanelHeight, Scale, raise);
-        RoundTargets = s.BallNotes || s.ArrowNotes;
-        HitY = RoundTargets ? PanelY + PanelHeight - JudgeLinePosition.Round(PanelHeight, Scale, Unit, raise) : JudgeY;
-        JudgeTop = RoundTargets ? HitY - (JudgeLinePosition.CircleRadius * Unit) : JudgeY;
+        // 判定处：三种样式一样，默认离面板底边一个判定圈（横条 2026-12-09 改成重叠式后统一），
+        // 设置里的判定线位置（2.0.0，Issue #2）再往上抬面板高度的一个比例
+        HitY = PanelY + PanelHeight - JudgeLinePosition.Hit(PanelHeight, Scale, Unit, s.JudgeLineRaise);
+        if (s.BallNotes || s.ArrowNotes)
+        {
+            JudgeTop = HitY - (JudgeLinePosition.CircleRadius * Unit);
+            KeysBottom = HitY + (JudgeLinePosition.CircleRadius * Unit);
+        }
+        else
+        {
+            JudgeTop = HitY - (BarReceptorHeight * Scale / 2);
+            KeysBottom = HitY + (BarReceptorHeight * Scale / 2) + (BarLabelGap * Scale) + (BarLabelSize * Unit * 1.4f);
+        }
     }
 
     /// <summary>
@@ -335,19 +351,17 @@ internal readonly struct OverlayLayout
     /// <summary>横贯整个屏幕的太鼓条露出多高（太鼓条关掉时为 0）；游戏画面只让出这么高。</summary>
     public float StripHeight { get; }
 
-    public float KeyBoxHeight { get; }
-
-    /// <summary>横条样式的判定线（屏幕 y），方形按键框挂在它下面；跟着设置里的判定线位置（<see cref="Settings.JudgeLineRaise"/>）往上抬。</summary>
-    public float JudgeY { get; }
-
-    /// <summary>圆形、箭头样式：判定圈、接收器代替判定线和方形按键框（<see cref="HitY"/> 是它们的中心）。</summary>
-    public bool RoundTargets { get; }
-
-    /// <summary>音符到点的位置（屏幕 y）：横条是判定线（<see cref="JudgeY"/>），圆形是判定圈圆心，箭头是接收器中心。</summary>
+    /// <summary>
+    /// 音符到点的位置（屏幕 y）：横条接收器中心、圆形判定圈圆心、箭头接收器中心，三种样式一样；
+    /// 跟着设置里的判定线位置（<see cref="Settings.JudgeLineRaise"/>）往上抬。
+    /// </summary>
     public float HitY { get; }
 
-    /// <summary>判定处最上沿（屏幕 y）：横条是判定线，圆形、箭头是判定圈上沿。判定小字、悬停描边从这里往上量。</summary>
+    /// <summary>判定处最上沿（屏幕 y）：横条是接收器上沿，圆形、箭头是判定圈上沿。判定小字、悬停描边从这里往上量。</summary>
     public float JudgeTop { get; }
+
+    /// <summary>按键框那一排的下沿（屏幕 y）：横条到接收器下面的键名为止，圆形、箭头是判定圈下沿。悬停描边用。</summary>
+    public float KeysBottom { get; }
 
     public float LaneX(int lane) => Padding + (lane * LaneWidth);
 

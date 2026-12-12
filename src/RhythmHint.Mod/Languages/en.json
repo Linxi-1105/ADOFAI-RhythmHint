@@ -242,7 +242,7 @@
   "逐个音符改键并保存，保存后立即生效。": "Change keys note by note and save; it takes effect right away.",
   "通用": "General",
   "音符与太鼓条一致为圆球，按键框为判定圈。": "Round notes like the taiko bar, with judgment rings as key boxes.",
-  "音符为横条，按键框为方形。横条下沿到达判定线时按下。": "Bar notes with square key boxes. Press when the bottom edge of a bar reaches the judgment line.",
+  "音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。": "Bar notes with slightly larger key boxes of the same shape. Press when a bar overlaps its key box.",
   "音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。": "Arrow notes with hollow arrows as key boxes. Press when an arrow overlaps its key box.",
   "默认": "Default",
   "试验性": "Experimental",

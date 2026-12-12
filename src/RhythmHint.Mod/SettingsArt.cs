@@ -61,7 +61,7 @@ internal static class SettingsArt
 
     /// <summary>
     /// 缩小的四轨面板，画法和 LaneView 一样：s 是相对 1080p 的缩放（面板宽 272×s），r 的高度就是面板高度，speed 是下落速度（像素 / 秒）。
-    /// dim 小于 1 时音符压暗（编辑器示意两边的自动排法）；keys 为 false 时不画判定线下面的按键框；arrow 为 true 时画箭头样式（不看 round）。
+    /// dim 小于 1 时音符压暗（编辑器示意两边的自动排法）；keys 为 false 时不画按键框；arrow 为 true 时画箭头样式（不看 round）。
     /// </summary>
     public static void LanePanel(Rect r, float s, bool round, string[] labels, float speed, float dim = 1, bool keys = true, bool arrow = false)
     {
@@ -84,22 +84,20 @@ internal static class SettingsArt
         }
     }
 
-    /// <summary>判定线（横条样式）或判定圈圆心（圆形样式）、接收器中心（箭头样式）离面板顶多远，和 <see cref="LanePanel"/> 里一样算。</summary>
-    private static float HitY(float h, float s, bool round, bool keys) =>
-        round ? h - ((29 + 18) * s) : h - (keys ? 64 * s : 0) - (16 * s);
+    /// <summary>判定处（横条、箭头接收器中心，圆形判定圈圆心）离面板顶多远：三种样式一样，同 LaneView（<see cref="JudgeLinePosition.Hit"/>，判定线位置按 0 画）。</summary>
+    private static float HitY(float h, float s) => h - ((JudgeLinePosition.CircleRadius + JudgeLinePosition.CircleGap) * s);
 
     private static void DrawLanes(float w, float h, float s, bool round, bool arrow, string[] labels, float speed, float dim, bool keys, float now)
     {
         Color Dim(Color c) => dim >= 1 ? c : Color.Lerp(Painter.PanelColor, c, dim);
         var lane = w / 4;
-        var judgeY = HitY(h, s, false, keys);
-        var hitY = HitY(h, s, round, keys);
+        var hitY = HitY(h, s);
         Painter.Rect(new Rect(0, 0, w, h), Painter.PanelColor);
 
         var sep = Mathf.Max(1, 2 * s);
         for (var i = 0; i <= 4; i++)
         {
-            Painter.Rect(new Rect(Mathf.Clamp((i * lane) - s, 0, w - sep), 0, sep, round ? h : judgeY), Separator);
+            Painter.Rect(new Rect(Mathf.Clamp((i * lane) - s, 0, w - sep), 0, sep, h), Separator);
         }
 
         // 节拍线：每轮第一拍是小节线（亮一点、粗一点）
@@ -145,43 +143,88 @@ internal static class SettingsArt
         }
         else
         {
-            DrawBars(w, h, s, labels, speed, keys, now, judgeY, lit, flash, flashColor, holds, Dim);
+            DrawBars(w, s, labels, speed, keys, now, hitY, lit, flash, flashColor, holds, Dim);
         }
     }
 
-    /// <summary>横条样式：命中时往上的光柱、按住中的长按、音符横条（白边）、判定线和按键框（同 LaneView）。</summary>
-    private static void DrawBars(float w, float h, float s, string[] labels, float speed, bool keys, float now, float judgeY,
+    /// <summary>
+    /// 横条样式（重叠式，同 LaneView）：命中和长按的光柱、判定处的细线、接收器（比横条略大一圈的同形框，键名写在下面）、
+    /// 按住中的长按（头停在接收器里）、横条音符（到点时中心在接收器中心）。
+    /// </summary>
+    private static void DrawBars(float w, float s, string[] labels, float speed, bool keys, float now, float hitY,
         bool[] lit, float[] flash, Color[] flashColor, List<(int Lane, float Left, Color Color)> holds, Func<Color, Color> dim)
     {
         var lane = w / 4;
         var inset = 6 * s;
         var noteW = lane - (inset * 2);
+        var barH = 16 * s;
+        var glow = 200 * s;
+        var pulse = 0.5f + (0.5f * Mathf.Sin(now * 18f));
         for (var i = 0; i < 4; i++)
         {
             if (flash[i] > 0)
             {
-                Painter.FadeUp(new Rect(i * lane, judgeY - (200 * s), lane, 200 * s), flashColor[i].WithAlpha(0.45f * flash[i]));
+                Painter.FadeUp(new Rect(i * lane, hitY - glow, lane, glow), flashColor[i].WithAlpha(0.45f * flash[i]));
             }
         }
 
-        var pulse = 0.5f + (0.5f * Mathf.Sin(now * 18f));
+        foreach (var (l, _, color) in holds)
+        {
+            Painter.FadeUp(new Rect(l * lane, hitY - glow, lane, glow), color.WithAlpha(0.28f + (0.12f * pulse)));
+        }
+
+        Painter.Rect(new Rect(0, hitY - s, w, Mathf.Max(1, 2 * s)), new Color(0.28f, 0.28f, 0.32f));
+        if (keys)
+        {
+            var rh = OverlayLayout.BarReceptorHeight * s;
+            var ri = OverlayLayout.BarReceptorInset * s;
+            var radius = 5 * s;
+            var rim = Mathf.Max(1, 2 * s);
+            var size = Mathf.RoundToInt(OverlayLayout.BarLabelSize * s);
+            for (var i = 0; i < 4; i++)
+            {
+                var box = new Rect((i * lane) + ri, hitY - (rh / 2), lane - (ri * 2), rh);
+                Painter.Rect(box, lit[i] ? new Color(0.3f, 0.3f, 0.34f) : new Color(0.16f, 0.16f, 0.18f), radius);
+                var held = holds.FindIndex(x => x.Lane == i);
+                if (held >= 0)
+                {
+                    Painter.Rect(box, holds[held].Color.WithAlpha(0.55f), radius);
+                }
+
+                if (flash[i] > 0)
+                {
+                    Painter.Rect(box, flashColor[i].WithAlpha(0.55f * flash[i]), radius);
+                }
+
+                Painter.Border(box, lit[i] || held >= 0 ? Color.white : new Color(0.5f, 0.5f, 0.55f), rim, radius);
+                if (flash[i] > 0)
+                {
+                    var grow = 5 * s * (1 - flash[i]);
+                    Painter.Border(new Rect(box.x - grow, box.y - grow, box.width + (2 * grow), box.height + (2 * grow)), flashColor[i].WithAlpha(flash[i]), rim, radius + grow);
+                }
+
+                if (size >= 7 && i < labels.Length)
+                {
+                    Painter.FitText(new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * s), box.width, size * 1.4f), labels[i], size, new Color(0.85f, 0.85f, 0.9f), true);
+                }
+            }
+        }
+
         foreach (var (l, left, color) in holds)
         {
-            var x = l * lane;
-            Painter.FadeUp(new Rect(x, judgeY - (200 * s), lane, 200 * s), color.WithAlpha(0.28f + (0.12f * pulse)));
+            var x = (l * lane) + inset;
             var tail = left * speed;
-            Painter.Rect(new Rect(x + inset + (noteW * 0.25f), judgeY - tail, noteW * 0.5f, tail), color.WithAlpha(0.85f), 3 * s);
-            Painter.Rect(new Rect(x + inset + (noteW * 0.42f), judgeY - tail, noteW * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * s);
-            var head = new Rect(x + inset, judgeY - (16 * s), noteW, 16 * s);
+            Painter.Rect(new Rect(x + (noteW * 0.25f), hitY - tail, noteW * 0.5f, tail), color.WithAlpha(0.85f), 3 * s);
+            Painter.Rect(new Rect(x + (noteW * 0.42f), hitY - tail, noteW * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * s);
+            var head = new Rect(x, hitY - (barH / 2), noteW, barH);
             Painter.Rect(head, Color.Lerp(color, Color.white, 0.35f * pulse), 4 * s);
             Painter.Border(head, Color.white, Mathf.Max(1, 2 * s), 4 * s);
         }
 
-        var barH = 16 * s;
         var outline = dim(Color.white).WithAlpha(0.85f);
         foreach (var (time, lanes, hold) in Pattern)
         {
-            var y = judgeY - (Until(time, now) * speed);
+            var y = hitY - (Until(time, now) * speed);
             if (y < -(hold * speed) - barH)
             {
                 continue;
@@ -197,39 +240,9 @@ internal static class SettingsArt
                     Painter.Rect(new Rect(x + (noteW * 0.25f), y - tail, noteW * 0.5f, tail), color.WithAlpha(0.6f), 3 * s);
                 }
 
-                var bar = new Rect(x, y - barH, noteW, barH); // 下沿压在判定线上（同 LaneView）
+                var bar = new Rect(x, y - (barH / 2), noteW, barH); // 中心在 y：到点时落进接收器
                 Painter.Rect(bar, color, 4 * s);
                 Painter.Border(bar, outline, Mathf.Max(1, 2 * s), 4 * s);
-            }
-        }
-
-        Painter.Rect(new Rect(0, judgeY - (4 * s), w, 8 * s), new Color(0, 0, 0, 0.7f));
-        Painter.Rect(new Rect(0, judgeY - Mathf.Max(0.5f, 2 * s), w, Mathf.Max(1, 4 * s)), dim(Color.white));
-        if (!keys)
-        {
-            return;
-        }
-
-        var size = Mathf.RoundToInt(22 * s);
-        for (var i = 0; i < 4; i++)
-        {
-            var box = new Rect((i * lane) + (4 * s), judgeY + (10 * s), lane - (8 * s), (64 * s) - (12 * s));
-            Painter.Rect(box, lit[i] ? new Color(0.3f, 0.3f, 0.34f) : new Color(0.14f, 0.14f, 0.16f), 6 * s);
-            if (flash[i] > 0)
-            {
-                Painter.Rect(box, flashColor[i].WithAlpha(0.7f * flash[i]), 6 * s);
-            }
-
-            var held = holds.FindIndex(x => x.Lane == i);
-            if (held >= 0)
-            {
-                Painter.Rect(box, holds[held].Color.WithAlpha(0.55f), 6 * s);
-            }
-
-            Painter.Border(box, lit[i] ? Color.white : new Color(0.35f, 0.35f, 0.4f), Mathf.Max(1, 2 * s), 6 * s);
-            if (size >= 7 && i < labels.Length)
-            {
-                Painter.FitText(box, labels[i], size, new Color(0.85f, 0.85f, 0.9f), true);
             }
         }
     }
@@ -623,7 +636,7 @@ internal static class SettingsArt
 
     /// <summary>
     /// 手序编辑器的示意（概览页、专属手序页），照编辑器的谱面画：深色圆角框、顶上一条标题栏，左边小节号的窄栏，
-    /// 中间是当前手序（和游戏一样的四轨、判定线、按键框），两边是两种自动排法（压暗、不画按键框）。
+    /// 中间是当前手序（和游戏一样的四轨、接收器和键名），两边是两种自动排法（压暗、不画按键框）。
     /// 音符往下走，三押那一组描橙色的选中框，右下角一支笔。
     /// </summary>
     public static void EditorArt(Rect r, string[] labels)
@@ -663,7 +676,7 @@ internal static class SettingsArt
         Fill(new Rect(alt.center.x - 8, r.y + 4, 16, 3), With(new Color(1f, 0.82f, 0.56f), 0.7f), 1.5f);
 
         // 左边小节号栏：每拍一道刻度，小节线长一点
-        var hitY = HitY(main.height, ms, false, true);
+        var hitY = HitY(main.height, ms);
         var now = Time.unscaledTime;
         for (var k = 0; k < 4; k++)
         {

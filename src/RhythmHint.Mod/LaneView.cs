@@ -5,9 +5,10 @@ using UnityEngine;
 namespace RhythmHint;
 
 /// <summary>
-/// 下落面板（4、6、8 条轨道）：不透明底色、节拍线、橙色单押 / 蓝色双押 / 紫色三押和四押音符，判定线和按键框。
-/// 音符有三种样式：横条（配方形按键框，横条下沿碰到判定线时按），圆形（和顶部太鼓条一样的球，配判定圈，判定点在判定圈圆心），
-/// 箭头（配空心箭头接收器，箭头和接收器重合时按，方向见 <see cref="ArrowShape"/>）。
+/// 下落面板（4、6、8 条轨道）：不透明底色、节拍线、橙色单押 / 蓝色双押 / 紫色三押和四押音符，判定处和按键框。
+/// 音符有三种样式，都是重叠式（音符落进判定处的接收器、和它重合时按，判定处在 <see cref="OverlayLayout.HitY"/>）：
+/// 横条（配比横条略大一圈的同形接收器，键名写在下面），圆形（和顶部太鼓条一样的球，配判定圈），
+/// 箭头（配空心箭头接收器，方向见 <see cref="ArrowShape"/>）。
 /// </summary>
 internal static class LaneView
 {
@@ -73,8 +74,9 @@ internal static class LaneView
         // 轨道最窄：8 条挤在 4K 的宽度里（4K 换 8K 刚开始）；最宽：4 条撑满 8K 的宽度（8K 换 4K 刚开始）
         var narrow = OverlayLayout.LaneBase(4) * 4 / 8 / OverlayLayout.LaneBase(4);
         var wide = OverlayLayout.LaneBase(8) * 8 / 4 / OverlayLayout.LaneBase(4);
-        var from = Mathf.Max(1, Mathf.FloorToInt(20 * narrow * scale));
-        var to = Mathf.CeilToInt(22 * wide * scale);
+        // 键名 1080p、4K 时的字号：横条接收器下面 14、箭头接收器里 15、圆形判定圈里 20，都按轨道宽缩
+        var from = Mathf.Max(1, Mathf.FloorToInt(OverlayLayout.BarLabelSize * narrow * scale));
+        var to = Mathf.CeilToInt(20 * wide * scale);
         for (var size = from; size <= to; size++)
         {
             font.RequestCharactersInTexture(text, size, FontStyle.Bold);
@@ -108,7 +110,7 @@ internal static class LaneView
     /// <remarks>判定线往上抬（设置里的判定线位置）时下落距离变短，同样的速度下提前看到的时间跟着变短。</remarks>
     private static double LookAhead(OverlayLayout l, Settings s) => (HitY(l) + (40 * l.Scale)) / Speed(l, s);
 
-    /// <summary>音符到达的位置（面板内的 y）：横条是判定线；圆形是判定圈圆心、箭头是接收器中心（<see cref="OverlayLayout.HitY"/>）。</summary>
+    /// <summary>音符到达的位置（面板内的 y）：横条、箭头是接收器中心，圆形是判定圈圆心（<see cref="OverlayLayout.HitY"/>）。</summary>
     private static float HitY(OverlayLayout l) => l.HitY - l.PanelY;
 
     /// <summary>下落速度（像素每秒）。</summary>
@@ -116,15 +118,13 @@ internal static class LaneView
 
     private static void DrawInside(OverlayFrame f, OverlayLayout l, Settings s, Rect panel)
     {
-        var judgeY = l.JudgeY - l.PanelY;
-        var bottom = panel.height;
         var hitY = HitY(l);
         var speed = Speed(l, s);
         var lookAhead = LookAhead(l, s);
 
         var holds = Holds.Active(f.Notes, f.NextNote, f.Now);
         var opacity = Mathf.Clamp01(s.PanelOpacity); // 按键框、判定圈的底色跟着面板底色（面板放中间时不挡结算画面）
-        DrawLaneBackground(l, l.RoundTargets ? bottom : judgeY); // 圆形、箭头：轨道一直通到底，判定圈、接收器落在轨道里
+        DrawLaneBackground(l, panel.height); // 轨道一直通到底，接收器、判定圈落在轨道里
         DrawBeats(f, l, hitY, speed, lookAhead);
         var alpha = Painter.Alpha;
         var notes = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符、长按按「音符不透明度」淡下去，判定线、按键框、闪光不变
@@ -146,12 +146,12 @@ internal static class LaneView
         }
         else
         {
-            DrawFlashes(f, l, judgeY);
+            DrawFlashes(f, l, hitY, holds);
+            DrawBarReceptors(f, l, hitY, holds, opacity);
             Painter.Alpha = notes;
-            DrawActiveHolds(holds, l, judgeY, speed);
-            DrawNotes(f, l, judgeY, speed, lookAhead);
+            DrawActiveHolds(holds, l, hitY, speed);
+            DrawNotes(f, l, hitY, speed, lookAhead);
             Painter.Alpha = alpha;
-            DrawJudgeAndKeys(f, l, judgeY, holds, opacity);
         }
 
         if (ReplayPlayer.Active && ReplayPlayer.Analysis != null)
@@ -230,28 +230,33 @@ internal static class LaneView
         }
     }
 
-    private static void DrawFlashes(OverlayFrame f, OverlayLayout l, float judgeY)
+    /// <summary>
+    /// 横条样式的光柱：命中时这条轨道从接收器往上亮一段、很快淡掉；按住中的长按一直亮着、随时间轻微脉动。
+    /// 先画光柱再画接收器，接收器压在光柱上。
+    /// </summary>
+    private static void DrawFlashes(OverlayFrame f, OverlayLayout l, float hitY, List<ActiveHold> holds)
     {
+        var h = 200 * l.Scale;
         foreach (var kv in f.Flash)
         {
             var a = 1f - ((Time.unscaledTime - kv.Value.Time) / FlashSeconds);
-            if (a <= 0)
+            if (a > 0)
             {
-                continue;
+                Painter.FadeUp(new Rect(l.LaneX(kv.Key), hitY - h, l.LaneWidth, h), kv.Value.Color.WithAlpha(0.45f * a)); // 接收器处最亮，往上渐渐淡出
             }
+        }
 
-            // 判定线处最亮，往上渐渐淡出
-            var color = kv.Value.Color.WithAlpha(0.45f * a);
-            var h = 200 * l.Scale;
-            Painter.FadeUp(new Rect(l.LaneX(kv.Key), judgeY - h, l.LaneWidth, h), color);
+        var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 18f));
+        foreach (var hold in holds)
+        {
+            Painter.FadeUp(new Rect(l.LaneX(hold.Lane), hitY - h, l.LaneWidth, h), Painter.NoteColor(hold.Note).WithAlpha(0.28f + (0.12f * pulse)));
         }
     }
 
     /// <summary>
-    /// 按住中的长按：长条下端钉在判定线上、从下往上被逐渐吃掉，轨道持续发亮并随时间轻微脉动，
-    /// 判定线上方留一个发光的头（下沿压在判定线上，同横条音符），松开时自然消失。
+    /// 横条样式按住中的长按：长条下端钉在接收器中心、从上往下被逐渐吃掉，接收器里留一个发光的头（同横条音符到点时的位置），松开时自然消失。
     /// </summary>
-    private static void DrawActiveHolds(List<ActiveHold> holds, OverlayLayout l, float judgeY, float speed)
+    private static void DrawActiveHolds(List<ActiveHold> holds, OverlayLayout l, float hitY, float speed)
     {
         var inset = 6 * l.Unit;
         var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 18f));
@@ -259,26 +264,24 @@ internal static class LaneView
         {
             var color = Painter.NoteColor(h.Note);
             var x = l.LaneX(h.Lane);
-            var glowH = 200 * l.Scale;
-            Painter.FadeUp(new Rect(x, judgeY - glowH, l.LaneWidth, glowH), color.WithAlpha(0.28f + (0.12f * pulse)));
-
             var w = l.LaneWidth - (inset * 2);
             var tail = (float)(h.Remaining * speed);
-            Painter.Rect(new Rect(x + inset + (w * 0.25f), judgeY - tail, w * 0.5f, tail), color.WithAlpha(0.85f), 3 * l.Scale);
-            Painter.Rect(new Rect(x + inset + (w * 0.42f), judgeY - tail, w * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * l.Scale);
+            Painter.Rect(new Rect(x + inset + (w * 0.25f), hitY - tail, w * 0.5f, tail), color.WithAlpha(0.85f), 3 * l.Scale);
+            Painter.Rect(new Rect(x + inset + (w * 0.42f), hitY - tail, w * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * l.Scale);
 
             var headH = 16 * l.Scale;
-            var head = new Rect(x + inset, judgeY - headH, w, headH);
+            var head = new Rect(x + inset, hitY - (headH / 2), w, headH);
             Painter.Rect(head, Color.Lerp(color, Color.white, 0.35f * pulse), 4 * l.Scale);
             Painter.Border(head, Color.white, 2 * l.Scale, 4 * l.Scale);
         }
     }
 
     /// <summary>
-    /// 横条音符：到点时横条下沿正好压在判定线上（2026-12-08 用户：原来中线对齐判定线，很多玩家看到下沿碰线就按，按早了；
-    /// osu!mania 的音符也按下沿对齐）。只改画的位置，判定不变；之后横条钻进判定线和按键框下面。
+    /// 横条音符：到点时横条中心正好在接收器中心，横条整个落进接收器、上下留边相等（2026-12-09 用户：方框四 K 改成像圆形、箭头那样的重叠式）。
+    /// 2.0.0 测试版里一度是「下沿压在判定线上」（玩家看下沿碰线就按、按早了），重叠式下按的信号是「重合」，接收器只比横条高 8，碰到和重合隔得近。
+    /// 只改画的位置，判定不变。
     /// </summary>
-    private static void DrawNotes(OverlayFrame f, OverlayLayout l, float judgeY, float speed, double lookAhead)
+    private static void DrawNotes(OverlayFrame f, OverlayLayout l, float hitY, float speed, double lookAhead)
     {
         var barH = 16 * l.Scale;
         var inset = 6 * l.Unit;
@@ -293,10 +296,10 @@ internal static class LaneView
 
             if (dt < -0.15)
             {
-                continue; // 已经晚了很多还没按到（例如在等检查点），不再往按键框里画
+                continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
             }
 
-            var y = judgeY - (float)(dt * speed);
+            var y = hitY - (float)(dt * speed);
             var color = Painter.NoteColor(note);
             foreach (var kv in note.Lanes)
             {
@@ -308,49 +311,61 @@ internal static class LaneView
                     Painter.Rect(new Rect(x + (w * 0.25f), y - tail, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
                 }
 
-                var bar = new Rect(x, y - barH, w, barH);
+                var bar = new Rect(x, y - (barH / 2), w, barH);
                 NoteSprites.Bar(bar, color, l.Scale);
             }
         }
     }
 
+    /// <summary>
+    /// 横条样式的判定区（重叠式，2026-12-09 用户：方框四 K 改成像圆形、箭头那样的重叠式，从示意图的三种画法里选了「略大的底框」）：
+    /// 一条细线串起各条轨道的接收器。接收器是比横条宽 6、高 8 的同形框（<see cref="OverlayLayout.BarReceptorHeight"/>），深色底、灰色描边，
+    /// 横条整个落进框里、上下留边相等时按（同箭头样式：接收器比音符大一圈）。按下对应键时底色变亮、描边变白，
+    /// 命中时染上音符颜色、描边往外扩一下，长按没松开前一直染着；键名写在接收器下面，到点时不被横条盖住。
+    /// </summary>
     /// <param name="opacity">
-    /// 按键框底色的不透明度，跟着「面板底色不透明度」（2026-11-22 用户：面板放中间时按键框挡住结算画面的准度）；
-    /// 按下时的点亮、边框和键名至少留一点，调到全透明也看得出是哪个键。
+    /// 接收器底色的不透明度，跟着「面板底色不透明度」（2026-11-22 用户：面板放中间时按键框挡住结算画面的准度）；
+    /// 按下时的点亮、描边和键名至少留一点，调到全透明也看得出是哪个键。
     /// </param>
-    private static void DrawJudgeAndKeys(OverlayFrame f, OverlayLayout l, float judgeY, List<ActiveHold> holds, float opacity)
+    private static void DrawBarReceptors(OverlayFrame f, OverlayLayout l, float hitY, List<ActiveHold> holds, float opacity)
     {
-        var width = l.LaneWidth * l.Keys;
+        var inset = OverlayLayout.BarReceptorInset * l.Unit;
+        var h = OverlayLayout.BarReceptorHeight * l.Scale;
+        var radius = 5 * l.Scale;
+        var rim = 2 * l.Scale;
         var edge = Mathf.Max(opacity, 0.5f);
+        var size = Mathf.RoundToInt(OverlayLayout.BarLabelSize * l.Unit);
         var text = new Color(0.85f, 0.85f, 0.9f, Mathf.Max(opacity, 0.7f));
-        Painter.Rect(new Rect(l.Padding, judgeY - (4 * l.Scale), width, 8 * l.Scale), new Color(0, 0, 0, 0.7f * opacity));
-        Painter.Rect(new Rect(l.Padding, judgeY - (2 * l.Scale), width, 4 * l.Scale), Color.white);
+        Painter.Rect(new Rect(l.Padding, hitY - l.Scale, l.LaneWidth * l.Keys, 2 * l.Scale), JudgeLine);
 
         for (var i = 0; i < l.Keys; i++)
         {
-            var box = new Rect(l.LaneX(i) + (4 * l.Unit), judgeY + (10 * l.Scale), l.LaneWidth - (8 * l.Unit), l.KeyBoxHeight - (12 * l.Scale));
-            var fill = f.KeysDown[i] ? new Color(0.3f, 0.3f, 0.34f, Mathf.Max(opacity, 0.7f)) : new Color(0.14f, 0.14f, 0.16f, opacity);
-            Painter.Rect(box, fill, 6 * l.Scale);
-            if (f.Flash.TryGetValue(i, out var flash))
-            {
-                var a = 1f - ((Time.unscaledTime - flash.Time) / FlashSeconds);
-                if (a > 0)
-                {
-                    Painter.Rect(box, flash.Color.WithAlpha(0.7f * a), 6 * l.Scale);
-                }
-            }
-
-            var held = holds.FindIndex(h => h.Lane == i);
+            var box = new Rect(l.LaneX(i) + inset, hitY - (h / 2), l.LaneWidth - (inset * 2), h);
+            var lit = f.KeysDown[i];
+            Painter.Rect(box, (lit ? ReceptorFillLit : ReceptorFill).WithAlpha(lit ? Mathf.Max(opacity, 0.7f) : opacity), radius);
+            var held = holds.FindIndex(x => x.Lane == i);
             if (held >= 0)
             {
-                // 长按没松开前按键框一直亮着
-                Painter.Rect(box, (Painter.NoteColor(holds[held].Note)).WithAlpha(0.55f), 6 * l.Scale);
+                Painter.Rect(box, Painter.NoteColor(holds[held].Note).WithAlpha(0.55f), radius); // 长按没松开前接收器一直染着
             }
 
-            Painter.Border(box, f.KeysDown[i] || held >= 0 ? Color.white : new Color(0.35f, 0.35f, 0.4f, edge), 2 * l.Scale, 6 * l.Scale);
+            var flash = f.Flash.TryGetValue(i, out var hit) ? 1f - ((Time.unscaledTime - hit.Time) / FlashSeconds) : 0f;
+            if (flash > 0)
+            {
+                Painter.Rect(box, hit.Color.WithAlpha(0.55f * flash), radius);
+            }
+
+            Painter.Border(box, lit || held >= 0 ? Color.white : ReceptorEdge.WithAlpha(edge), rim, radius);
+            if (flash > 0)
+            {
+                var grow = 5 * l.Scale * (1 - flash);
+                Painter.Border(new Rect(box.x - grow, box.y - grow, box.width + (2 * grow), box.height + (2 * grow)), hit.Color.WithAlpha(flash), rim, radius + grow);
+            }
+
             if (i < f.KeyLabels.Length)
             {
-                Painter.FitText(box, f.KeyLabels[i], Mathf.RoundToInt(22 * l.Unit), text, true);
+                var label = new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * l.Scale), box.width, size * 1.4f);
+                Painter.FitText(label, f.KeyLabels[i], size, text, true);
             }
         }
     }
