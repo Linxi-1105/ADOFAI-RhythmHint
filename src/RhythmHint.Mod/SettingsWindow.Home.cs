@@ -178,7 +178,8 @@ internal sealed partial class SettingsWindow
         var label = Lang.T("遇到问题？");
         var lw = Measure(label, 14, Face.Body, true).x;
         var problems = Problems();
-        var left = _ui.X + lw + 16;
+        // 灯泡图标占 22，标题后面留 20 再放胶囊（原来没算图标，第一个胶囊压到标题上，2026-12-09 用户截图）
+        var left = _ui.X + 22 + lw + 20;
         var x = left;
         var y = 0f;
         var rects = new Rect[problems.Length];
@@ -192,7 +193,7 @@ internal sealed partial class SettingsWindow
             }
 
             rects[i] = new Rect(x, _ui.Y + y, w, 34);
-            x += w + 6;
+            x += w + 8;
         }
 
         var row = _ui.Take(y + 34);

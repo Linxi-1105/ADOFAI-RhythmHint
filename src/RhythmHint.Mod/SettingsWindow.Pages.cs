@@ -121,16 +121,13 @@ internal sealed partial class SettingsWindow
 
     // ---------- 校准 ----------
 
-    /// <summary>校准：画面偏移（大数字、加减、滑块，右边示意图）和关卡外的演示。</summary>
+    /// <summary>校准：画面偏移和关卡外的演示。</summary>
     private void CalibPage(Settings s)
     {
         _ui.Point = OverlayPart.Lanes;
         _ui.BeginCard("offset", "clock", Lang.T("画面偏移"));
-        var art = _ui.BeginSplit("offset", 400, 400f / 96f);
-        SettingsArt.Offset(art, s.VisualOffsetMs, Lang.T("提前显示"), Lang.T("推后显示"));
         OffsetControls(s, "offset");
         _ui.Hint(Lang.T("对照演示的节拍：音符偏晚时调高，偏早时调低。仅影响显示，不影响判定。"));
-        _ui.EndSplit();
         _ui.EndCard();
 
         _ui.Point = OverlayPart.None;
@@ -142,24 +139,36 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
-    /// <summary>画面偏移的大数字、−10 −1 归零 +1 +10、滑块（校准页和向导共用）。</summary>
+    /// <summary>
+    /// 画面偏移（校准页和向导共用）：居中的大数字、整行的偏移示意、居中的 −10 −1 归零 +1 +10、居中的滑块。
+    /// 沿用 2.0.0 之前校准页的版式（2026-12-09 用户：画面偏移用旧版的界面）；示意要占整行，窄了圆点会跑到框外。
+    /// </summary>
     private void OffsetControls(Settings s, string id)
     {
         var value = Signed(s.VisualOffsetMs).Replace(" ms", string.Empty);
-        var big = _ui.Take(64);
+        var big = _ui.Take(66);
         var vw = Measure(value, 52, Face.Display, true).x;
         var uw = Measure("ms", 18).x;
-        var vx = big.x + Ui.Pad;
-        Label(new Rect(vx, big.y, vw + 4, 64), value, 52, Text, Face.Display, true);
+        var vx = big.center.x - ((vw + 6 + uw) / 2);
+        Label(new Rect(vx, big.y, vw + 4, 66), value, 52, Text, Face.Display, true);
         Label(new Rect(vx + vw + 6, big.y + 22, uw + 2, 30), "ms", 18, Text3);
 
+        var viz = _ui.Take(58);
+        SettingsArt.Offset(new Rect(viz.x + Ui.Pad, viz.y + 6, viz.width - (Ui.Pad * 2), 46), s.VisualOffsetMs, Lang.T("提前显示"), Lang.T("推后显示"));
+
         var nudges = new[] { "−10", "−1", Lang.T("归零"), "+1", "+10" };
-        var widths = Array.ConvertAll(nudges, n => Mathf.Max(52, Ui.ButtonWidth(n, n == nudges[2] ? "reset" : null)));
-        var nr = _ui.Take(46);
-        var x = nr.x + Ui.Pad;
+        var widths = Array.ConvertAll(nudges, n => Mathf.Max(60, Ui.ButtonWidth(n, n == nudges[2] ? "reset" : null)));
+        var total = -8f;
+        foreach (var w in widths)
+        {
+            total += w + 8;
+        }
+
+        var nr = _ui.Take(52);
+        var x = nr.center.x - (total / 2);
         for (var i = 0; i < nudges.Length; i++)
         {
-            if (_ui.Button(id + "n" + i, new Rect(x, nr.y + 4, widths[i], 36), nudges[i], i == 2 ? "reset" : null))
+            if (_ui.Button(id + "n" + i, new Rect(x, nr.y + 8, widths[i], 36), nudges[i], i == 2 ? "reset" : null))
             {
                 s.VisualOffsetMs = i switch
                 {
@@ -174,8 +183,12 @@ internal sealed partial class SettingsWindow
             x += widths[i] + 8;
         }
 
-        s.VisualOffsetMs = Mathf.RoundToInt(_ui.Slider(id, null, Lang.T("微调"), null, s.VisualOffsetMs, -200, 200, 1, v => Signed(Mathf.RoundToInt(v))));
+        var sr = _ui.Take(46);
+        var sw = Mathf.Min(520, sr.width - (Ui.Pad * 2));
+        s.VisualOffsetMs = Mathf.RoundToInt(_ui.Slider(id, new Rect(sr.center.x - (sw / 2), sr.y + 8, sw, 30), s.VisualOffsetMs, -200, 200, 1,
+            v => Signed(Mathf.RoundToInt(v))));
         s.VisualOffsetMs = Mathf.Clamp(s.VisualOffsetMs, -200, 200);
+        _ui.Mark(id, new Rect(big.x, big.y, big.width, sr.yMax - big.y)); // 悬停时后方描出下落面板；搜索跳过来时闪这一块
     }
 
     // ---------- 通用 ----------

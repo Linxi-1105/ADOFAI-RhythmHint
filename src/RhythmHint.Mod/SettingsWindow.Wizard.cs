@@ -421,10 +421,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.BeginCard("woffset", "clock", Lang.T("画面偏移"));
-        var art = _ui.BeginSplit("woffset", 360, 360f / 96f);
-        SettingsArt.Offset(art, s.VisualOffsetMs, Lang.T("提前显示"), Lang.T("推后显示"));
         OffsetControls(s, "woff");
-        _ui.EndSplit();
         _ui.EndCard();
     }
 

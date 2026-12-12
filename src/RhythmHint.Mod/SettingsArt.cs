@@ -808,7 +808,9 @@ internal static class SettingsArt
         Label(new Rect(r.x + 14, r.y, r.width / 2, r.height), earlier, 12, Text3);
         Label(new Rect(r.center.x, r.y, (r.width / 2) - 14, r.height), later, 12, Text3, anchor: TextAnchor.MiddleRight);
         Fill(new Rect(r.center.x - 1, r.y + 7, 2, r.height - 14), With(Color.white, 0.4f), 1);
-        var x = Motion.Ease("art:offset", r.center.x - (offsetMs * 1.6f), 0.18f);
+        // 每毫秒 1.6 像素；框不够宽时按框宽缩，±200 的圆点也落在框里
+        var perMs = Mathf.Min(1.6f, ((r.width / 2) - 24) / 200f);
+        var x = Motion.Ease("art:offset", r.center.x - (offsetMs * perMs), 0.18f);
         Glow(new Rect(x - 22, r.center.y - 22, 44, 44), With(Accent, 0.55f));
         Circle(new Vector2(x, r.center.y), 10, Accent);
     }

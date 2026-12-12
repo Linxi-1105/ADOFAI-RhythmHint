@@ -372,7 +372,6 @@
   "面板底色 {0}，音符 {1}": "Panel background {0}, notes {1}",
   "对照演示的节拍：音符偏晚时调高，偏早时调低。仅影响显示，不影响判定。": "Compare with the demo's beat: raise it if notes arrive late, lower it if they arrive early. Affects display only, not judgment.",
   "不在关卡中时，后方播放一段演示，修改设置后可直接查看效果。": "When not in a level, a demo plays behind this window so that changes can be checked directly.",
-  "微调": "Fine-tune",
   "更新与性能": "Updates and performance",
   "帮助": "Help",
   "重新运行": "Run again",
