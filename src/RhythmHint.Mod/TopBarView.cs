@@ -170,14 +170,17 @@ internal static class TopBarView
     private static void DrawNotes(OverlayFrame f, OverlayLayout l, float judgeX, float cy, float speed, double lookAhead, bool chordCount)
     {
         // 从近到远画，后面的音符压在前面的上面（用户要求；原来近的压在上面）
+        var alpha = Painter.Alpha;
         for (var i = f.NextNote; i < f.VisibleEnd(lookAhead); i++)
         {
             var note = f.Notes[i];
             var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
-            if (dt < -0.15)
+            if (PassedNote.Gone(dt))
             {
-                continue;
+                continue; // 越过判定圈后淡完了
             }
+
+            Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定圈后边走边淡（2026-12-13 用户：原来突然消失）
 
             var x = judgeX + (float)(dt * speed);
             var r = (note.IsChord ? 40 : 34) * l.Scale;
@@ -200,5 +203,7 @@ internal static class TopBarView
                 BallSkin.ChordCount(new Vector2(x, cy), r, note.Lanes.Count);
             }
         }
+
+        Painter.Alpha = alpha;
     }
 }

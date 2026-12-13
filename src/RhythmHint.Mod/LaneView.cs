@@ -287,6 +287,7 @@ internal static class LaneView
     {
         var barH = 16 * l.Scale;
         var inset = 6 * l.Unit;
+        var alpha = Painter.Alpha;
         for (var i = f.NextNote; i < f.Notes.Count; i++)
         {
             var note = f.Notes[i];
@@ -296,12 +297,13 @@ internal static class LaneView
                 break;
             }
 
-            if (dt < -0.15)
+            if (PassedNote.Gone(dt))
             {
-                continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
+                continue; // 已经晚了很多还没按到（例如在等检查点），淡完了
             }
 
             var color = Painter.NoteColor(note);
+            Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡（2026-12-13 用户：原来突然消失）
             foreach (var kv in note.Lanes)
             {
                 var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
@@ -317,6 +319,8 @@ internal static class LaneView
                 NoteSprites.Bar(bar, color, l.Scale);
             }
         }
+
+        Painter.Alpha = alpha;
     }
 
     /// <summary>
@@ -434,16 +438,18 @@ internal static class LaneView
     private static void DrawBallNotes(OverlayFrame f, OverlayLayout l, float hitY, float speed, double lookAhead)
     {
         var r = BallRadius * l.Unit;
+        var alpha = Painter.Alpha;
         for (var i = f.VisibleEnd(lookAhead) - 1; i >= f.NextNote; i--)
         {
             var note = f.Notes[i];
             var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
-            if (dt < -0.15)
+            if (PassedNote.Gone(dt))
             {
-                continue; // 已经晚了很多还没按到（例如在等检查点），不再往判定圈里画
+                continue; // 已经晚了很多还没按到（例如在等检查点），淡完了
             }
 
             var color = Painter.NoteColor(note);
+            Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡
             foreach (var kv in note.Lanes)
             {
                 var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
@@ -456,6 +462,8 @@ internal static class LaneView
                 NoteSprites.Ball(new Vector2(x, y), r, color, BallRim * l.Scale);
             }
         }
+
+        Painter.Alpha = alpha;
     }
 
     /// <summary>
@@ -519,16 +527,18 @@ internal static class LaneView
     {
         var size = ArrowSize * l.Unit;
         var rim = ArrowRim * l.Scale;
+        var alpha = Painter.Alpha;
         for (var i = f.VisibleEnd(lookAhead) - 1; i >= f.NextNote; i--)
         {
             var note = f.Notes[i];
             var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中按实际按下的时刻（见 ReplayLaneGhosts）
-            if (dt < -0.15)
+            if (PassedNote.Gone(dt))
             {
-                continue; // 已经晚了很多还没按到（例如在等检查点），不再往接收器里画
+                continue; // 已经晚了很多还没按到（例如在等检查点），淡完了
             }
 
             var color = Painter.NoteColor(note);
+            Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡
             foreach (var kv in note.Lanes)
             {
                 var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
@@ -541,5 +551,7 @@ internal static class LaneView
                 NoteSprites.Arrow(new Vector2(x, y), size, color, rim, ArrowShape.Direction(l.Keys, kv.Key));
             }
         }
+
+        Painter.Alpha = alpha;
     }
 }
