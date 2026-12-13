@@ -528,7 +528,7 @@ internal sealed partial class SettingsWindow
         if (!s.AutoKeyCount && s.KeyCount != Lanes.Count) return Lang.T("时间分组");
         return s.Accent switch
         {
-            AccentStrength.Regular => Lang.T("强弱拍 · 常规"),
+            AccentStrength.Regular => Lang.T("强弱拍 · 中"),
             AccentStrength.High => Lang.T("强弱拍 · 高力度"),
             _ => Lang.T("标准 · 时间分组"),
         };

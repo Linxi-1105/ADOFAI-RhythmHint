@@ -86,11 +86,11 @@ internal sealed partial class SettingsWindow
         else
         {
             s.Accent = (AccentStrength)_ui.Choice("rstyle", "hand", Lang.T("强弱拍"), Lang.T("仅调整 4K 自动排键"),
-                (int)s.Accent, Lang.T("关闭"), Lang.T("常规"), Lang.T("高力度"));
+                (int)s.Accent, Lang.T("关闭"), Lang.T("中"), Lang.T("高力度"));
             var hint = s.Accent switch
             {
                 AccentStrength.Regular => Lang.T("按重复的长短间隔和轨形分手，优先保持主手节奏。"),
-                AccentStrength.High => Lang.T("在常规基础上，等距直角段可重新分手。前后拍点对齐时，交替会延续到中间的直线。"),
+                AccentStrength.High => Lang.T("在中档基础上，等距直角段可重新分手。前后拍点对齐时，交替会延续到中间的直线。"),
                 _ => Lang.T("只按时间分组，慢速单点，快速交替，极快时可同手轮指。"),
             };
             _ui.Hint(hint, 10);

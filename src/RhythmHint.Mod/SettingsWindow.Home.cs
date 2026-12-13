@@ -477,7 +477,7 @@ internal sealed partial class SettingsWindow
         new Entry("hotkey", Category.Keys, Lang.T("打开 / 关闭设置窗口"), Lang.T("快捷键 F8 打开"), Value: s => KeyBindings.Display(s.SettingsHotkey)),
         new Entry("six", Category.Keys, Lang.T("6K 起始档位"), Lang.T("6K 档位 难度"), Value: s => TierName(s.SixKeysFromTier)),
         new Entry("eight", Category.Keys, Lang.T("8K 起始档位"), Lang.T("8K 档位 难度"), Value: s => TierName(s.EightKeysFromTier)),
-        new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 常规 高力度 4K"), Value: StyleName),
+        new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 中 高力度 4K"), Value: StyleName),
         new Entry("reset", Category.Rules, Lang.T("换手间隔"), Lang.T("连打 跟不上 换手 交替 单点"), Value: s => Ms(s.ResetWindowMs)),
         new Entry("hand", Category.Rules, Lang.T("惯用手"), Lang.T("左手 右手 左撇子"), Value: s => s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
         new Entry("chordhand", Category.Rules, Lang.T("多押用手"), Lang.T("双押 多押 用手"), Value: s => s.ChordsOnOtherHand ? Lang.T("另一只手") : Lang.T("同惯用手")),
