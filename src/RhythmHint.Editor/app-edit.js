@@ -401,7 +401,7 @@
       const tCursor = view.timeAt(y, state);
       setZoom((state.zoomTarget || state.pxPerSec) * Math.exp(-e.deltaY * 0.0015), tCursor, y);
     } else if (player.playing) {
-      seek(state.time - e.deltaY / state.pxPerSec * 0.9);
+      seek(player.time() - e.deltaY / state.pxPerSec * 0.9);
     } else {
       const base = state.timeTarget !== null ? state.timeTarget : state.time;
       seek(base - e.deltaY / state.pxPerSec * 0.9, true);

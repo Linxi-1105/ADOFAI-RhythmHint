@@ -6,14 +6,14 @@
 
   // ---------- 打开 ----------
   /** 打开一份：make 每次调用都重新读出一份（另一个标签页改了这一关时用它重新打开）。读不出来时抛出，原来的照旧。 */
-  function openDoc(make, source) {
+  function openDoc(make, source, audioBuffer) {
     const doc = make();
     state.make = make;
-    loadDoc(doc, source);
+    loadDoc(doc, source, audioBuffer);
     return doc;
   }
 
-  function loadDoc(doc, source) {
+  function loadDoc(doc, source, audioBuffer) {
     App.openSeq++;
     player.pause();
     state.doc = doc;
@@ -43,10 +43,15 @@
     player.seek(state.time);
     state.audioOffset = player.offset;
     if (doc.fromGame || doc.level) player.setHitSound(doc.hitSound); // 打开的手序文件不是认得的关卡时没有打击声，留着上一关的
-    player.load(doc.audio && doc.audio.file ? doc.audio.file + '?v=' + Date.now() : '')
-      .then(renderAudioName)
-      .catch(e => { renderAudioName(); toast(state.t('audio.failed', e.message), 'error'); });
-    if (doc.audio && doc.audio.script) loadDecoded(doc);
+    if (audioBuffer && doc.audio) {
+      player.useBuffer(audioBuffer);
+      renderAudioName();
+    } else {
+      player.load(doc.audio && doc.audio.file ? doc.audio.file + '?v=' + Date.now() : '')
+        .then(renderAudioName)
+        .catch(e => { renderAudioName(); toast(state.t('audio.failed', e.message), 'error'); });
+      if (doc.audio && doc.audio.script) loadDecoded(doc);
+    }
     App.renderKeymap();
     App.renderLoop();
     App.renderPlayButton();
