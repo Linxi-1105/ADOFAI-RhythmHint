@@ -35,6 +35,39 @@ public class FingeringAlignTests
         return CustomFingering.Parse(CustomFingering.From(hits, notes, leftHanded: false).ToJson());
     }
 
+    [Fact]
+    public void EditorShowsEachMatchingFileAndOnlyItsAuthoredTiles()
+    {
+        var hits = Stream(48);
+        var file = Alternating(hits);
+        var level = hits.ToList();
+        level[16] = level[16] with { Angle = 90 };
+        var otherSong = Alternating(hits.Select(h => h with { Time = h.Time * 3, Angle = 225 }).ToList());
+        var sixKeys = Alternating(hits);
+        sixKeys.Keys = 6;
+        FingeringCandidate[] files = [new("second.json", file), new("other.json", otherSong),
+            new("first.json", file), new("6K.json", sixKeys)];
+        var auto = NotePlanner.Plan(level, new FingeringOptions());
+        var refs = FingeringMatcher.EditorReferences(files, level, auto, leftHanded: true).ToList();
+        Assert.Equal(new[] { "first.json", "second.json" }, refs.Select(r => r.Name));
+        foreach (var reference in refs)
+        {
+            Assert.Equal(level.Where(h => h.TileIndex != 17).Select(h => h.TileIndex), reference.Notes.Select(n => n.TileIndex));
+            Assert.Equal(2, Assert.Single(reference.Notes[0].Lanes).Key);
+        }
+    }
+
+    [Fact]
+    public void ExactShortChartsCanBeComparedWithoutAffectingAutomaticMatching()
+    {
+        var hits = Stream(4);
+        var file = Alternating(hits);
+        var auto = NotePlanner.Plan(hits, new FingeringOptions());
+        var reference = Assert.Single(FingeringMatcher.EditorReferences([new("short.json", file)], hits, auto, false));
+        Assert.Equal(4, reference.Notes.Count);
+        Assert.Equal(0, FingeringMatcher.Apply(file, hits, auto, false).MatchedHits);
+    }
+
     /// <summary>对上的砖都对到「应该对的那块」（<paramref name="expected"/> 给出本关第 i 块真正是文件里的第几块，-1 是新加的砖）。</summary>
     private static void AssertNoShift(int[] map, Func<int, int> expected)
     {

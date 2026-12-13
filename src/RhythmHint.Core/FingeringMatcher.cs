@@ -320,7 +320,7 @@ public static class FingeringMatcher
     /// 的容差里。这里直接逐块比、不看指纹，结果不依赖指纹的取整规则。
     /// </para>
     /// </summary>
-    private static int[] Map(Rhythm current, Rhythm file)
+    private static int[] Map(Rhythm current, Rhythm file, bool exactEditorReference = false)
     {
         if (!Rhythm.SameOneByOne(current, file))
         {
@@ -333,7 +333,8 @@ public static class FingeringMatcher
             map[i] = i;
         }
 
-        return KeepLongRuns(map);
+        // 短谱只在指纹相符的编辑器对照里放宽最短连续段要求。
+        return exactEditorReference && map.Length < MinRun ? map : KeepLongRuns(map);
     }
 
     /// <summary>
@@ -351,8 +352,30 @@ public static class FingeringMatcher
     /// <summary>键数为 <paramref name="fileKeys"/> 的手序能不能按 <paramref name="keys"/> 键显示：偶数键、不比它多。</summary>
     public static bool Fits(int fileKeys, int keys) => KeyLayout.IsSupported(fileKeys) && fileKeys <= keys;
 
+    // The editor compares individual files, including older solutions by the same author.
+    // Return only authored notes mapped to this chart, never auto-filled gaps.
+    public static IEnumerable<(string Name, List<PlannedNote> Notes)> EditorReferences(IEnumerable<FingeringCandidate> files,
+        IReadOnlyList<TileHit> hits, IReadOnlyList<PlannedNote> auto, bool leftHanded,
+        int keys = CustomFingering.DefaultKeys)
+    {
+        if (hits.Count == 0) yield break;
+        var chart = CustomFingering.ChartPrint(hits);
+        var rhythm = new Rhythm(hits);
+        foreach (var candidate in files.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var file = candidate.File;
+            if (file.Keys != keys) continue;
+            var exact = file.Charts.Contains(chart);
+            var fileRhythm = exact ? new Rhythm(file.Hits) : CouldMatch(file, rhythm);
+            if (fileRhythm == null) continue;
+            var match = Apply(file, hits, auto, leftHanded, rhythm, fileRhythm, keys, exactEditorReference: exact);
+            if (match.MatchedHits == 0 || (!exact && match.Ratio < MinRatio)) continue;
+            yield return (candidate.Name, match.Notes.Where((_, i) => !match.FromAuto[i]).ToList());
+        }
+    }
+
     private static FingeringMatch Apply(CustomFingering file, IReadOnlyList<TileHit> hits, IReadOnlyList<PlannedNote> auto, bool leftHanded,
-        Rhythm rhythm, Rhythm? fileRhythm, int keys)
+        Rhythm rhythm, Rhythm? fileRhythm, int keys, bool exactEditorReference = false)
     {
         var layout = KeyLayout.Of(keys);
         var n = hits.Count;
@@ -378,7 +401,7 @@ public static class FingeringMatcher
 
         if (Fits(file.Keys, keys))
         {
-            var map = Map(rhythm, fileRhythm ?? new Rhythm(file.Hits));
+            var map = Map(rhythm, fileRhythm ?? new Rhythm(file.Hits), exactEditorReference);
             var toCur = new int[file.Hits.Count];
             for (var j = 0; j < toCur.Length; j++)
             {
