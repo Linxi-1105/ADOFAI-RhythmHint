@@ -765,8 +765,9 @@ internal static class SettingsArt
     /// <summary>
     /// 三档速度和双押各按哪几个键（排键页、向导；键由调用方按玩家现在的设置算好）：每档一块浅色底，
     /// 上面档名、下面一行间隔（等宽字），再下面一排小键帽；双押的键帽之间写加号。
+    /// keysAppear 0–1：键变了以后键帽淡入、上浮（调用方从变的那一刻算起）。
     /// </summary>
-    public static void Tiers(Rect r, (string Title, string Range, string[] Keys, Color Color, bool Chord)[] tiers)
+    public static void Tiers(Rect r, (string Title, string Range, string[] Keys, Color Color, bool Chord)[] tiers, float keysAppear = 1)
     {
         const float gap = 10;
         const float cap = 30;
@@ -781,7 +782,9 @@ internal static class SettingsArt
             Label(new Rect(box.x + 12, box.y + 28, w - 24, 16), Ellipsize(range, 11, w - 24, Face.Mono), 11, Text3, Face.Mono);
             var step = chord ? 22f : 5f;
             var cx = box.x + 12;
-            var cy = box.yMax - cap - 10;
+            var cy = box.yMax - cap - 10 + ((1 - keysAppear) * 4);
+            var saved = Alpha;
+            Alpha = saved * keysAppear;
             for (var k = 0; k < keys.Length; k++)
             {
                 var cw = Mathf.Max(cap, Measure(keys[k], 13, Face.Mono, true).x + 12);
@@ -803,6 +806,8 @@ internal static class SettingsArt
 
                 cx += cw + step;
             }
+
+            Alpha = saved;
         }
     }
 

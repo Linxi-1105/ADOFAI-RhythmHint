@@ -90,6 +90,9 @@ internal sealed class Overlay : MonoBehaviour
     /// <summary>Mod 正显示的这一关（编辑本关手序用）；不在关卡里为 null。</summary>
     internal CurrentLevel<LevelSnapshot> Current { get; } = new();
 
+    /// <summary>这一关实际用几键（不在关卡里时 0）：设置窗口开着时后方放的是演示，手区、键位要按这个选（见 KeyLayout.EditingKeys）。</summary>
+    internal int LevelKeys => Current.Snapshot?.Fingering.Keys ?? 0;
+
     /// <summary>这一关用的是哪份手序（设置窗口显示）。</summary>
     internal string FingeringStatus => Current.Snapshot != null
         ? Lang.T(Current.Snapshot.Fingering.Status)

@@ -104,14 +104,11 @@ internal sealed partial class SettingsWindow
         Fill(r, Mix(Surface2, Surface3, hover * 0.5f), 14);
         Stroke(r, Mix(Mix(Border, Border2, hover), With(Accent, 0.8f), focus), 1 + (0.5f * focus), 14);
         Icon(new Vector2(r.x + 27, r.center.y), 19, "search", Mix(Text3, Accent2, focus));
-        const string cap = "Ctrl F";
-        var capW = Measure(cap, 12, Face.Mono, true).x + 16;
-        var capRect = new Rect(r.xMax - 16 - capW, r.center.y - 12, capW, 24);
-        var field = new Rect(r.x + 50, r.y + 8, capRect.x - 14 - (r.x + 50), r.height - 16);
+        // 右边原来有「Ctrl F」的按键提示，2026-12-13 用户让去掉；Ctrl+F 照常能跳到搜索框
         // 清空按钮一直占着控件编号（没字时不画、点了也不做什么）：原来打出第一个字后按钮才出现，排在输入框前面，
         // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
-        var clear = new Rect(capRect.x - 34, r.center.y - 14, 28, 28);
-        field.width -= 34;
+        var clear = new Rect(r.xMax - 14 - 28, r.center.y - 14, 28, 28);
+        var field = new Rect(r.x + 50, r.y + 8, clear.x - 6 - (r.x + 50), r.height - 16);
         if (_ui.Click(clear) && _query.Length > 0)
         {
             _query = string.Empty;
@@ -127,8 +124,6 @@ internal sealed partial class SettingsWindow
             Label(field, Ellipsize(Lang.T("搜索设置或遇到的问题，例如：速度、透明、对不上、键位"), 15, field.width), 15, Text3);
         }
 
-        Fill(capRect, Surface3, 6);
-        Label(capRect, cap, 12, Text3, Face.Mono, true, TextAnchor.MiddleCenter);
         if (_focusSearch && _ui.Interactive)
         {
             GUI.FocusControl(SearchName);
@@ -158,8 +153,8 @@ internal sealed partial class SettingsWindow
     {
         new Problem(Lang.T("音符太快看不清"), Lang.T("快 看不清 太快 速度 流速"), Category.Look,
             Lang.T("可调低下落速度；面板偏小时，同时调大面板缩放。"), new[] { "speed", "scale" }),
-        new Problem(Lang.T("单点连打跟不上"), Lang.T("连打 跟不上 单点 换手 交替"), Category.Rules,
-            Lang.T("可调大换手间隔，更多音符将改为左右手交替。"), new[] { "reset" }),
+        new Problem(Lang.T("底力不足，连打跟不上"), Lang.T("底力 地力 体力 耐力 手速 连打 跟不上 单点 换手 交替 纵连 爆发"), Category.Rules,
+            Lang.T("底力不足时调高换手间隔，更多音符将改为左右手交替。"), new[] { "reset" }),
         new Problem(Lang.T("面板挡住画面"), Lang.T("挡住 遮挡 透明 位置 画面"), Category.Look,
             Lang.T("可把面板移到另一侧、开启自适应游戏画幅，或降低面板底色不透明度。"), new[] { "pos", "shrink", "panelop" }),
         new Problem(Lang.T("画面与音乐对不上"), Lang.T("对不上 延迟 偏移 不同步 早 晚"), Category.Calib,
@@ -172,7 +167,10 @@ internal sealed partial class SettingsWindow
             Lang.T("运行状态中列出 Mod 当前的状态与原因。"), new[] { "status" }),
     };
 
-    /// <summary>「遇到问题？」和一排问题胶囊，放不下时换行。</summary>
+    /// <summary>
+    /// 「遇到问题？」和一排问题胶囊，只占一行（2026-12-13 用户：不要换行）：放不下时依次收紧间距、缩小字号，
+    /// 最小的一档还放不下就按比例压窄胶囊、文字末尾省略。
+    /// </summary>
     private void ProblemRow()
     {
         var label = Lang.T("遇到问题？");
@@ -180,23 +178,30 @@ internal sealed partial class SettingsWindow
         var problems = Problems();
         // 灯泡图标占 22，标题后面留 20 再放胶囊（原来没算图标，第一个胶囊压到标题上，2026-12-09 用户截图）
         var left = _ui.X + 22 + lw + 20;
+        var room = _ui.X + _ui.Width - left;
+        (int Size, float Pad, float Gap) fit = (12, 26, 5);
+        var widths = new float[problems.Length];
+        foreach (var option in new (int Size, float Pad, float Gap)[] { (13, 34, 8), (13, 30, 6), (12, 30, 6), (12, 26, 5) })
+        {
+            fit = option;
+            if (Total(option) <= room)
+            {
+                break;
+            }
+        }
+
+        var total = Total(fit);
+        var shrink = total > room ? (room - (fit.Gap * (problems.Length - 1))) / (total - (fit.Gap * (problems.Length - 1))) : 1;
         var x = left;
-        var y = 0f;
         var rects = new Rect[problems.Length];
         for (var i = 0; i < problems.Length; i++)
         {
-            var w = Measure(problems[i].Title, 13).x + 34;
-            if (x + w > _ui.X + _ui.Width && x > left)
-            {
-                x = left;
-                y += 42;
-            }
-
-            rects[i] = new Rect(x, _ui.Y + y, w, 34);
-            x += w + 8;
+            rects[i] = new Rect(x, _ui.Y, widths[i] * shrink, 34);
+            x += rects[i].width + fit.Gap;
         }
 
-        var row = _ui.Take(y + 34);
+        var lead = fit.Pad - 10; // 文字左边：圆点和它两边的空
+        var row = _ui.Take(34);
         Icon(new Vector2(row.x + 8, row.y + 17), 16, "bulb", Warn);
         Label(new Rect(row.x + 22, row.y, lw, 34), label, 14, Text2, bold: true);
         for (var i = 0; i < problems.Length; i++)
@@ -213,11 +218,24 @@ internal sealed partial class SettingsWindow
             var lifted = new Rect(r.x, r.y - (1.5f * hover), r.width, r.height);
             Fill(lifted, Mix(Surface2, Surface3, hover), 17);
             Stroke(lifted, Mix(Border, With(color, 0.6f), hover), 1, 17);
-            Circle(new Vector2(lifted.x + 14, lifted.center.y), 4, color);
-            Label(new Rect(lifted.x + 24, lifted.y, lifted.width - 26, lifted.height), p.Title, 13, Mix(Text2, Text, hover));
+            Circle(new Vector2(lifted.x + lead - 10, lifted.center.y), 4, color);
+            var textW = lifted.width - lead - 6;
+            Label(new Rect(lifted.x + lead, lifted.y, textW, lifted.height), Ellipsize(p.Title, fit.Size, textW), fit.Size, Mix(Text2, Text, hover));
         }
 
         _ui.Gap(20);
+
+        float Total((int Size, float Pad, float Gap) option)
+        {
+            var sum = option.Gap * (problems.Length - 1);
+            for (var i = 0; i < problems.Length; i++)
+            {
+                widths[i] = Measure(problems[i].Title, option.Size).x + option.Pad;
+                sum += widths[i];
+            }
+
+            return sum;
+        }
     }
 
     // ---------- 拼板 ----------
@@ -371,12 +389,8 @@ internal sealed partial class SettingsWindow
     {
         var (_, _, right, left) = Hands(s);
         SettingsArt.Ruler(new Rect(r.x, r.y, r.width, 74), s.ResetWindowMs, string.Empty, string.Empty, string.Empty, string.Empty);
+        // 原来色带下面写排法的名字（标准 · 时间分组）；2026-12-13 用户：严格来说已经没有排法了，改成强弱拍的开关放在最下面
         var y = r.y + 88;
-        var name = StyleName(s);
-        var nw = Mathf.Min(Measure(name, 15, Face.Body, true).x, r.width);
-        Label(new Rect(r.x, y, nw + 4, 22), Ellipsize(name, 15, r.width, Face.Body, true), 15, Text, bold: true);
-        Label(new Rect(r.x, y + 24, r.width, 18), Lang.T("排法"), 12, Text3);
-        y += 56;
         Label(new Rect(r.x, y, r.width, 20), Lang.T("换手间隔"), 13, Text2);
         Label(new Rect(r.x, y, r.width, 20), Ms(s.ResetWindowMs), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
         s.ResetWindowMs = Mathf.RoundToInt(_ui.Slider("tileReset", new Rect(r.x - 8, y + 22, r.width + 16, 30), s.ResetWindowMs, 100, 300, 5, v => Ms(v), compact: true));
@@ -384,6 +398,13 @@ internal sealed partial class SettingsWindow
         var hands = new[] { right, left };
         var seg = TileRow(r, y, 32, Lang.T("惯用手"), Mathf.Min(r.width - 60, Ui.SegmentedWidth(hands)));
         s.LeftHanded = _ui.Segmented("hand", seg, hands, s.LeftHanded ? 1 : 0) == 1;
+        if (AccentApplies(s) && y + 44 + 32 <= r.yMax)
+        {
+            y += 44;
+            var accents = new[] { Lang.T("关闭"), Lang.T("中"), Lang.T("高力度") };
+            var row = TileRow(r, y, 32, Lang.T("强弱拍"), Mathf.Min(r.width - 60, Ui.SegmentedWidth(accents)));
+            s.Accent = (AccentStrength)_ui.Segmented("tileAccent", row, accents, (int)s.Accent);
+        }
     }
 
     private void CustomTile(Settings s, Overlay overlay, Rect r)
@@ -397,7 +418,10 @@ internal sealed partial class SettingsWindow
         var y = r.y + Mathf.Max(0, artH) + 12;
         var status = overlay.FingeringStatus;
         var sh = Mathf.Min(WrappedHeight(status, 13, r.width), 54);
-        Label(new Rect(r.x, y, r.width, sh), status, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
+        // 点「编辑本关手序」的结果（不在关卡里、打开失败、已打开）显示在说明文字的位置，说明文字先淡出
+        // （2026-12-13 用户：首页这里点了没有任何提示）
+        var shown = _ui.FeedbackAt(overlay.Feedback, Overlay.EditorArea, new Rect(r.x, y, r.width, r.yMax - 36 - 44 - 8 - y));
+        Label(new Rect(r.x, y, r.width, sh), status, 13, With(Text3, 1 - shown), wrap: true, anchor: TextAnchor.UpperLeft);
         y = r.yMax - 36 - 44;
         var sw = new Rect(r.xMax - 44, y + 6, 44, 24);
         Label(new Rect(r.x, y, r.width - 52, 36), Ellipsize(Lang.T("使用专属手序"), 13, r.width - 52), 13, Text2);
@@ -472,21 +496,24 @@ internal sealed partial class SettingsWindow
         new Entry("shrink", Category.Look, Lang.T("自适应游戏画幅"), Lang.T("画面 挡住 缩小 画幅"), s => s.ShrinkGameView, (s, v) => s.ShrinkGameView = v),
         new Entry("panelop", Category.Look, Lang.T("面板底色不透明度"), Lang.T("透明 底色 背景 挡住"), Value: s => Percent(s.PanelOpacity)),
         new Entry("noteop", Category.Look, Lang.T("音符不透明度"), Lang.T("透明 音符"), Value: s => Percent(s.NoteOpacity)),
-        new Entry("keyn", Category.Keys, Lang.T("使用键数"), Lang.T("键数 4K 6K 8K 自动"), Value: s => s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K"),
-        new Entry("keycaps", Category.Keys, Lang.T("键位"), Lang.T("按键 键位 换键 键盘 DFJK"), Value: s => KeyBindings.Display(s.KeyLabels)),
+        new Entry("keyn", Category.Keys, Lang.T("使用键数"), Lang.T("键数 4K 6K 8K 自动 几键 多K 多键"), Value: s => s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K"),
+        new Entry("keycaps", Category.Keys, Lang.T("键位"), Lang.T("按键 键位 换键 键盘 DFJK 改键 录键 按键框"), Value: s => KeyBindings.Display(s.KeyLabels)),
         new Entry("hotkey", Category.Keys, Lang.T("打开 / 关闭设置窗口"), Lang.T("快捷键 F8 打开"), Value: s => KeyBindings.Display(s.SettingsHotkey)),
         new Entry("six", Category.Keys, Lang.T("6K 起始档位"), Lang.T("6K 档位 难度"), Value: s => TierName(s.SixKeysFromTier)),
         new Entry("eight", Category.Keys, Lang.T("8K 起始档位"), Lang.T("8K 档位 难度"), Value: s => TierName(s.EightKeysFromTier)),
-        new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 中 高力度 4K"), Value: StyleName),
-        new Entry("reset", Category.Rules, Lang.T("换手间隔"), Lang.T("连打 跟不上 换手 交替 单点"), Value: s => Ms(s.ResetWindowMs)),
-        new Entry("hand", Category.Rules, Lang.T("惯用手"), Lang.T("左手 右手 左撇子"), Value: s => s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
-        new Entry("first", Category.Rules, Lang.T("一号键"), Lang.T("一号 二号 食指 中指 主力 手指 单点"), Value: FirstKeyName),
-        new Entry("chordhand", Category.Rules, Lang.T("多押用手"), Lang.T("双押 多押 用手"), Value: s => s.ChordsOnOtherHand ? Lang.T("另一只手") : Lang.T("同惯用手")),
-        new Entry("roll", Category.Rules, Lang.T("极快时同手轮指"), Lang.T("轮指 快 手指"), s => s.UseRoll, (s, v) => s.UseRoll = v),
-        new Entry("leftZone", Category.Rules, Lang.T("左手区"), Lang.T("一号 二号 主力 辅助 键位 轮指 内轮 外轮 顺轮 逆轮")),
-        new Entry("rightZone", Category.Rules, Lang.T("右手区"), Lang.T("一号 二号 主力 辅助 键位 轮指 内轮 外轮 顺轮 逆轮")),
-        new Entry("jack", Category.Rules, Lang.T("同键最短间隔"), Lang.T("连按 同键"), Value: s => Ms(s.JackWindowMs)),
-        new Entry("angle", Category.Rules, Lang.T("合成多押的转角"), Lang.T("转角 多押 伪双押"), Value: s => s.ChordAngleDeg.ToString(CultureInfo.InvariantCulture) + "°"),
+        new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 中 高力度 4K 重音 强拍 弱拍 节奏 分手"), Value: AccentName),
+        new Entry("ruler", Category.Rules, Lang.T("时间分组"), Lang.T("节奏分界 分界 色带 三档 慢速 较快 极快 轮指 交替 单点 阈值"), Value: s => Ms(s.ResetWindowMs)),
+        new Entry("reset", Category.Rules, Lang.T("换手间隔"), Lang.T("底力 地力 体力 耐力 手速 连打 跟不上 换手 交替 单点 分界 阈值 毫秒 BPM 纵连"), Value: s => Ms(s.ResetWindowMs)),
+        new Entry("zoneset", Category.Rules, Lang.T("手区"), Lang.T("一号 二号 主力 辅助 互换 键盘图 4K 6K 8K 多K 改键 食指 中指")),
+        new Entry("hand", Category.Rules, Lang.T("惯用手"), Lang.T("左手 右手 左撇子 主手 利手 起手 镜像"), Value: s => s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
+        new Entry("first", Category.Rules, Lang.T("一号键"), Lang.T("一号 二号 食指 中指 主力 辅助 手指 单点 互换 换指"), Value: FirstKeyName),
+        new Entry("chordhand", Category.Rules, Lang.T("多押用手"), Lang.T("双押 多押 三押 用手 同手 另一只手 叠键 和弦"), Value: s => s.ChordsOnOtherHand ? Lang.T("另一只手") : Lang.T("同惯用手")),
+        new Entry("roll", Category.Rules, Lang.T("极快时同手轮指"), Lang.T("轮指 快 手指 极快 同手 滚键 交互 爆发 外轮 内轮 roll trill"), s => s.UseRoll, (s, v) => s.UseRoll = v),
+        new Entry("leftZone", Category.Rules, Lang.T("左手区"), Lang.T("手区 一号 二号 主力 辅助 键位 互换 轮指 内轮 外轮 顺轮 逆轮 连打 外侧 无名指 小指 6K 8K 多K")),
+        new Entry("rightZone", Category.Rules, Lang.T("右手区"), Lang.T("手区 一号 二号 主力 辅助 键位 互换 轮指 内轮 外轮 顺轮 逆轮 连打 外侧 无名指 小指 6K 8K 多K")),
+        new Entry("jack", Category.Rules, Lang.T("同键最短间隔"), Lang.T("连按 同键 纵连 叠键 jack 最短间隔"), Value: s => Ms(s.JackWindowMs)),
+        new Entry("angle", Category.Rules, Lang.T("合成多押的转角"), Lang.T("转角 多押 伪双押 伪多押 双押 三押 合成 角度 小角度"), Value: s => s.ChordAngleDeg.ToString(CultureInfo.InvariantCulture) + "°"),
+        new Entry("rebuild", Category.Rules, Lang.T("重新排键"), Lang.T("刷新 重排 重算 没变化 不更新")),
         new Entry("usecustom", Category.Custom, Lang.T("使用专属手序"), Lang.T("手序 专属 文件"), s => s.UseCustomFingering, (s, v) => s.UseCustomFingering = v),
         new Entry("edit", Category.Custom, Lang.T("编辑本关手序"), Lang.T("编辑器 手序 改键 文件夹 快捷方式")),
         new Entry("replaylib", Category.Replay, Lang.T("回放库"), Lang.T("回放 重看 失误 死亡 记录")),

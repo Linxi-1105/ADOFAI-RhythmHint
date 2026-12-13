@@ -177,6 +177,12 @@ internal sealed class KeyPicker
 {
     private static readonly Settings Defaults = new();
 
+    /// <summary>手区键盘图里二号键的描边和字色。</summary>
+    private static readonly Color RoleBlue = new(0.59f, 0.69f, 0.84f);
+
+    private int _boardCount;          // 手区键盘图上一帧画的是哪一套
+    private float _boardAt = -10;     // 换成这一套的时刻（淡入从这里算）
+
     private readonly KeyboardPanel _keyboard = new();
     private readonly KeyRecorder _recorder = new();
     private int _slot = -1; // 正在录的按键框，-1 表示没在录
@@ -193,47 +199,209 @@ internal sealed class KeyPicker
         _refusedUntil = 0;
     }
 
-    public int SelectedCount(Settings s, int activeKeys) =>
-        _keys > 0 ? _keys : KeyLayout.IsMode(activeKeys) ? activeKeys : DemoPlayer.DemoKeys(s);
+    /// <summary>这一关实际用几键（不在关卡里时 0），设置窗口每帧填进来（见 <see cref="KeyLayout.EditingKeys"/>）。</summary>
+    public int LevelKeys { get; set; }
+
+    /// <summary>手区、键位默认改哪一套：这次打开窗口后选过的，否则这一关用的，否则演示的。</summary>
+    public int SelectedCount(Settings s) => KeyLayout.EditingKeys(_keys, LevelKeys, DemoPlayer.DemoKeys(s));
+
+    /// <summary>重新打开设置窗口时忘掉上次选的那一套，按这一关重新选（上次在菜单里选了 4K，进 6K 关卡后不该还停在 4K）。</summary>
+    public void ResetSelection()
+    {
+        Close();
+        _keys = 0;
+    }
+
+    /// <summary>键数自动时让演示按正在设置的这一套播，改了马上看得到（排键页用）。</summary>
+    public static void ShowInDemo(Settings s, int count)
+    {
+        if (s.AutoKeyCount && DemoPlayer.PreviewKeys != count)
+        {
+            DemoPlayer.PreviewKeys = count;
+        }
+    }
+
+    /// <summary>换要设置的那一套（4K / 6K / 8K）：停止录键；键数自动时演示跟着换，看得到这一套键位画在面板上的样子。</summary>
+    public void SelectCount(Settings s, int count)
+    {
+        Close();
+        _keys = count;
+        if (s.AutoKeyCount)
+        {
+            DemoPlayer.PreviewKeys = count;
+        }
+    }
 
     /// <summary>「要修改的键位」4K / 6K / 8K，加上这一套的按键框。</summary>
-    public void Draw(Ui ui, Settings s, string id) => DrawSet(ui, s, id, SelectedCount(s, 0), false);
-
-    /// <summary>手区与键位页共用录键、占用检查和屏幕键盘。</summary>
-    public void DrawZones(Ui ui, Settings s, int count) => DrawSet(ui, s, "zones", count, true);
-
-    private void DrawSet(Ui ui, Settings s, string id, int count, bool zones)
+    public void Draw(Ui ui, Settings s, string id)
     {
         // 这一帧画什么在开头定好：点击改的是字段，下一帧才生效，同一帧里控件数量不变
-        var tab = ui.Choice(id + "set", "keyboard", Lang.T("要修改的键位"),
-            zones ? Lang.T("每套键位单独保存。互换只改变本手区的一号和二号，轨道位置不动。") : null,
-            Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
+        var count = SelectedCount(s);
+        var tab = ui.Choice(id + "set", "keyboard", Lang.T("要修改的键位"), null, Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
         if (KeyLayout.Modes[tab] != count)
         {
-            Close();
-            _keys = KeyLayout.Modes[tab];
-            if (s.AutoKeyCount)
-            {
-                DemoPlayer.PreviewKeys = _keys; // 演示跟着换，看得到这一套键位画在面板上的样子
-            }
+            SelectCount(s, KeyLayout.Modes[tab]);
         }
 
-        var keys = Poll(s, count, zones);
+        var keys = Poll(s, count, false);
         var slot = _slot;
-        if (zones) ZoneRows(ui, s, keys, slot);
-        else Caps(ui, id, keys, slot);
+        Caps(ui, id, keys, slot);
 
         var defaults = Defaults.KeyLabelsFor(count);
-        var reset = !zones && s.KeyLabelsFor(count) != defaults ? Lang.T("恢复默认键位") : null;
+        var reset = s.KeyLabelsFor(count) != defaults ? Lang.T("恢复默认键位") : null;
         var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
-        var r2 = ui.Row(null, HintText(slot, zones), null, resetW, 34);
+        var r2 = ui.Row(null, HintText(slot, false), null, resetW, 34);
         if (reset != null && ui.Button(id + "reset", r2, reset, "reset", ButtonKind.Ghost))
         {
             s.SetKeyLabels(count, defaults);
             Close();
         }
 
-        ScreenKeyboard(ui, s, id, count, keys, slot, zones);
+        ScreenKeyboard(ui, s, id, count, keys, slot, false);
+    }
+
+    /// <summary>一号（实心）、二号（描边）的小标签，中心在 x。</summary>
+    private static void RoleBadge(string text, float x, float y, bool filled, Color hue)
+    {
+        var w = Measure(text, 12, Face.Body, true).x + 20;
+        var b = new Rect(x - (w / 2), y, w, 20);
+        if (filled)
+        {
+            Fill(b, hue, 10);
+            Label(b, text, 12, Ink, bold: true, anchor: TextAnchor.MiddleCenter);
+        }
+        else
+        {
+            Stroke(b, With(RoleBlue, 0.55f), 1, 10);
+            Label(b, text, 12, RoleBlue, bold: true, anchor: TextAnchor.MiddleCenter);
+        }
+    }
+
+    /// <summary>面板标题后面的小标签（惯用手、双押优先）：出现、消失时淡入淡出，后面的标签跟着平滑挪位置。返回下一个标签的 x。</summary>
+    private static float FadingTag(string key, bool shown, string text, Color color, float x, float y)
+    {
+        var t = Motion.Ease(key, shown ? 1 : 0, 0.25f);
+        if (t <= 0.01f)
+        {
+            return x;
+        }
+
+        var saved = Alpha;
+        Alpha = saved * t;
+        var w = Ui.Tag(new Vector2(x, y), text, color);
+        Alpha = saved;
+        return x + ((w + 6) * t);
+    }
+
+    /// <summary>
+    /// 排键页的手区键盘图（2026-12-13 用户看过示意页「排键页重新设计」后定）：两只手各一块，键按键盘上的顺序排，键下标一号、二号
+    /// （6K、8K 更外侧的标连打）；惯用手那块描橙框，多押优先的那块标「双押优先」；块底写单点、双押按哪几个键，右边互换一号二号。
+    /// 点键帽后直接按键改键：一号、二号按下搭档的键等于互换（<see cref="Settings.AssignZoneKey"/>），外侧的键照键位页互换已占用的键。
+    /// </summary>
+    public void DrawZoneBoard(Ui ui, Settings s, int count)
+    {
+        var layout = KeyLayout.Of(count);
+        var per = layout.FingersPerHand;
+        var active = _slot >= 0 && _keys == count;
+        var keys = active ? Poll(s, count, true) : KeyBindings.Split(s.KeyLabelsFor(count), count);
+        var slot = active ? _slot : -1;
+        var roles = s.Roles;
+        var mainHand = s.LeftHanded ? 0 : 1;
+        var chordHand = s.ChordsOnOtherHand ? 1 - mainHand : mainHand;
+
+        const float gap = 10;
+        const float panelGap = 28;
+        var inner = ui.Width - (Ui.Pad * 2);
+        var panelW = Mathf.Min(360, (inner - 44 - panelGap) / 2);
+        var cap = Mathf.Min(64, (panelW - 40 - ((per - 1) * gap)) / per);
+        var panelH = 16 + 22 + 14 + cap + 8 + 20 + 16 + 32 + 14;
+        var board = ui.Take(panelH + 44 + 10);
+        var well = new Rect(board.x + Ui.Pad, board.y, inner, panelH + 44);
+        Fill(well, Well, 16);
+        Stroke(well, Border, 1, 16);
+
+        string Show(int hand, int role)
+        {
+            var key = KeyBindings.Display(keys[roles.Lane(layout, hand, role)]);
+            return key.Length == 0 ? "—" : key;
+        }
+
+        // 换一套键位时键盘图淡入、上浮 6 像素（2026-12-13 用户：过渡的动效也要加进去）
+        if (count != _boardCount)
+        {
+            _boardCount = count;
+            _boardAt = Time.unscaledTime;
+        }
+
+        var appear = Mathf.Clamp01((Time.unscaledTime - _boardAt) / 0.22f);
+        appear = 1 - ((1 - appear) * (1 - appear));
+        var (first, second, run) = (Lang.T("一号"), Lang.T("二号"), Lang.T("连打"));
+        var swap = Lang.T("互换一号、二号");
+        var swapW = Ui.ButtonWidth(swap, "swap");
+        var left = well.center.x - panelW - (panelGap / 2);
+        for (var hand = 0; hand < 2; hand++)
+        {
+            var id = hand == 0 ? "leftZone" : "rightZone";
+            var p = new Rect(left + (hand * (panelW + panelGap)), well.y + 22, panelW, panelH);
+            var main = Motion.Ease("zone:main" + hand, hand == mainHand ? 1 : 0, 0.3f);
+            Fill(p, Mix(With(Color.white, 0.02f), With(Accent, 0.07f), main), 16);
+            Stroke(p, Mix(With(Color.white, 0.07f), With(Accent, 0.45f), main), 1, 16);
+            var title = hand == 0 ? Lang.T("左手区") : Lang.T("右手区");
+            Label(new Rect(p.x + 20, p.y + 14, panelW - 40, 22), title, 15, Text, bold: true);
+            var tx = p.x + 20 + Measure(title, 15, Face.Body, true).x + 10;
+            tx = FadingTag("zone:tagmain" + hand, hand == mainHand, Lang.T("惯用手"), Accent, tx, p.y + 15);
+            FadingTag("zone:tagchord" + hand, hand == chordHand, Lang.T("双押优先"), Teal, tx, p.y + 15);
+
+            var saved = Alpha;
+            Alpha = saved * appear;
+            var cx = p.center.x - (((per * cap) + ((per - 1) * gap)) / 2);
+            var cy = p.y + 52 + ((1 - appear) * 6);
+            float CapX(int i) => cx + (i * (cap + gap));
+
+            // 一号、二号的描边和标签跟着角色走：互换时从一个键滑到另一个键上（按面板里的位置缓动，拖动窗口时不跟着拖尾）
+            var lane0 = roles.Lane(layout, hand, 0);
+            var lane1 = roles.Lane(layout, hand, 1);
+            var x0 = p.x + Motion.Ease("zone:" + count + ":" + hand + ":first", CapX(lane0 - (hand * per)) - p.x, 0.28f);
+            var x1 = p.x + Motion.Ease("zone:" + count + ":" + hand + ":second", CapX(lane1 - (hand * per)) - p.x, 0.28f);
+            if (lane0 != slot)
+            {
+                Stroke(new Rect(x0 - 3, cy - 3, cap + 6, cap + 5), With(ui.Hue, 0.85f), 2, 11);
+            }
+
+            if (lane1 != slot)
+            {
+                Stroke(new Rect(x1 - 3, cy - 3, cap + 6, cap + 5), With(RoleBlue, 0.5f), 1.5f, 11);
+            }
+
+            for (var i = 0; i < per; i++)
+            {
+                var lane = (hand * per) + i;
+                var r = new Rect(CapX(i), cy, cap, cap);
+                Cap(ui, id + "cap" + i, r, keys, lane, slot);
+                if (layout.Finger(lane) >= 2)
+                {
+                    Label(new Rect(r.x - 10, r.yMax + 8, cap + 20, 20), run, 12, Text3, anchor: TextAnchor.MiddleCenter);
+                }
+            }
+
+            RoleBadge(first, x0 + (cap / 2), cy + cap + 8, true, ui.Hue);
+            RoleBadge(second, x1 + (cap / 2), cy + cap + 8, false, ui.Hue);
+
+            var fy = p.yMax - 14 - 32;
+            var sw = panelW - 40 - swapW - 8;
+            Label(new Rect(p.x + 20, fy, sw, 32), Ellipsize(Lang.T("单点 {0}，双押 {0} + {1}", Show(hand, 0), Show(hand, 1)), 13, sw), 13, Text2);
+            if (ui.Button(id + "swap", new Rect(p.xMax - 20 - swapW, fy, swapW, 32), swap, "swap"))
+            {
+                Close();
+                s.SwapRoles(count, hand);
+            }
+
+            Alpha = saved;
+            ui.Mark(id, p);
+        }
+
+        ui.Hint(HintText(slot, true), 8);
+        ScreenKeyboard(ui, s, "zones", count, keys, slot, true);
     }
 
     /// <summary>
@@ -353,7 +521,16 @@ internal sealed class KeyPicker
     {
         if (zones)
         {
-            s.AssignZoneKey(count, _slot, key);
+            // 一号、二号：按下搭档的键等于互换（Settings.AssignZoneKey）；6K、8K 更外侧的键照键位页互换已占用的键
+            if (KeyLayout.Of(count).Finger(_slot) <= 1)
+            {
+                s.AssignZoneKey(count, _slot, key);
+            }
+            else
+            {
+                s.SetKeyLabels(count, KeyBindings.Assign(s.KeyLabelsFor(count), _slot, key, count));
+            }
+
             Close();
         }
         else
@@ -401,46 +578,6 @@ internal sealed class KeyPicker
         }
 
         ui.Mark(id, row);
-    }
-
-    private void ZoneRows(Ui ui, Settings s, string[] keys, int slot)
-    {
-        var layout = KeyLayout.Of(keys.Length);
-        var roles = s.Roles;
-        var first = Lang.T("一号（主力）");
-        var second = Lang.T("二号（辅助）");
-        var swap = Lang.T("互换");
-        var buttonWidth = Ui.ButtonWidth(swap, "swap");
-        var capWidth = Mathf.Max(104, Mathf.Max(Measure(first, 13).x, Measure(second, 13).x) + 18);
-        var width = 2 * capWidth + buttonWidth + 32;
-
-        string Show(int hand, int role)
-        {
-            var key = KeyBindings.Display(keys[roles.Lane(layout, hand, role)]);
-            return key.Length == 0 ? "—" : key;
-        }
-
-        for (var hand = 0; hand < 2; hand++)
-        {
-            var id = hand == 0 ? "leftZone" : "rightZone";
-            var title = hand == 0 ? Lang.T("左手区") : Lang.T("右手区");
-            var sub = Lang.T("单点 {0}，双押 {0} + {1}", Show(hand, 0), Show(hand, 1));
-            var r = ui.Row("hand", title, sub, width, 66, id: id);
-            for (var role = 0; role < 2; role++)
-            {
-                var x = role == 0 ? r.x : r.xMax - capWidth;
-                Label(new Rect(x, r.y, capWidth, 20), role == 0 ? first : second, 13, role == 0 ? ui.Hue : Text2,
-                    anchor: TextAnchor.MiddleCenter);
-                Cap(ui, id + role, new Rect(x, r.y + 24, capWidth, 42), keys, roles.Lane(layout, hand, role), slot);
-            }
-
-            if (ui.Button(id + "swap", new Rect(r.center.x - buttonWidth / 2, r.y + 26, buttonWidth, 36), swap, "swap"))
-            {
-                Close();
-                s.SwapRoles(keys.Length, hand);
-            }
-        }
-
     }
 }
 

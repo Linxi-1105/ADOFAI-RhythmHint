@@ -652,16 +652,20 @@ internal sealed class Ui
         return w + (2 * (labels.Length - 1));
     }
 
-    /// <summary>分段选择：选中的那段是亮一档的底、橙色字和细橙边，换选项时这块底弹簧滑过去。</summary>
+    /// <summary>
+    /// 分段选择：选中的那段是亮一档的底、橙色字和细橙边，换选项时这块底弹簧滑过去。
+    /// r 比 <see cref="SegmentedWidth"/> 窄时各段按比例收窄，不伸出 r（2026-12-13 用户截图：首页排键拼板的强弱拍「高力度」伸出拼板）。
+    /// </summary>
     public int Segmented(string id, Rect r, string[] labels, int selected)
     {
         Fill(r, Surface2, 9);
         Stroke(r, Border, 1, 9);
         var x = r.x + 3;
         var items = new Rect[labels.Length];
+        var fit = Mathf.Min(1, (r.width - 6 - (2 * (labels.Length - 1))) / (SegmentedWidth(labels) - 6 - (2 * (labels.Length - 1))));
         for (var i = 0; i < labels.Length; i++)
         {
-            var w = Measure(labels[i], 14, Face.Body, true).x + 28;
+            var w = (Measure(labels[i], 14, Face.Body, true).x + 28) * fit;
             items[i] = new Rect(x, r.y + 3, w, r.height - 6);
             x += w + 2;
             if (Click(items[i]))
@@ -943,13 +947,37 @@ internal sealed class Ui
         var h = WrappedHeight(text, 14, w - 46) + 18;
         var r = new Rect(X + inset, Y, w, h);
         Gap((h + 10) * open);
-        var color = feedback.IsError ? Danger : Ok;
-        var a = alpha * open;
+        FeedbackBox(r, text, 14, feedback.IsError, alpha * open);
+    }
+
+    /// <summary>
+    /// 在固定位置显示结果（首页拼板上的按钮用：拼板里没有流式排版）。返回显示到几成（0–1），调用方据此淡出原来那块的内容；
+    /// 框比 r 矮时贴着 r 的顶边。
+    /// </summary>
+    public float FeedbackAt(ActionFeedback feedback, string area, Rect r)
+    {
+        var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
+        var open = Motion.Ease(Key("fbAt:" + area), alpha > 0 ? 1 : 0, 0.2f);
+        if (open <= 0.001f)
+        {
+            return 0;
+        }
+
+        var text = Lang.T(feedback.Message);
+        var h = Mathf.Min(WrappedHeight(text, 13, r.width - 46) + 16, r.height);
+        FeedbackBox(new Rect(r.x, r.y, r.width, h), text, 13, feedback.IsError, alpha * open);
+        return open;
+    }
+
+    private void FeedbackBox(Rect r, string text, int size, bool error, float a)
+    {
+        var color = error ? Danger : Ok;
+        var pad = size >= 14 ? 9 : 8;
         Fill(r, With(color, 0.14f * a), 8);
         Fill(new Rect(r.x, r.y, 3, r.height), With(color, a), new Vector4(8, 0, 0, 8));
-        Icon(new Vector2(r.x + 22, r.y + 19), 16, feedback.IsError ? "alert" : "check", With(color, a));
+        Icon(new Vector2(r.x + 22, r.y + pad + 10), 16, error ? "alert" : "check", With(color, a));
         var textColor = Mix(color, Color.white, 0.45f);
-        Label(new Rect(r.x + 40, r.y + 9, w - 50, h - 18), text, 14, With(textColor, a), wrap: true, anchor: TextAnchor.UpperLeft);
+        Label(new Rect(r.x + 40, r.y + pad, r.width - 50, r.height - (2 * pad)), text, size, With(textColor, a), wrap: true, anchor: TextAnchor.UpperLeft);
     }
 
     /// <summary>选项卡片（音符样式、排法）的高度。</summary>

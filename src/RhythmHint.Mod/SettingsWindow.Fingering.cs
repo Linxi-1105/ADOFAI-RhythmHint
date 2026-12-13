@@ -15,9 +15,6 @@ internal sealed partial class SettingsWindow
 
     private static readonly int MaxChordGapMs = Mathf.RoundToInt((float)(new FingeringOptions().ChordMaxGap * 1000));
 
-    /// <summary>间隔（毫秒）相当于多少 BPM 的直线：180° 直线每块砖一拍，BPM = 60000 / 毫秒。</summary>
-    private static int StraightBpm(int ms) => Mathf.RoundToInt(60000f / Mathf.Max(1, ms));
-
     private static (string Main, string Other, string Right, string Left) Hands(Settings s)
     {
         var (right, left) = (Lang.T("右手"), Lang.T("左手"));
@@ -27,65 +24,66 @@ internal sealed partial class SettingsWindow
     // ---------- 排键 ----------
 
     /// <summary>
-    /// 排键页（2026-12-13 用户：按现在的排法重做）：时间分组（三档速度和双押各按哪几个键、换手间隔、极快时同手轮指）、
-    /// 惯用手与手区（手区示意、惯用手、一号键、多押用手）、强弱拍（只有 4K）；各套键位分开调一号二号、同键最短间隔、
-    /// 合成多押的转角收进更多设置。示例和示意图按这一关（不在关卡里时按演示）现在的键数画。
+    /// 排键页（2026-12-13 用户看过示意页「排键页重新设计」后定）：手区（键盘图、惯用手、一号键、多押用手）放最上面，
+    /// 下面时间分组（节奏分界色带、换手间隔、极快时同手轮指；三档示例 2026-12-13 用户去掉了，只留在向导里）、强弱拍（三张选项卡片，只有 4K），
+    /// 同键最短间隔、合成多押的转角收进更多设置；重新排键在页头右上角（<see cref="Hero"/>）。键盘图按这一关（不在关卡里时按演示）现在的键数画。
     /// </summary>
     private void RulesPage(Settings s, Overlay overlay)
     {
-        var count = _keyPicker.SelectedCount(s, overlay.Frame.Keys);
+        var count = _keyPicker.SelectedCount(s);
+        KeyPicker.ShowInDemo(s, count);
+        _ui.Feedback(overlay.Feedback, Overlay.RulesArea, 0);
+        ZoneCard(s, count);
         _ui.Point = OverlayPart.Lanes;
-        GroupingCard(s, count);
-        HandsCard(s, count);
+        GroupingCard(s);
         AccentCard(s);
 
         var showJack = s.Accent != AccentStrength.Off || s.AutoKeyCount || s.KeyCount > Lanes.Count;
-        var ids = showJack ? new[] { "leftZone", "rightZone", "jack", "angle" } : new[] { "leftZone", "rightZone", "angle" };
-        More(Lang.T("合成多押的转角 {0}°", s.ChordAngleDeg), ids, () =>
-        {
-            _ui.Point = OverlayPart.Keys;
-            _keyPicker.DrawZones(_ui, s, count);
-            _ui.Point = OverlayPart.Lanes;
-            AdvancedRows(s, showJack);
-        });
-
+        var ids = showJack ? new[] { "jack", "angle" } : new[] { "angle" };
+        More(Lang.T("合成多押的转角 {0}°", s.ChordAngleDeg), ids, () => AdvancedRows(s, showJack));
         _ui.Point = OverlayPart.None;
-        var label = Lang.T("重新排键");
-        var row = _ui.Take(36);
-        if (_ui.Button("rebuild", new Rect(row.x, row.y, Ui.ButtonWidth(label, "refresh"), 36), label, "refresh"))
-        {
-            overlay.RequestRebuild();
-        }
-
-        _ui.Gap(10);
-        _ui.Feedback(overlay.Feedback, Overlay.RulesArea, 0);
     }
 
-    /// <summary>时间分组：先画三档速度和双押各按哪几个键，再调分界（换手间隔）和极快时要不要同手轮指，示例跟着变。</summary>
-    private void GroupingCard(Settings s, int count)
-    {
-        _ui.BeginCard("grouping", "gauge", Lang.T("时间分组"));
-        _ui.Hint(Lang.T("按相邻两下的间隔分为三档：较慢时惯用手的一号键连点，较快时两只手的一号键交替，极快时每只手先按二号、再按一号。"), 10);
-        TiersRow(s, count);
-        s.ResetWindowMs = _ui.SliderInt("reset", "clock", Lang.T("换手间隔"),
-            Lang.T("间隔长于此值时用惯用手的一号键连点。当前分界相当于 {0} BPM 的直线；单点连打难以跟上时可调大。", StraightBpm(s.ResetWindowMs)),
-            s.ResetWindowMs, 100, 300, 5, v => Ms(v));
-        s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), Lang.T("关闭后极快段也由两只手的一号键交替。"), s.UseRoll);
-        _ui.EndCard();
-    }
-
-    /// <summary>惯用手与手区：右边手区示意（一号、二号标在键上，惯用手那组描框），左边惯用手、一号键、多押用手三项。</summary>
-    private void HandsCard(Settings s, int count)
+    /// <summary>手区：先选要设置的那一套，下面两只手的键盘图（互换、点键帽改键），再下面惯用手、一号键、多押用手，改了图上马上变。</summary>
+    private void ZoneCard(Settings s, int count)
     {
         var (right, left) = (Lang.T("右手"), Lang.T("左手"));
-        _ui.BeginCard("hands", "hand", Lang.T("惯用手与手区"));
-        var map = _ui.BeginSplit("hands", 420, 420f / 124f);
-        SettingsArt.ZoneMap("rules:zone", map, KeyBindings.Split(s.KeyLabelsFor(count), count), s.Roles, s.LeftHanded,
-            left, right, Lang.T("惯用手"), Lang.T("一号"), Lang.T("二号"));
+        _ui.BeginCard("zones", "keyboard", Lang.T("手区"));
+        _ui.Point = OverlayPart.Keys;
+        var tab = _ui.Choice("zoneset", "keyboard", Lang.T("要修改的键位"),
+            Lang.T("每只手从中间数第一个键是一号键，负责单点；第二个是二号键，和一号键一起按双押。各套键位单独保存。"),
+            Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
+        if (KeyLayout.Modes[tab] != count)
+        {
+            _keyPicker.SelectCount(s, KeyLayout.Modes[tab]);
+        }
+
+        _ui.Gap(4);
+        _keyPicker.DrawZoneBoard(_ui, s, count);
+        _ui.Point = OverlayPart.Lanes;
         s.LeftHanded = _ui.Choice("hand", "hand", Lang.T("惯用手"), Lang.T("负责慢速单点和停顿后起手"), s.LeftHanded, right, left);
         FirstKeyChoice(s, "first");
         s.ChordsOnOtherHand = _ui.Choice("chordhand", "chord", Lang.T("多押用手"), Lang.T("双押由同一只手的一号、二号一起按"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
-        _ui.EndSplit();
+        _ui.EndCard();
+    }
+
+    /// <summary>
+    /// 时间分组：节奏分界色带（2026-12-13 用户：原来的动画加回来；拖换手间隔时分界线滑过去），
+    /// 再调分界（换手间隔）和极快时要不要同手轮指，色带跟着变。
+    /// </summary>
+    private void GroupingCard(Settings s)
+    {
+        _ui.BeginCard("grouping", "gauge", Lang.T("时间分组"));
+        _ui.Hint(Lang.T("按相邻两下的间隔分为三档：较慢时惯用手的一号键连点，较快时两只手的一号键交替，极快时每只手先按二号、再按一号。"), 10);
+        var alternate = Lang.T("左右交替");
+        var ruler = _ui.Take(110);
+        SettingsArt.Ruler(new Rect(ruler.x + Ui.Pad, ruler.y + 6, ruler.width - (Ui.Pad * 2), 100), s.ResetWindowMs,
+            s.UseRoll ? Lang.T("同手轮指") : alternate, alternate, Lang.T("{0}一号单点", Hands(s).Main), Lang.T("相邻两块砖的间隔"));
+        _ui.Mark("ruler", ruler);
+        s.ResetWindowMs = _ui.SliderInt("reset", "clock", Lang.T("换手间隔"),
+            Lang.T("底力不足时调高此值。"),
+            s.ResetWindowMs, 100, 300, 5, v => Ms(v));
+        s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), Lang.T("关闭后极快段也由两只手的一号键交替。"), s.UseRoll);
         _ui.EndCard();
     }
 
@@ -113,11 +111,23 @@ internal sealed partial class SettingsWindow
         return swaps.All(v => !v) ? Lang.T("食指") : swaps.All(v => v) ? Lang.T("中指") : Lang.T("各套不同");
     }
 
-    /// <summary>三档速度和双押的示例（四块并排）。</summary>
+    private string _tiersKeys = string.Empty; // 示例上一帧的键（变了就从那一刻起淡入）
+    private float _tiersAt = -10;
+
+    /// <summary>三档速度和双押的示例（四块并排）：换手、互换、改键后键帽淡入（拖换手间隔只改间隔数字，不闪）。</summary>
     private void TiersRow(Settings s, int count)
     {
+        var items = TierItems(s, count);
+        var keys = count + ":" + string.Join("|", Array.ConvertAll(items, t => string.Join(",", t.Keys)));
+        if (keys != _tiersKeys)
+        {
+            _tiersAt = _tiersKeys.Length == 0 ? -10 : Time.unscaledTime;
+            _tiersKeys = keys;
+        }
+
+        var t = Mathf.Clamp01((Time.unscaledTime - _tiersAt) / 0.25f);
         var r = _ui.Take(100);
-        SettingsArt.Tiers(new Rect(r.x + Ui.Pad, r.y + 2, r.width - (Ui.Pad * 2), 88), TierItems(s, count));
+        SettingsArt.Tiers(new Rect(r.x + Ui.Pad, r.y + 2, r.width - (Ui.Pad * 2), 88), items, 1 - ((1 - t) * (1 - t)));
         _ui.Mark("tiers", r);
     }
 
@@ -154,7 +164,7 @@ internal sealed partial class SettingsWindow
         };
     }
 
-    /// <summary>强弱拍（2026-12-13 起单独一张卡片）：只有 4K 用，固定用 6K、8K 时只写一句说明。</summary>
+    /// <summary>强弱拍：关闭、中、高力度三张选项卡片（2026-12-13 示意页定），只有 4K 用，固定用 6K、8K 时只写一句说明。</summary>
     private void AccentCard(Settings s)
     {
         _ui.BeginCard("style", "drum", Lang.T("强弱拍"));
@@ -164,15 +174,19 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            s.Accent = (AccentStrength)_ui.Choice("rstyle", "hand", Lang.T("强弱拍"), Lang.T("仅调整 4K 自动排键"),
-                (int)s.Accent, Lang.T("关闭"), Lang.T("中"), Lang.T("高力度"));
-            var hint = s.Accent switch
+            _ui.Hint(Lang.T("仅调整 4K 自动排键"), 10);
+            var picked = Options("rstyle", new (string, string?, string, Action<Rect>?, bool)[]
             {
-                AccentStrength.Regular => Lang.T("按重复的长短间隔和轨形分手，优先保持主手节奏。"),
-                AccentStrength.High => Lang.T("在中档基础上，等距直角段可重新分手。前后拍点对齐时，交替会延续到中间的直线。"),
-                _ => Lang.T("只按时间分组，慢速单点，快速交替，极快时可同手轮指。"),
-            };
-            _ui.Hint(hint, 10);
+                (Lang.T("关闭"), null, Lang.T("只按时间分组，慢速单点，快速交替，极快时可同手轮指。"), null, s.Accent == AccentStrength.Off),
+                (Lang.T("中"), null, Lang.T("按重复的长短间隔和轨形分手，优先保持主手节奏。"), null, s.Accent == AccentStrength.Regular),
+                (Lang.T("高力度"), null, Lang.T("在中档基础上，等距直角段可重新分手。前后拍点对齐时，交替会延续到中间的直线。"), null, s.Accent == AccentStrength.High),
+            }, 0);
+            if (picked >= 0)
+            {
+                s.Accent = (AccentStrength)picked;
+            }
+
+            _ui.Gap(4);
         }
 
         _ui.EndCard();

@@ -101,6 +101,7 @@ internal sealed partial class SettingsWindow
 
         WindowSkin.Rewarm();
         Visible = true;
+        _keyPicker.ResetSelection(); // 手区、键位按这一关的键数重新选
         if (Main.Settings.GuideVersion < GuideRevision && _wizard < 0)
         {
             StartWizard(); // 升级后第一次打开：先走设置向导
@@ -359,7 +360,7 @@ internal sealed partial class SettingsWindow
 
     // ---------- 标题栏 ----------
 
-    /// <summary>标题栏：标志、名字、版本；中间一颗状态胶囊（曲名、键数、排法）；右边新版本提示、设置向导、关闭（写着快捷键）。</summary>
+    /// <summary>标题栏：标志、名字、版本；中间一颗状态胶囊（曲名、键数、强弱拍）；右边新版本提示、设置向导、关闭（写着快捷键）。</summary>
     private void Header(Settings s, Overlay overlay, float width)
     {
         Fill(new Rect(0, 0, width, HeaderHeight), Surface, new Vector4(Corner, Corner, 0, 0));
@@ -403,13 +404,15 @@ internal sealed partial class SettingsWindow
         StatusPill(s, overlay, new Rect(x, 15, right - 12 - x, 30));
     }
 
-    /// <summary>当前状态：关卡里写曲名，关卡外写演示；后面是键数和排法。放不下时只留能放下的部分。</summary>
+    /// <summary>当前状态：关卡里写曲名，关卡外写演示；后面是键数（自动选的再写「自动」），开了强弱拍时再写强弱拍。放不下时只留能放下的部分。</summary>
     private void StatusPill(Settings s, Overlay overlay, Rect room)
     {
         var snapshot = overlay.Current.Snapshot;
         var where = snapshot == null ? (s.ShowPreview ? Lang.T("演示") : Lang.T("未进入关卡")) : SongTitle(snapshot.Info);
-        var keys = overlay.Frame.Keys + "K" + (s.AutoKeyCount ? Lang.T("（自动）") : string.Empty);
-        var text = where + "  ·  " + keys + "  ·  " + StyleName(s);
+        // 原来写「4K（自动）」：结尾的全角括号自带右边的空白，胶囊右边显得比左边空（2026-12-13 用户截图），改成和键数选择一样的「自动」
+        var keys = overlay.Frame.Keys + "K" + (s.AutoKeyCount ? "  ·  " + Lang.T("自动") : string.Empty);
+        var accent = AccentTag(s);
+        var text = where + "  ·  " + keys + (accent.Length > 0 ? "  ·  " + accent : string.Empty);
         var w = Mathf.Min(room.width, Measure(text, 13).x + 40);
         if (w < 120)
         {
@@ -524,17 +527,24 @@ internal sealed partial class SettingsWindow
         Motion.Set("page:in", 0);
     }
 
-    /// <summary>排法的名字（标题栏、拼板、向导完成页）。</summary>
-    private static string StyleName(Settings s)
+    /// <summary>强弱拍的档位名（首页拼板、搜索结果）。</summary>
+    private static string AccentName(Settings s) => s.Accent switch
     {
-        if (!s.AutoKeyCount && s.KeyCount != Lanes.Count) return Lang.T("时间分组");
-        return s.Accent switch
-        {
-            AccentStrength.Regular => Lang.T("强弱拍 · 中"),
-            AccentStrength.High => Lang.T("强弱拍 · 高力度"),
-            _ => Lang.T("标准 · 时间分组"),
-        };
-    }
+        AccentStrength.Regular => Lang.T("中"),
+        AccentStrength.High => Lang.T("高力度"),
+        _ => Lang.T("关闭"),
+    };
+
+    /// <summary>强弱拍只有 4K 用：固定用 6K、8K 时不起作用。</summary>
+    private static bool AccentApplies(Settings s) => s.AutoKeyCount || s.KeyCount == Lanes.Count;
+
+    /// <summary>
+    /// 标题栏、排键页标题行写的强弱拍：开着且用得上时是「强弱拍 · 中」，否则为空。
+    /// 2026-12-13 用户：严格来说已经没有排法了（只有时间分组一种），不再写排法的名字。
+    /// </summary>
+    private static string AccentTag(Settings s) =>
+        s.Accent == AccentStrength.Off || !AccentApplies(s) ? string.Empty
+        : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍 · 中") : Lang.T("强弱拍 · 高力度");
 
     /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
     private static string SongTitle(LevelInfo info)

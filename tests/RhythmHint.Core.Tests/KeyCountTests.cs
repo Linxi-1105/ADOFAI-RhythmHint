@@ -75,4 +75,20 @@ public class KeyCountTests
         Assert.Equal(6, s.ToFingering(6).Keys);
         Assert.Equal(4, s.ToFingering().Keys);
     }
+
+    /// <summary>
+    /// 设置窗口手区、键位默认改哪一套（2026-12-13 用户：在 6K 关卡里点「互换一号、二号」没变化。设置窗口开着时后方放的是 4K 演示，
+    /// 原来按演示选了 4K，互换改的是 4K 那一套）：玩家选过的优先，其次这一关实际用的键数，最后才是后方正在显示的。
+    /// </summary>
+    [Theory]
+    [InlineData(0, 6, 4, 6)] // 6K 关卡里开着设置窗口、后方是 4K 演示：改 6K
+    [InlineData(0, 8, 4, 8)]
+    [InlineData(4, 6, 4, 4)] // 玩家自己点了 4K
+    [InlineData(0, 0, 6, 6)] // 不在关卡里：按演示的键数
+    [InlineData(0, 0, 0, 4)] // 都不知道：4K
+    [InlineData(0, 5, 4, 4)] // 读不到的键数不当真
+    public void EditingKeysPreferThePlayersChoiceThenTheLevel(int picked, int level, int shown, int expected)
+    {
+        Assert.Equal(expected, KeyLayout.EditingKeys(picked, level, shown));
+    }
 }

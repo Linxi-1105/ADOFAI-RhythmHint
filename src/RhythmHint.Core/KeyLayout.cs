@@ -31,6 +31,13 @@ public sealed class KeyLayout
     /// <summary>界面上能选的键数（4、6、8）。</summary>
     public static bool IsMode(int keys) => keys is 4 or 6 or 8;
 
+    /// <summary>
+    /// 设置窗口的手区、键位默认改哪一套：玩家在这次打开的窗口里选过的优先，其次这一关实际用的键数，再其次后方正在显示的（演示）；都不是 4、6、8 时 4K。
+    /// 2026-12-13 用户：6K 关卡里点「互换一号、二号」没变化。设置窗口开着时后方放的是 4K 演示，原来按演示选了 4K，改的是用不上的那一套。
+    /// </summary>
+    public static int EditingKeys(int picked, int levelKeys, int shownKeys) =>
+        IsMode(picked) ? picked : IsMode(levelKeys) ? levelKeys : IsMode(shownKeys) ? shownKeys : 4;
+
     /// <summary>能按手指对应的键数：2–16 的偶数（手序文件里可能有）。</summary>
     public static bool IsSupported(int keys) => keys is >= 2 and <= 16 && keys % 2 == 0;
 

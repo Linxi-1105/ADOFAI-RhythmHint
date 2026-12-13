@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
@@ -30,6 +31,7 @@ internal sealed partial class SettingsWindow
 
     private void Detail(Settings s, Overlay overlay, Rect body)
     {
+        _keyPicker.LevelKeys = overlay.LevelKeys;
         var hue = Info(_category).Color;
         _ui.Hue = hue;
         TopBar(s, overlay, new Rect(body.x, body.y, body.width, TopBarHeight));
@@ -237,7 +239,10 @@ internal sealed partial class SettingsWindow
     {
         var (icon, title, sub, hue) = Info(_category);
         var chips = HeroChips(s, overlay);
-        var chipsW = _category == Category.Replay ? ReplayHeroWidth() : 0f; // 回放页右上角放打开回放文件夹（见 SettingsWindow.Replay.cs）
+        // 回放页右上角放打开回放文件夹（见 SettingsWindow.Replay.cs），排键页放重新排键（2026-12-13 示意页定）
+        var rebuild = Lang.T("重新排键");
+        var rebuildW = Ui.ButtonWidth(rebuild, "refresh");
+        var chipsW = _category switch { Category.Replay => ReplayHeroWidth(), Category.Rules => rebuildW + 12, _ => 0f };
         foreach (var chip in chips)
         {
             chipsW += Ui.ChipWidth(chip) + 8;
@@ -271,6 +276,15 @@ internal sealed partial class SettingsWindow
         {
             ReplayHeroTools(new Rect(r.xMax - chipsW, r.y, chipsW, r.height));
         }
+        else if (_category == Category.Rules)
+        {
+            var button = new Rect(r.xMax - rebuildW, r.y + 19, rebuildW, 34);
+            _ui.Mark("rebuild", button); // 搜索「重新排键」跳过来时闪这里
+            if (_ui.Button("rebuild", button, rebuild, "refresh"))
+            {
+                overlay.RequestRebuild();
+            }
+        }
 
         _ui.Gap(18);
     }
@@ -280,7 +294,7 @@ internal sealed partial class SettingsWindow
     {
         Category.Look => new[] { NoteStyleName(s), LanesSideName(s), Times(s.LaneSpeed) },
         Category.Keys => new[] { s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K", KeyBindings.Display(s.SettingsHotkey) },
-        Category.Rules => new[] { StyleName(s), Ms(s.ResetWindowMs) },
+        Category.Rules => new[] { s.LeftHanded ? Lang.T("左手") : Lang.T("右手"), Ms(s.ResetWindowMs), AccentTag(s) }.Where(c => c.Length > 0).ToArray(),
         Category.Calib => new[] { Signed(s.VisualOffsetMs) },
         Category.General => new[] { LanguageName(s), Main.Mod.Info.Version },
         _ => Array.Empty<string>(),

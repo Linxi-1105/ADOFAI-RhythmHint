@@ -73,6 +73,7 @@ internal sealed partial class SettingsWindow
 
     private void Wizard(Settings s, Overlay overlay, Rect body)
     {
+        _keyPicker.LevelKeys = overlay.LevelKeys;
         _ui.Hue = Accent;
         Progress(new Rect(body.x + 48, body.y + 20, body.width - 96, 40));
 
