@@ -9,9 +9,19 @@ public enum FingeringStyle
     ReviewedTime,
 }
 
+/// <summary>强弱拍只调整 4K 时间分组中的局部手序。关闭时完全跳过。</summary>
+public enum AccentStrength
+{
+    Off,
+    Regular,
+    High,
+}
+
 /// <summary>排键参数（单位：秒）。对所有关卡一视同仁。</summary>
 public sealed class FingeringOptions
 {
+    public AccentStrength Accent { get; set; } = AccentStrength.Off;
+
     /// <summary>默认使用时间重置法；审核偏好方式不替换默认排法。</summary>
     public FingeringStyle Style { get; set; } = FingeringStyle.TimeReset;
 

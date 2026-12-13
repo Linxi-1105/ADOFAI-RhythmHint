@@ -8,7 +8,8 @@ public enum TrackAxis { None, Horizontal, Vertical }
 
 /// <summary>Musical tempo in chart seconds and the incoming segment of each tile.</summary>
 public sealed record FingeringRhythm(double Origin, IReadOnlyList<(double Time, double SecondsPerBeat)> Tempo,
-    IReadOnlyDictionary<int, TrackAxis>? IncomingAxes = null, IReadOnlyList<BeatLine>? Beats = null)
+    IReadOnlyDictionary<int, TrackAxis>? IncomingAxes = null, IReadOnlyList<BeatLine>? Beats = null,
+    IReadOnlyDictionary<int, double>? IncomingSpeeds = null)
 {
     public static Dictionary<int, TrackAxis> IncomingDirections(IReadOnlyList<PathPoint> path)
     {
