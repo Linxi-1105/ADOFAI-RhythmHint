@@ -55,7 +55,7 @@ test('透明度超过 100% 的砖照 100% 画：不把 0–1 以外的值交给�
   const { canvas, log } = fakeCanvas();
   const view = new TrackView(canvas);
   view.setDoc(doc);
-  view.draw(2.5, '', '');
+  view.draw(2.5, '');
   assert.ok(log.alpha.length > 10, '画了砖');
   assert.deepEqual(log.alpha.filter(a => !(a >= 0 && a <= 1)), [], '交给画布的透明度都在 0–1');
   assert.ok(log.alpha.includes(1), '300% 的砖按完全不透明画');
@@ -74,7 +74,7 @@ test('谱尾：过了最后一块砖，星球停在最后一块砖上（跟着�
   for (const t of [(n - 1) * 0.5 + 0.3, (n - 1) * 0.5 + 3]) {
     log.arcs.length = 0;
     view.camFresh = true;
-    view.draw(t, '', '');
+    view.draw(t, '');
     const s = view.h / 10, planets = log.arcs.filter(a => Math.abs(a.r - s * 0.26) < 1e-9);
     // 镜头对着最后一块砖（画面中心），中心那颗星球就在那里，另一颗离它一块砖远
     const center = planets.filter(a => Math.hypot(a.x - view.w / 2, a.y - view.h / 2) < 1e-6);
@@ -92,7 +92,7 @@ test('谱尾前一刻和落到最后一块砖那一刻：画面连续（两颗�
   const at = t => {
     log.arcs.length = 0;
     view.camFresh = true;
-    view.draw(t, '', '');
+    view.draw(t, '');
     const s = view.h / 10;
     return log.arcs.filter(a => Math.abs(a.r - s * 0.26) < 1e-9).map(a => [Math.round(a.x * 100), Math.round(a.y * 100)]).sort().join(' ');
   };

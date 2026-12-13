@@ -29,30 +29,30 @@ require('../view.js');
 
 /** 长谱：perSec 个音符每秒，两种参考排法都和当前手序不一样。 */
 function makeDoc(count, perSec) {
-  const notes = [], standard = new Map(), alternate = new Map();
+  const notes = [], regular = new Map(), alternate = new Map();
   for (let i = 0; i < count; i++) {
     const lanes = [[i % 4, 0]];
     notes.push({ id: i, time: i / perSec, tile: i + 1, lastTile: i + 1, lanes, orig: lanes.map(l => l.slice()), auto: false });
-    standard.set(i + 1, { lastTile: i + 1, lanes: [[(i + 1) % 4, 0]] });
+    regular.set(i + 1, { lastTile: i + 1, lanes: [[(i + 1) % 4, 0]] });
     alternate.set(i + 1, { lastTile: i + 1, lanes: [[(i + 2) % 4, 0]] });
   }
   const beats = [];
   for (let t = 0, k = 0; t < count / perSec; t += 0.3, k++) beats.push({ time: t, measure: k % 4 === 0 });
-  return { keys: 4, keyLabels: ['D', 'F', 'J', 'K'], notes, refs: { standard, alternate }, beats, tempo: [{ time: 0, bpm: 200 }] };
+  return { keys: 4, keyLabels: ['D', 'F', 'J', 'K'], notes, refs: { accentRegular: regular, alternate }, beats, tempo: [{ time: 0, bpm: 200 }] };
 }
 
 function stateAt(doc, time) {
   return {
-    doc, time, pxPerSec: 240, show: { beats: true, wave: false, gaps: true, ghost: true, standard: true, alternate: true },
+    doc, time, pxPerSec: 240, show: { beats: true, wave: false, gaps: true, ghost: true, accentRegular: true, alternate: true },
     leftInset: 0, rightInset: 312, refScale: 0.5, round: false, preview: null, selection: new Set(), hover: null, anims: new Map(), now: 0,
-    jacks: new Set(), playing: true, loop: { a: null, b: null, on: false }, flash: [], press: [], labels: doc.keyLabels, t: k => k, waveform: null, audioOffset: 0, box: null,
+    playing: true, loop: { a: null, b: null, on: false }, flash: [], press: [], labels: doc.keyLabels, t: k => k, waveform: null, audioOffset: 0, box: null,
   };
 }
 
 test('reference columns skip notes that went past the judge line long ago', () => {
   const doc = makeDoc(6000, 30);
-  // 标准排法里有一个长按：头在画面下面，尾巴还在画面里，要照常画
-  doc.refs.standard.set(3001, { lastTile: 3001, lanes: [[0, 6]] });
+  // 参考排法里有一个长按：头在画面下面，尾巴还在画面里，要照常画
+  doc.refs.accentRegular.set(3001, { lastTile: 3001, lanes: [[0, 6]] });
   const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
   view.resize();
   view.setDoc(doc);
@@ -91,14 +91,12 @@ test('right-side reference pages expose every enabled file and keep the current 
     state.refStart = start;
     const page = view.layout(state);
     assert.deepEqual(page.main, first.main);
-    assert.equal(page.references[0].id, 'standard');
-    assert.ok(page.references[0].x < page.main.x);
-    for (const col of page.references.slice(1)) {
+    for (const col of page.references) { // 参考列都在当前手序右边
       assert.ok(col.x >= page.main.x + page.main.w);
       seen.add(col.id);
     }
   }
-  assert.deepEqual(seen, new Set(Object.keys(doc.refs).filter(id => id !== 'standard')));
+  assert.deepEqual(seen, new Set(Object.keys(doc.refs)));
   state.show['file:B.json'] = false;
   assert.ok(view.layout(state).references.every(col => col.id !== 'file:B.json'));
 });
@@ -128,4 +126,25 @@ test('a reference can show a separate tap on a tile grouped into a chord in the 
   view.gameNote = (_x, _w, _s, y) => draws.push(y);
   view.drawReference(geo.references.find(c => c.id === 'alternate'), 'alternate', state, 0, 1);
   assert.deepEqual(draws, doc.hits.map(h => view.yAt(h.time, state)));
+});
+
+test('switching key counts eases the lane width instead of jumping', () => {
+  // 2026-12-13 用户：编辑器切换 4K、6K、8K 加过渡动画
+  const four = makeDoc(40, 10), six = { ...makeDoc(40, 10), keys: 6, keyLabels: ['S', 'D', 'F', 'J', 'K', 'L'] };
+  const view = new globalThis.ChartView(fakeCanvas(1600, 900, {}));
+  view.resize();
+  view.setDoc(four);
+  const state = stateAt(four, 0);
+  const before = view.layout(state).main.w;
+  view.setDoc(six);
+  state.doc = six;
+  state.now = 1000;
+  assert.ok(Math.abs(view.layout(state).main.w - before) < 1e-6, 'the first frame keeps the old width');
+  state.now = 1160;
+  const middle = view.layout(state);
+  state.now = 1400;
+  const after = view.layout(state);
+  assert.ok(middle.main.w > before && middle.main.w < after.main.w, `${before} < ${middle.main.w} < ${after.main.w}`);
+  assert.equal(after.lane, Math.floor(after.lane), 'it settles on the normal whole-pixel lane width');
+  assert.equal(view.keySwitch, null);
 });

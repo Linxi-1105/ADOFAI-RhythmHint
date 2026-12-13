@@ -57,7 +57,6 @@ public sealed class LevelPlansTests
         {
             plans.AddReferences(v, files);
             var k = v.Fingering.Keys;
-            Assert.Same(plans.Automatic(k), v.Standard);
             Assert.Equal(k == 4 ? 3 : 1, v.AdditionalReferences.Count);
             Assert.Equal(k == 4, v.AdditionalReferences.ContainsKey("accentRegular"));
             Assert.Equal(k == 4, v.AdditionalReferences.ContainsKey("accentHigh"));
@@ -69,12 +68,11 @@ public sealed class LevelPlansTests
         var script = new EditorSession
         {
             Fingering = variants[0].Fingering,
-            Standard = variants[0].Standard,
             AdditionalReferences = variants[0].AdditionalReferences,
             Variants = variants.Skip(1).ToArray(),
         }.ToScript();
         var json = JObject.Parse(script[script.IndexOf('{')..(script.LastIndexOf('}') + 1)]);
-        Assert.Equal(new[] { "standard", "accentRegular", "accentHigh", "file:4K.json" },
+        Assert.Equal(new[] { "accentRegular", "accentHigh", "file:4K.json" },
             ((JObject)json["references"]!).Properties().Select(p => p.Name));
         Assert.NotNull(json["references"]!["file:4K.json"]);
         Assert.NotNull(json["variants"]![0]!["references"]!["file:6K.json"]);

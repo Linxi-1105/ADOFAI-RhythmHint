@@ -180,7 +180,6 @@ if (sessionFolder != null)
         FileName = fingering.SuggestedFileName(),
         SaveFolder = Path.Combine(sessionFolder, "Fingerings"),
         Language = "zh-Hans",
-        Standard = main.Standard,
         AdditionalReferences = main.AdditionalReferences,
         Beats = grid.Lines,
         Tempo = BeatGrid.MusicalTempo(speeds, crotchet).ConvertAll(t => (t.Time, 60 / t.SecondsPerBeat)),

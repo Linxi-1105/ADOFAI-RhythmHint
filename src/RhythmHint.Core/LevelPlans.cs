@@ -34,8 +34,8 @@ public sealed class LevelPlans
 
     public void AddReferences(SessionVariant variant, IEnumerable<FingeringCandidate> files)
     {
+        // 2026-12-13 用户：没有标准排键了，编辑器不再对照不带强弱拍的那一份
         var keys = variant.Fingering.Keys;
-        variant.Standard = For(AccentStrength.Off, keys);
         var refs = variant.AdditionalReferences;
         if (keys == Lanes.Count)
         {

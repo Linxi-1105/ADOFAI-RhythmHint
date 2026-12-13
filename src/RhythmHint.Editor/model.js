@@ -111,8 +111,8 @@
     return notes;
   }
 
+  // 2026-12-13 起没有标准排法：旧会话里的 standard 不再读出，编辑器不显示这一列
   const referenceStyles = new Map([
-    ['standard', ['col.standard', '#8fd3ff']],
     ['accentRegular', ['col.accentRegular', '#9cdaa9']], ['accentHigh', ['col.accentHigh', '#ffd08f']],
     // 已保存的旧会话仍可读出当时的参考，不再用它们生成新手序。
     ['alternate', ['col.alternate', '#ffd08f']],
@@ -126,7 +126,7 @@
 
   function emptyExtras() {
     return { keyLabels: ['D', 'F', 'J', 'K'], keyChoices: [], refs: Object.create(null), beats: [], tempo: [], path: [], fx: null,
-      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, sessionId: '', hitSound: '', fromGame: false, level: false };
+      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, arrowNotes: false, sessionId: '', hitSound: '', fromGame: false, level: false };
   }
 
   /**
@@ -231,6 +231,7 @@
       // 选文件夹时从哪打开：游戏装在浏览器不让写的地方时，Mod 让编辑器存到文档里的中转文件夹
       saveStartIn: s.saveStartIn === 'documents' ? 'documents' : '',
       roundNotes: s.roundNotes === true,
+      arrowNotes: s.arrowNotes === true, // 游戏用箭头音符（2.0.0 起的 Mod 才写，旧会话没有就照 roundNotes）
     };
   }
 
@@ -570,20 +571,6 @@
 
   // ---------- 参考信息 ----------
 
-  /** 同一条轨道在 window 秒内连按两下的音符（两边都标出来）。 */
-  function jacks(doc, window) {
-    const last = new Array(doc.keys).fill(null);
-    const out = new Set();
-    for (const n of doc.notes) {
-      for (const [lane] of n.lanes) {
-        const prev = last[lane];
-        if (prev && n.start - prev.start < window - 1e-6) { out.add(n.id); out.add(prev.id); }
-        last[lane] = n;
-      }
-    }
-    return out;
-  }
-
   const FRACTIONS = [[1, 1], [1, 2], [1, 3], [1, 4], [1, 6], [1, 8], [1, 12], [1, 16], [1, 24], [1, 32], [2, 1], [3, 2], [3, 4], [3, 8], [2, 3]];
 
   /** 某个时间的一拍多少秒。 */
@@ -622,10 +609,10 @@
   }
 
   /** auto：自动补齐的音符有几个（来源，看过了也照样算；还要检查几处看 reviewList）。 */
-  function stats(doc, jackSet) {
+  function stats(doc) {
     let changed = 0, auto = 0;
     doc.notes.forEach(n => { if (isChanged(n)) changed++; if (n.filled) auto++; });
-    return { notes: doc.notes.length, changed, auto, jacks: jackSet ? jackSet.size : 0 };
+    return { notes: doc.notes.length, changed, auto };
   }
 
   const isChanged = n => noteKey(n.lanes) !== noteKey(n.orig);
@@ -646,13 +633,12 @@
     return count;
   }
 
-  /** 待检查的位置（音符 id，按顺序）：还要检查的自动补齐音符（连着的一段只算一处，跳到开头）和连按。 */
-  function reviewList(doc, jackSet) {
+  /** 待检查的位置（音符 id，按顺序）：还要检查的自动补齐音符，连着的一段只算一处，跳到开头。 */
+  function reviewList(doc) {
     const ids = [];
     let last = false;
     for (const n of doc.notes) {
       if (n.auto && !last) ids.push(n.id);
-      else if (!n.auto && jackSet && jackSet.has(n.id)) ids.push(n.id);
       last = n.auto;
     }
     return ids;
@@ -900,7 +886,7 @@
 
   return {
     FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
-    defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, jacks, noteValue, secondsPerBeat, stats, refLanes, laneKey,
+    defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, noteValue, secondsPerBeat, stats, refLanes, laneKey,
     referenceName, referenceColor,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,
     baseFor, baseOf, fileDraftId,

@@ -9,7 +9,6 @@
     const doc = state.doc;
     if (!doc) return;
     M.markReview(doc); // 改过的自动补齐音符不再待检查（撤销回去又算）
-    state.jacks = M.jacks(doc, prefs.jackMs / 1000);
     App.renderHeader();
     renderInspector();
     if (App.openPanel === 'file') App.renderFilePanel();
@@ -165,15 +164,8 @@
     if (M.confirm(notes)) edited(false);
   }
 
-  /** 需要检查的：还要检查的自动补齐音符（一段只算一处，跳到这一段的开头）和连按。 */
-  function checkList() { return M.reviewList(state.doc, state.jacks); }
-  function countJackPairs() {
-    let count = 0;
-    const doc = state.doc;
-    for (let i = 1; i < doc.notes.length; i++)
-      if (state.jacks.has(doc.notes[i].id) && state.jacks.has(doc.notes[i - 1].id)) count++;
-    return count;
-  }
+  /** 需要检查的：还要检查的自动补齐音符（一段只算一处，跳到这一段的开头）。连按提醒 2026-12-13 用户去掉了。 */
+  function checkList() { return M.reviewList(state.doc); }
 
   /**
    * 下一处待检查：从选中的音符往后找，到尾了从头再来；没选中时从画面上的位置往后找
@@ -236,7 +228,6 @@
         + (tags.length ? '<dt>' + esc(state.t('insp.source')) + '</dt><dd>' + tags.join(' ') + '</dd>' : '')
         + '</dl>';
       if (one.auto) html += '<div class="note-callout warn">' + esc(state.t('insp.autoNote')) + '</div>'; // 还要检查时才提醒
-      if (state.jacks.has(one.id)) html += '<div class="note-callout danger">' + esc(state.t('insp.jackNote', prefs.jackMs)) + '</div>';
       const cls = one.lanes.length > 2 ? ' c3' : one.lanes.length > 1 ? ' c2' : '';
       html += '<div><div class="hint" style="margin-bottom:6px">' + esc(one.lanes.length > 1 ? state.t('insp.lanesHint', one.lanes.length) : state.t('insp.lanes')) + '</div>'
         + '<div class="lanes" style="grid-template-columns:repeat(' + doc.keys + ',1fr)">'
@@ -537,5 +528,5 @@
     renderInspector();
   }
 
-  Object.assign(App, { edited, resetView, shownLabels, renderKeymap, tellClashes, checkList, countJackPairs, nextCheck, seek, renderInspector, zoomSlider, sliderOf, applyZoom });
+  Object.assign(App, { edited, resetView, shownLabels, renderKeymap, tellClashes, checkList, nextCheck, seek, renderInspector, zoomSlider, sliderOf, applyZoom });
 })(window.EditorApp);

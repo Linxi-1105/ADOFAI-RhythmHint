@@ -150,15 +150,13 @@
           <option value="game" data-i18n="view.styleGame"></option>
           <option value="bar" data-i18n="view.styleBar"></option>
           <option value="round" data-i18n="view.styleRound"></option>
+          <option value="arrow" data-i18n="view.styleArrow"></option>
         </select></div>
       <label class="switch line"><input type="checkbox" id="vBeats" checked><i></i><span data-i18n="view.beats"></span></label>
       <label class="switch line"><input type="checkbox" id="vWave" checked><i></i><span data-i18n="view.wave"></span></label>
       <label class="switch line"><input type="checkbox" id="vGaps" checked><i></i><span data-i18n="view.gaps"></span></label>
       <label class="switch line"><input type="checkbox" id="vGhost" checked><i></i><span data-i18n="view.ghost"></span></label>
-      <label class="switch line"><input type="checkbox" id="vTrack" checked><i></i><span><span data-i18n="view.track"></span> <span class="tag exp" data-i18n="view.experimental"></span></span></label>
-      <label class="field"><span data-i18n="view.jack"></span>
-        <div class="slider"><input type="range" id="jackMs" min="50" max="300" step="5" value="150"><output id="jackOut">150</output></div>
-        <small class="muted" data-i18n="view.jackHint"></small></label>
+      <label class="switch line"><input type="checkbox" id="vTrack" checked><i></i><span><span data-i18n="view.track"></span></span></label>
     </div>
 
     <div class="drawer-body" data-panel-body="keys">
@@ -249,6 +247,7 @@
 <script src="dropdown.js"></script>
 <script src="model.js"></script>
 <script src="audio.js"></script>
+<script src="arrow.js"></script>
 <script src="view.js"></script>
 <script src="trackfx.js"></script>
 <script src="track.js"></script>

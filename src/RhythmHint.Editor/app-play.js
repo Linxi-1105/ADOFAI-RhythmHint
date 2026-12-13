@@ -131,7 +131,7 @@
     renderReferencePager();
     App.drawExternalTrack?.(state.time);
     // 卡片藏起来时不画：画布大小是 0，轨道预览会每帧重新量尺寸
-    if (prefs.track && state.doc && !$('trackCard').hidden) track.draw(state.time, state.t('view.track'), state.t('view.experimental'));
+    if (prefs.track && state.doc && !$('trackCard').hidden) track.draw(state.time, state.t('view.track'));
     drawMinimap();
     requestAnimationFrame(frame);
   }

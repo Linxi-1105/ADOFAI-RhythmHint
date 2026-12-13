@@ -63,7 +63,7 @@ test('a shared file for the level that is open keeps its music, track, beat line
   assert.equal(h.audio.loads.at(-1).url.replace(/\?.*$/, ''), s.audio.file, 'the music is loaded again');
   assert.equal(doc.path.length, game.path.length);
   assert.equal(doc.beats.length, game.beats.length);
-  assert.equal(doc.refs.standard.size, game.refs.standard.size);
+  assert.equal(doc.refs.accentRegular.size, game.refs.accentRegular.size);
   assert.equal(h.el('trackCard').hidden, false, 'the track preview stays');
   assert.equal(doc.sessionId, '', 'its draft is kept apart from the level\'s own');
   assert.ok(h.el('fKeys').querySelector('button[data-keys="4"]').disabled, 'a file has one key count');

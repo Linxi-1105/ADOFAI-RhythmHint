@@ -75,10 +75,11 @@ test('every text, title and placeholder on the page is filled in and follows the
   assert.equal(h.el('undoBtn').title, '撤销（Ctrl+Z）');
 });
 
-/** 参考排法「强弱拍 · 中」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
+/** 参考排法「强弱拍 · 中」把单押都排在第 0 轨（和当前手序不一样）、「高力度」和当前手序一样的会话。 */
 function withAccent() {
   const s = session();
   s.references.accentRegular = s.references.accentRegular.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
+  s.references.accentHigh = s.fingering.notes;
   return s;
 }
 
@@ -96,7 +97,7 @@ test('the reference panel applies a style to the selection or to the whole song'
   assert.ok(hasToast(h, 'toast.applied', 1));
   h.document.querySelector('[data-apply="accentRegular"][data-scope="all"]').click(); // 整首：先问一下
   assert.ok(doc.notes.filter(n => n.lanes.length === 1).every(n => lanesOf(n)[0] === 0));
-  h.document.querySelector('[data-apply="standard"][data-scope="all"]').click();
+  h.document.querySelector('[data-apply="accentHigh"][data-scope="all"]').click();
   assert.deepEqual(allLanes(doc), Array.from(doc.notes, n => Array.from(n.orig, l => l[0])));
 });
 
@@ -139,7 +140,7 @@ test('the reference columns can be hidden, and that is remembered', () => {
   h.frames(2);
   assert.equal(h.t.state.show.accentRegular, false);
   assert.equal(h.document.querySelector('[data-show-ref="accentRegular"]').checked, false);
-  assert.equal(h.t.state.show.standard, true);
+  assert.equal(h.t.state.show.accentHigh, true);
 });
 
 test('installed files and additional algorithms have independent switches and undoable selection actions', () => {

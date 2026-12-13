@@ -66,7 +66,6 @@
     'file.statNotes': ['音符', '音符', 'Notes', '노트', 'ノーツ'],
     'file.statChanged': ['已修改', '已修改', 'Changed', '수정', '変更'],
     'file.statAuto': ['自动补齐', '自動補齊', 'Auto-filled', '자동 보완', '自動補完'],
-    'file.statJacks': ['连按', '連按', 'Jacks', '연타', '連打'],
     'file.title': ['手序信息', '手序資訊', 'Fingering', '운지 정보', '運指情報'],
     'file.level': ['曲目信息', '曲目資訊', 'Song', '곡 정보', '曲情報'],
 
@@ -96,14 +95,12 @@
     'view.styleGame': ['与游戏一致', '與遊戲一致', 'Same as in game', '게임과 동일', 'ゲームと同じ'],
     'view.styleBar': ['横条', '橫條', 'Bars', '막대', 'バー'],
     'view.styleRound': ['圆形', '圓形', 'Round', '원형', '丸'],
+    'view.styleArrow': ['箭头', '箭頭', 'Arrows', '화살표', '矢印'],
     'view.beats': ['节拍线', '節拍線', 'Beat lines', '박자선', '拍線'],
     'view.wave': ['波形', '波形', 'Waveform', '파형', '波形'],
     'view.gaps': ['间隔标注', '間隔標註', 'Gap labels', '간격 표시', '間隔の表示'],
     'view.ghost': ['显示原位置', '顯示原位置', 'Show original lanes', '원래 위치 표시', '元の位置を表示'],
     'view.track': ['轨道预览', '軌道預覽', 'Track preview', '트랙 미리보기', 'トラックプレビュー'],
-    'view.experimental': ['试验性', '試驗性', 'Experimental', '시험적', '試験的'],
-    'view.jack': ['连按提醒（毫秒）', '連按提醒（毫秒）', 'Jack warning (ms)', '연타 경고 (ms)', '連打の警告（ミリ秒）'],
-    'view.jackHint': ['同一按键在此时间内连按两次时标红', '同一按鍵在此時間內連按兩次時標紅', 'Marks the same key pressed twice within this time', '같은 키를 이 시간 안에 두 번 누르면 빨갛게 표시', '同じキーをこの時間内に 2 回押すと赤く表示'],
 
     'keys.custom': ['键位设置', '鍵位設定', 'Key bindings', '키 설정', 'キー設定'],
     'keys.customHint': ['点击轨道后按下新键，与其他轨道重复时自动互换。默认与游戏键位一致。', '點擊軌道後按下新鍵，與其他軌道重複時自動互換。預設與遊戲鍵位一致。', 'Click a lane, then press the new key; lanes that clash swap keys. Defaults to your in-game keys.', '레인을 클릭한 뒤 새 키를 누르세요. 겹치는 레인과는 서로 바뀝니다. 기본값은 게임 키와 같습니다.', 'レーンをクリックして新しいキーを押してください。重なったレーンとは入れ替わります。初期値はゲームのキーと同じです。'],
@@ -159,7 +156,6 @@
     'insp.revert': ['还原', '還原', 'Revert', '되돌리기', '元に戻す'],
     'insp.next': ['下一处待检查', '下一處待檢查', 'Next to review', '다음 검토할 곳', '次の要確認箇所'],
     'insp.autoNote': ['谱面更新后此处与原手序不一致，已暂用自动排键，请检查。', '譜面更新後此處與原手序不一致，已暫用自動排鍵，請檢查。', 'This part no longer matches the fingering after a chart update and uses auto fingering for now. Please review it.', '채보 업데이트 후 이 부분이 기존 운지와 맞지 않아 자동 운지를 사용 중입니다. 확인해 주세요.', '譜面の更新でこの部分が以前の運指と一致しないため、自動運指を使用しています。確認してください。'],
-    'insp.jackNote': ['同一按键 {0} 毫秒内连按两次', '同一按鍵 {0} 毫秒內連按兩次', 'Same key twice within {0} ms', '같은 키를 {0}ms 안에 두 번', '同じキーを {0} ミリ秒以内に 2 回'],
 
     'tr.play': ['播放（空格）', '播放（空白鍵）', 'Play (Space)', '재생 (Space)', '再生（Space）'],
     'tr.pause': ['暂停（空格）', '暫停（空白鍵）', 'Pause (Space)', '일시 정지 (Space)', '一時停止（Space）'],
@@ -184,7 +180,6 @@
     'empty.body': ['在游戏中按 F8 → 专属手序 → 编辑本关手序即可打开当前关卡；也可从左侧历史继续编辑，或打开他人分享的手序文件。', '在遊戲中按 F8 → 專屬手序 → 編輯本關手序即可開啟目前關卡；也可從左側歷史繼續編輯，或開啟他人分享的手序檔案。', "In the game, press F8 → Custom fingering → Edit this level's fingering to open the current level. You can also continue from History on the left or open a shared fingering file.", '게임에서 F8 → 전용 운지 → 이 레벨 운지 편집을 누르면 현재 레벨이 열립니다. 왼쪽 기록에서 이어서 편집하거나 공유받은 운지 파일을 열 수도 있습니다.', 'ゲームで F8 → 専用運指 → このレベルの運指を編集 を押すと現在のレベルが開きます。左の履歴から再開したり、共有された運指ファイルを開いたりすることもできます。'],
 
     'col.current': ['当前手序', '目前手序', 'Current', '현재 운지', '現在の運指'],
-    'col.standard': ['标准', '標準', 'Standard', '표준', '標準'],
     'col.accentRegular': ['强弱拍 · 中', '強弱拍 · 中', 'Accents · Medium', '강약박 · 중간', '強弱拍 · 中'],
     'col.accentHigh': ['强弱拍 · 高力度', '強弱拍 · 高強度', 'Accents · High', '강약박 · 강하게', '強弱拍 · 強め'],
     'col.steady': ['按拍分手', '按拍分手', 'Hands by beat', '박자별 손 배정', '拍で手を分ける'],
@@ -196,7 +191,6 @@
     'col.alternate': ['交替优先', '交替優先', 'Alternate first', '교대 우선', '交互優先'],
     'col.left': ['左手', '左手', 'Left', '왼손', '左手'],
     'col.right': ['右手', '右手', 'Right', '오른손', '右手'],
-    'gap.jack': ['连按', '連按', 'jack', '연타', '連打'],
 
     'save.pickTitle': ['选择手序文件夹', '選擇手序資料夾', 'Choose the fingering folder', '운지 폴더 선택', '運指フォルダーを選択'],
     'save.pickBody': ['首次保存需选择游戏的手序文件夹，之后将直接保存至：', '首次儲存需選擇遊戲的手序資料夾，之後將直接儲存至：', "Choose the game's fingering folder once; later saves go straight to:", '처음 한 번 게임의 운지 폴더를 선택하면 이후에는 바로 저장됩니다:', '初回のみゲームの運指フォルダーを選択してください。以後は直接保存されます：'],

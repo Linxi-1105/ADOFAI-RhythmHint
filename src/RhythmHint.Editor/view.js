@@ -1,6 +1,6 @@
 /* 手序编辑器的谱面画布：时间从下往上走，判定线在下面（和游戏里音符往下落一样）。
- * 左边是标准排法，中间是当前手序，右边是已打开的参考（与当前手序相同处压暗），
- * 中间那列的音符和判定处（横条的接收器、圆形的判定圈）照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
+ * 中间是当前手序，右边是已打开的参考（与当前手序相同处压暗），
+ * 中间那列的音符和判定处（横条和箭头的接收器、圆形的判定圈）照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
  * 只负责画和点中了什么，改动由 app.js 做。 */
 (function (root) {
   'use strict';
@@ -9,7 +9,7 @@
     single: '#f57829', double: '#3d9ee0', multi: '#b273f2',
     frame: '#17181c', header: '#1b1d22', border: '#2b2e35', divider: '#24262c', gutter: '#151519',
     text: '#e9ebef', text2: '#b3b8c2', text3: '#7d838e',
-    accent: '#f57829', warn: '#f2c14e', danger: '#ef5b5b', ok: '#4cc38a', standard: '#8fd3ff', alternate: '#ffd08f', dot: 'rgba(255,255,255,0.05)',
+    accent: '#f57829', warn: '#f2c14e', danger: '#ef5b5b', ok: '#4cc38a', alternate: '#ffd08f', dot: 'rgba(255,255,255,0.05)',
   };
   const FONT = '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans", "Malgun Gothic", system-ui, sans-serif';
   const MONO = '"Cascadia Mono", Consolas, ui-monospace, monospace';
@@ -23,6 +23,8 @@
     judgeLine: '#474752', judgeFill: '#29292e', judgeRim: '#80808c', judgeInner: '#52525c', ballShadow: 'rgba(0,0,0,0.75)',
   };
   const FLASH_MS = 180; // LaneView.FlashSeconds
+  const KEY_SWITCH_MS = 320; // 换键数时轨道宽度的过渡时长
+  const REDUCE_MOTION = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const DOT_STEP = 22; // 背景点阵的间距（CSS 像素）
 
   function hexToRgb(hex) {
@@ -66,6 +68,8 @@
     }
 
     setDoc(doc) {
+      // 换了键数（2026-12-13 用户：切换 4K、6K、8K 加过渡动画）：从原来这一列的宽度缓动过去，见 keySwitchLane
+      if (this.doc && doc && this.doc.keys !== doc.keys && this.geom && !REDUCE_MOTION) this.keySwitch = { width: this.geom.main.w, t0: null, ease: 0 };
       this.doc = doc;
       this.referenceTracks = new Map();
       if (!doc) return;
@@ -96,32 +100,31 @@
     /** 各列紧挨着排成一块面板，在抽屉和检查器之间居中。 */
     layout(state) {
       const keys = this.doc ? this.doc.keys : 4;
-      const showStd = state.show.standard && this.referenceTracks.has('standard');
-      const rightRefs = Array.from(this.referenceTracks.keys()).filter(id => id !== 'standard' && state.show[id]);
+      const rightRefs = Array.from(this.referenceTracks.keys()).filter(id => state.show[id]);
       const refPad = 0, mainPad = 0, ruler = 56, wave = state.show.wave && state.waveform ? 30 : 0, gaps = state.show.gaps ? 84 : 0; // 没有波形数据就不留这一列
       const left = state.leftInset, right = this.w - state.rightInset;
       // 轨道宽度按窗口高度定；左右放不下（抽屉和检查器都开着、窗口又不宽）就收窄
       const minRefWidth = Math.max(72, keys * Math.round(28 * state.refScale));
       const space = right - left - 24 - ruler - wave - gaps - keys * 28;
-      const capacity = Math.max(1, Math.floor(space / minRefWidth) - (showStd ? 1 : 0));
+      const capacity = Math.max(1, Math.floor(space / minRefWidth));
       const start = Math.max(0, Math.min(state.refStart || 0, rightRefs.length - capacity));
       const visible = rightRefs.slice(start, start + capacity);
-      const refs = (showStd ? 1 : 0) + visible.length;
+      const refs = visible.length;
       const fixed = mainPad * 2 + refs * refPad * 2 + ruler + wave + gaps + 24;
-      const lane = Math.floor(Math.max(28, Math.min(64, (this.h - 200) / 8, (right - left - fixed) / (keys * (1 + refs * state.refScale)))));
+      const lane = this.keySwitchLane(Math.floor(Math.max(28, Math.min(64, (this.h - 200) / 8, (right - left - fixed) / (keys * (1 + refs * state.refScale))))), keys, state);
       const refLane = Math.max(8, Math.round(lane * state.refScale)); // 参考列和当前手序的宽度比例可调，默认一半
       const refW = keys * refLane + refPad * 2;
       const mainW = keys * lane + mainPad * 2;
       const total = ruler + wave + mainW + gaps + refs * refW;
       let x = Math.max(left + 12, left + (right - left - total) / 2);
-      const g = { lane, refLane, keys, top: 14, header: 40, playY: this.h - 150, s: lane / 68, sr: refLane / 68, round: !!state.round };
+      const style = state.noteStyle || (state.round ? 'round' : 'bar'); // 横条、圆形、箭头（app.js 的 applyNoteStyle）
+      const g = { lane, refLane, keys, top: 14, header: 40, playY: this.h - 150, s: lane / 68, sr: refLane / 68, round: style === 'round', arrow: style === 'arrow' };
       g.noteTop = g.top + g.header + 6;
       // 游戏里（1080p）轨道宽 68：判定处离面板底边 47（判定圈半径 29、下面留 18），横条（重叠式）的接收器中心也在这里
       g.bottom = g.playY + 47 * g.s;
       g.frame = { x, w: total };
       g.references = [];
       const addReference = id => { g.references.push({ id, x, w: refW, lanesX: x + refPad }); x += refW; };
-      if (showStd) addReference('standard');
       g.ruler = { x, w: ruler }; x += ruler;
       g.wave = { x, w: wave }; x += wave;
       g.main = { x, w: mainW, lanesX: x + mainPad }; x += mainW;
@@ -131,6 +134,23 @@
       visible.forEach(addReference);
       this.geom = g;
       return g;
+    }
+
+    /**
+     * 换键数的过渡：当前手序这一列的总宽从换之前的宽度缓动到新键数的宽度（三次缓出），轨道跟着变宽变窄、面板随之居中，
+     * 同游戏换键数时面板宽度的过渡（PanelMotion）；draw 里同时让新的音符从压暗中显出来。过渡完了返回 target。
+     */
+    keySwitchLane(target, keys, state) {
+      const sw = this.keySwitch;
+      if (!sw) return target;
+      if (sw.t0 === null) sw.t0 = state.now; // 从换完后画的第一帧起算
+      const p = Math.min(1, Math.max(0, (state.now - sw.t0) / KEY_SWITCH_MS));
+      if (p >= 1) {
+        this.keySwitch = null;
+        return target;
+      }
+      sw.ease = 1 - Math.pow(1 - p, 3);
+      return (sw.width + (target * keys - sw.width) * sw.ease) / keys;
     }
 
     yAt(t, state) { return this.geom.playY - (t - state.time) * state.pxPerSec; }
@@ -148,7 +168,7 @@
       if (x >= g.ruler.x && x < g.wave.x + g.wave.w && y > g.noteTop && y < g.bottom) return { kind: 'ruler', time: this.timeAt(y, state) };
       if (x < g.main.x || x > g.main.x + g.main.w || y < g.noteTop || y > g.bottom) return { kind: 'outside' };
       const lane = this.laneAt(x);
-      const t = this.timeAt(y, state), tol = Math.max(10, (g.round ? 25 : 8) * g.s) / state.pxPerSec;
+      const t = this.timeAt(y, state), tol = Math.max(10, (g.round || g.arrow ? 25 : 8) * g.s) / state.pxPerSec;
       let best = null, bestD = Infinity;
       for (let i = this.firstVisible(t - tol - 0.001); i < doc.notes.length && doc.notes[i].time <= t + tol; i++) {
         const n = doc.notes[i];
@@ -178,6 +198,10 @@
       this.drawFrame(state);
       for (const col of geo.references) this.drawReference(col, col.id, state, t0, t1);
       this.drawMain(state, t0, t1);
+      if (this.keySwitch) { // 换键数的过渡：新键数的这一列从压暗中显出来
+        g.fillStyle = 'rgba(18,18,20,' + (0.75 * (1 - this.keySwitch.ease)).toFixed(3) + ')';
+        g.fillRect(geo.main.x, geo.noteTop - 6, geo.main.w, geo.bottom - geo.noteTop + 6);
+      }
       this.drawRuler(state, t0, t1);
       if (geo.wave.w) this.drawWave(state);
       if (geo.gaps.w) this.drawGaps(state, t0, t1);
@@ -235,7 +259,7 @@
       for (const col of [geo.ruler, geo.wave, geo.gaps]) if (col.w) { g.fillStyle = COLORS.gutter; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
       g.fillStyle = COLORS.divider;
       g.fillRect(x, bodyY - 1, w, 1);
-      const edges = [geo.main.x, geo.main.x + geo.main.w, ...geo.references.map(c => c.id === 'standard' ? c.x + c.w : c.x)];
+      const edges = [geo.main.x, geo.main.x + geo.main.w, ...geo.references.map(c => c.x)];
       for (const e of edges) if (e) g.fillRect(Math.round(e), bodyY, 1, h - geo.header);
       g.restore();
 
@@ -272,9 +296,15 @@
         title(col, root.FingeringModel.referenceName(col.id, state.t), root.FingeringModel.referenceColor(col.id));
     }
 
-    /** 游戏里一个音符（横条或圆形）：x 是这条轨道的左边，lw 轨道宽，s 是相对 1080p 的缩放。 */
-    gameNote(x, lw, s, y, color) {
+    /** 游戏里一个音符（横条、圆形或箭头）：x 是这条轨道的左边，lw 轨道宽，s 是相对 1080p 的缩放，lane 定箭头的方向。 */
+    gameNote(x, lw, s, y, color, lane) {
       const g = this.g;
+      if (this.geom.arrow) {
+        // 同游戏 LaneView：箭头边长 60、白边 3（1080p、4K 轨道宽 68 时）
+        const size = 60 * s, cx = x + lw / 2;
+        root.ArrowSprites.draw(g, 'note', root.ArrowSprites.direction(this.geom.keys, lane), color, cx, y, size, 3 * s, this.dpr);
+        return { x: cx - size / 2, y: y - size / 2, w: size, h: size, round: true, arrow: true, s };
+      }
       if (this.geom.round) {
         const r = 25 * s, rim = Math.max(1, 3 * s), cx = x + lw / 2;
         g.fillStyle = GAME.ballShadow;
@@ -305,11 +335,11 @@
       return { x: bx, y: y - h / 2, w, h, round: false, s };
     }
 
-    /** 游戏里的长按尾巴（横条：半宽、六成透明；圆形：和球一样宽的胶囊）。 */
+    /** 游戏里的长按尾巴（横条：半宽、六成透明；圆形：和球一样宽的胶囊；箭头：比箭头窄的胶囊，半宽 19）。 */
     gameHold(x, lw, s, y, y1, color) {
       const g = this.g;
-      if (this.geom.round) {
-        const r = 25 * s, rim = Math.max(1, 3 * s), w = 2 * (r - rim / 2), cx = x + lw / 2;
+      if (this.geom.round || this.geom.arrow) {
+        const r = (this.geom.arrow ? 19 : 25) * s, rim = Math.max(1, 3 * s), w = 2 * (r - rim / 2), cx = x + lw / 2;
         const top = y1 - w / 2, h = y - top, radius = Math.min(w, h) / 2;
         roundRect(g, cx - w / 2, top, w, h, radius);
         g.fillStyle = mixColor(color, GAME.panel, 0.55);
@@ -368,7 +398,7 @@
      */
     clipBottom(s) {
       const geo = this.geom;
-      return geo.round ? geo.bottom : geo.playY + 12 * s;
+      return geo.round || geo.arrow ? geo.bottom : geo.playY + 12 * s;
     }
 
     /** 编辑器自己的标记画在音符外面一圈：选中（白色、轻轻呼吸）、连按（红）、自动补齐（黄虚线）。 */
@@ -406,7 +436,7 @@
         const y = this.yAt(r.time, state), color = colorOf(r);
         g.globalAlpha = differs ? 1 : 0.22;
         for (const [lane, hold] of r.lanes) if (hold > 0) this.gameHold(col.lanesX + lane * lw, lw, s, y, this.yAt(r.time + hold, state), color);
-        for (const [lane] of r.lanes) this.gameNote(col.lanesX + lane * lw, lw, s, y, color);
+        for (const [lane] of r.lanes) this.gameNote(col.lanesX + lane * lw, lw, s, y, color, lane);
       }
       g.globalAlpha = 1;
       g.restore();
@@ -421,8 +451,9 @@
       const g = this.g, geo = this.geom, doc = this.doc, lw = geo.lane, col = geo.main, s = geo.s, width = lw * geo.keys;
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
 
-      // 判定处：横条样式先画命中光柱（从接收器往上淡出）再画接收器，圆形样式是判定圈；音符压在上面（同游戏）
-      if (!geo.round) {
+      // 判定处：横条样式先画命中光柱（从接收器往上淡出）再画接收器，圆形样式是判定圈，箭头样式是空心箭头接收器；音符压在上面（同游戏）
+      if (geo.arrow) this.drawArrowReceptors(state);
+      else if (!geo.round) {
         for (let lane = 0; lane < geo.keys; lane++) {
           const f = state.flash[lane], a = f ? 1 - (state.now - f.t) / FLASH_MS : 0;
           if (a <= 0) continue;
@@ -460,6 +491,13 @@
           g.strokeStyle = 'rgba(255,255,255,0.35)';
           for (const [lane] of n.orig) {
             if (lanes.some(l => l[0] === lane)) continue;
+            if (geo.arrow) { // 箭头没有现成的虚线路径：画一圈半透明的轮廓
+              const alpha = g.globalAlpha;
+              g.globalAlpha = alpha * 0.35;
+              root.ArrowSprites.draw(g, 'ring', root.ArrowSprites.direction(geo.keys, lane), '#ffffff', col.lanesX + lane * lw + lw / 2, y, 60 * s, Math.max(1, 2 * s), this.dpr);
+              g.globalAlpha = alpha;
+              continue;
+            }
             if (geo.round) {
               g.beginPath();
               g.arc(col.lanesX + lane * lw + lw / 2, y, 25 * s, 0, Math.PI * 2);
@@ -470,8 +508,8 @@
         }
       }
 
-      // 圆形样式从远到近画（近的压在上面），和游戏一样
-      const order = geo.round ? heads.slice().reverse() : heads;
+      // 圆形、箭头样式从远到近画（近的压在上面），和游戏一样
+      const order = geo.round || geo.arrow ? heads.slice().reverse() : heads;
       for (const [n, lanes] of order) {
         const y = this.yAt(n.time, state), color = colorOf({ lanes });
         const selected = state.selection.has(n.id), hover = state.hover === n.id;
@@ -488,10 +526,15 @@
         for (let k = 0; k < lanes.length; k++) {
           const to = col.lanesX + lanes[k][0] * lw;
           const start = from ? col.lanesX + from[k] * lw : to;
-          const box = this.gameNote(start + (to - start) * ease, lw, s, y, color);
+          const box = this.gameNote(start + (to - start) * ease, lw, s, y, color, lanes[k][0]);
           if (hover && !selected) {
             g.fillStyle = 'rgba(255,255,255,0.18)';
-            if (box.round) { g.beginPath(); g.arc(box.x + box.w / 2, y, box.w / 2, 0, Math.PI * 2); g.fill(); }
+            if (box.arrow) {
+              const alpha = g.globalAlpha;
+              g.globalAlpha = alpha * 0.18;
+              root.ArrowSprites.draw(g, 'fill', root.ArrowSprites.direction(geo.keys, lanes[k][0]), '#ffffff', box.x + box.w / 2, y, box.w, 0, this.dpr);
+              g.globalAlpha = alpha;
+            } else if (box.round) { g.beginPath(); g.arc(box.x + box.w / 2, y, box.w / 2, 0, Math.PI * 2); g.fill(); }
             else { roundRect(g, box.x, box.y, box.w, box.h, 4 * s); g.fill(); }
           }
           if (selected) {
@@ -500,8 +543,7 @@
             g.shadowBlur = 12;
             this.mark(box, 'rgba(255,255,255,' + (0.72 + 0.28 * Math.sin(state.now / 260)) + ')', false, 2); // 选中的轻轻呼吸
             g.restore();
-          } else if (state.jacks.has(n.id)) this.mark(box, COLORS.danger, false, 2);
-          else if (n.auto) this.mark(box, COLORS.warn, true, 1.5);
+          } else if (n.auto) this.mark(box, COLORS.warn, true, 1.5);
         }
         g.globalAlpha = 1;
         if (n.orig.map(l => l[0]).join() !== lanes.map(l => l[0]).join()) {
@@ -553,6 +595,37 @@
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText(labels[lane] || String(lane + 1), x + w / 2, y + h + 2 * s + size * 0.7, w - 2);
+      }
+    }
+
+    /**
+     * 箭头样式的判定区（同游戏 LaneView.DrawReceptors）：一条细线串起各条轨道的接收器（空心箭头，边长 66、轮廓粗 3，方向同音符），
+     * 按键时底色变亮、轮廓变白，命中时整个染上音符颜色、轮廓往外扩一下；键名写在接收器中间。
+     */
+    drawArrowReceptors(state) {
+      const g = this.g, geo = this.geom, s = geo.s, lw = geo.lane, col = geo.main, keys = geo.keys, A = root.ArrowSprites;
+      const labels = state.labels || this.doc.keyLabels, size = 66 * s, rim = 3 * s, font = Math.max(9, Math.round(15 * s));
+      g.fillStyle = GAME.judgeLine;
+      g.fillRect(col.lanesX, geo.playY - s, lw * keys, 2 * s);
+      const alpha = g.globalAlpha;
+      for (let lane = 0; lane < keys; lane++) {
+        const cx = col.lanesX + lane * lw + lw / 2, cy = geo.playY, deg = A.direction(keys, lane);
+        const lit = state.press[lane] !== undefined && state.now - state.press[lane] < 140;
+        const f = state.flash[lane], a = f ? Math.max(0, 1 - (state.now - f.t) / FLASH_MS) : 0;
+        A.draw(g, 'fill', deg, lit ? GAME.keyFillLit : GAME.judgeFill, cx, cy, size, rim, this.dpr);
+        A.draw(g, 'ring', deg, lit ? '#ffffff' : GAME.judgeRim, cx, cy, size, rim, this.dpr);
+        if (a > 0) {
+          g.globalAlpha = alpha * 0.55 * a;
+          A.draw(g, 'fill', deg, f.color, cx, cy, size, rim, this.dpr);
+          g.globalAlpha = alpha * a;
+          A.draw(g, 'ring', deg, f.color, cx, cy, size, rim, this.dpr, 1 + 0.3 * (1 - a));
+          g.globalAlpha = alpha;
+        }
+        g.fillStyle = GAME.keyText;
+        g.font = '700 ' + font + 'px ' + FONT;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(labels[lane] || String(lane + 1), cx, cy + 1, size * 0.64);
       }
     }
 
@@ -697,13 +770,12 @@
         const y = (ya + yb) / 2;
         if (lastY - y < 13) continue;
         lastY = y;
-        const la = lanesOf(a, state), lb = lanesOf(b, state);
-        const gap = b.start - a.start, jack = state.jacks.has(a.id) && state.jacks.has(b.id) && la.some(x => lb.some(z => z[0] === x[0]));
-        g.fillStyle = jack ? COLORS.danger : COLORS.text3;
-        g.font = (jack ? '600 ' : '') + '10.5px ' + MONO;
+        const gap = b.start - a.start;
+        g.fillStyle = COLORS.text3;
+        g.font = '10.5px ' + MONO;
         const value = model.noteValue(doc, b.start, gap);
-        g.fillText(Math.round(gap * 1000) + (value ? ' · ' + value : '') + (jack ? ' ' + state.t('gap.jack') : ''), col.x + 12, y);
-        g.fillStyle = jack ? 'rgba(239,91,91,0.5)' : 'rgba(255,255,255,0.09)';
+        g.fillText(Math.round(gap * 1000) + (value ? ' · ' + value : ''), col.x + 12, y);
+        g.fillStyle = 'rgba(255,255,255,0.09)';
         g.fillRect(col.x + 5, yb + 3, 1, ya - yb - 6);
       }
       g.restore();

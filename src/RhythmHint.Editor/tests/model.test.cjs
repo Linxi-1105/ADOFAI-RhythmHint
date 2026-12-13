@@ -19,9 +19,13 @@ test('reads the session the mod writes', () => {
   assert.ok(doc.notes.length > 0 && doc.notes.length < 16, 'chords group several tiles');
   assert.equal(doc.notes.at(-1).auto, true);
   assert.equal(doc.notes[0].auto, false);
-  assert.deepEqual(Object.keys(doc.refs), ['standard', 'accentRegular', 'accentHigh']);
+  assert.deepEqual(Object.keys(doc.refs), ['accentRegular', 'accentHigh']);
   for (const ref of Object.values(doc.refs)) assert.equal(ref.size, doc.notes.length);
-  assert.deepEqual(Object.keys(M.fromSession(session(), 6).refs), ['standard']);
+  assert.deepEqual(Object.keys(M.fromSession(session(), 6).refs), []);
+  // 2026-12-13 起没有标准排法：旧版 Mod 写进会话的 standard 不再显示
+  const old = session();
+  old.references.standard = old.references.accentRegular;
+  assert.deepEqual(Object.keys(M.fromSession(old).refs), ['accentRegular', 'accentHigh']);
   assert.equal(doc.beats.length, 5);
   assert.equal(doc.path.length, 16);
   assert.equal(doc.path[0].tile, 1);
@@ -42,7 +46,6 @@ test('a session carries the other key counts and opens any of them', () => {
   assert.equal(six.fileName, 'Sample Artist - Sample Song 6K.json');
   assert.deepEqual(six.keyLabels, ['S', 'D', 'F', 'J', 'K', 'L']);
   assert.equal(six.notes.length, four.notes.length); // 提示怎么合不随键数变
-  assert.ok(six.refs.standard.size > 0);
   assert.equal(six.audio, four.audio === null ? null : six.audio); // 音乐、轨道几种键数共用
   assert.deepEqual(six.path, four.path);
   assert.equal(M.fromSession(session(), 8).keys, 4); // 会话里没有的键数：照旧打开游戏里显示的那种
@@ -53,10 +56,10 @@ test('a session carries the other key counts and opens any of them', () => {
 
 test('file references and additional styles stay with their key variant on open and import', () => {
   const data = session(), six = data.variants.find(v => v.fingering.keys === 6);
-  data.references.grouped = data.references.standard;
+  data.references.grouped = data.references.accentHigh;
   data.references['file:four.json'] = data.references.accentRegular;
-  six.references.groupedWide = six.references.standard;
-  six.references['file:six.json'] = six.references.standard;
+  six.references.groupedWide = six.fingering.notes;
+  six.references['file:six.json'] = six.fingering.notes;
   six.references['file:bad.json'] = [[six.fingering.hits[0][0], six.fingering.hits[0][0], [[6, 0]]]];
   for (const doc of [M.fromSession(data, 6), M.fromFileText(JSON.stringify(six.fingering), [data])]) {
     assert.ok(doc.refs.groupedWide.size > 0);
@@ -159,14 +162,13 @@ test('rejects files that are not fingering files', () => {
   assert.throws(() => M.fromFileText('{"format":"rhythmhint-fingering","schemaVersion":1,"hits":[[1,1,0,null]],"notes":[[1,1,[[7,0]]]]}'), e => e.code === 'badFile');
 });
 
-test('jacks and note values', () => {
+test('note values', () => {
   const doc = M.fromFileText(JSON.stringify({
     format: 'rhythmhint-fingering', schemaVersion: 1,
     hits: [[1, 1.0, 0, 90], [2, 1.125, 0, 45], [3, 1.5, 0, 90]],
     notes: [[1, 1, [[2, 0]]], [2, 2, [[2, 0]]], [3, 3, [[1, 0]]]],
   }));
   doc.tempo = [{ time: 0, bpm: 120 }];
-  assert.deepEqual([...M.jacks(doc, 0.15)].sort(), [0, 1]);
   assert.equal(M.noteValue(doc, 1.125, 0.125), '1/16');
   assert.equal(M.noteValue(doc, 1.5, 0.25), '1/8');
   assert.equal(M.noteValue(doc, 1.5, 0.375), '3/16');
@@ -176,7 +178,7 @@ test('jacks and note values', () => {
 
 test('a pseudo chord reaches the judgment line halfway between its tiles', () => {
   // 2026-11-25 用户：多押每次跟着提示准确按下，总是稍早或稍晚。几块砖合成的提示画在第一块和最后一块的正中间，
-  // 间隔、几分音符和连按照旧按第一块砖算
+  // 间隔和几分音符照旧按第一块砖算
   const doc = M.fromFileText(JSON.stringify({
     format: 'rhythmhint-fingering', schemaVersion: 1,
     hits: [[1, 1.0, 0, 90], [2, 1.025, 0, 10], [3, 1.05, 0, 10], [4, 1.5, 0, 90]],
@@ -186,8 +188,6 @@ test('a pseudo chord reaches the judgment line halfway between its tiles', () =>
   assert.equal(doc.notes[0].start, 1.0);
   assert.equal(doc.notes[1].time, 1.5);
   assert.equal(doc.notes[1].start, 1.5);
-  assert.deepEqual([...M.jacks(doc, 0.49)].sort(), []);
-  assert.deepEqual([...M.jacks(doc, 0.51)].sort(), [0, 1]);
 });
 
 test('note values follow the beat lines, not the level BPM', () => {
@@ -318,6 +318,7 @@ test('a shared file takes where to save from the game, and the level data only w
   game.saveFolder = 'C:\\Users\\A\\Documents\\RhythmHint\\Fingerings';
   game.saveStartIn = 'documents';
   game.roundNotes = true;
+  game.arrowNotes = true;
   game.audio = { file: 'recent/a.ogg', script: 'recent/a.ogg.js', offset: 0.5 };
   const friend = Object.assign(JSON.parse(JSON.stringify(game.fingering)), { author: 'Friend' });
 
@@ -330,10 +331,11 @@ test('a shared file takes where to save from the game, and the level data only w
   assert.equal(same.saveFolder, game.saveFolder);
   assert.equal(same.saveStartIn, 'documents');
   assert.equal(same.roundNotes, true);
+  assert.equal(same.arrowNotes, true);
   assert.equal(same.audio.file, 'recent/a.ogg');
   assert.equal(same.path.length, game.path.length);
   assert.equal(same.beats.length, game.beats.length);
-  assert.equal(same.refs.standard.size, game.references.standard.length);
+  assert.equal(same.refs.accentRegular.size, game.references.accentRegular.length);
   assert.deepEqual(same.keyLabels, game.keyLabels);
   assert.equal(same.meta.author, 'Friend');
   assert.equal(same.sessionId, '', 'the draft goes by the file, not the level');
@@ -480,7 +482,7 @@ test('next to review goes on from the selected note and wraps around', () => {
   // 复现：原来从画面时间往后找，跳过去时画面停在音符前 0.6 秒，下一次找到的还是它，按 N 永远停在第一处
   const doc = M.fromSession(autoSession());
   const last = doc.notes.length - 1;
-  const list = M.reviewList(doc, new Set());
+  const list = M.reviewList(doc);
   assert.deepEqual(list, [3, last]);
   assert.equal(M.nextReview(list, -1), 3);
   assert.equal(M.nextReview(list, 3), last);
@@ -501,7 +503,7 @@ test('auto-filled notes no longer need review once changed or confirmed', () => 
   assert.equal(M.confirm([b, doc.notes[0]]), 0, 'already confirmed; a note from the file needs no confirming');
   M.markReview(doc);
   assert.equal(b.auto, false, 'confirmed');
-  assert.deepEqual(M.reviewList(doc, new Set()), []);
+  assert.deepEqual(M.reviewList(doc), []);
   assert.equal(M.stats(doc).auto, 2, 'the auto-filled count stays');
 
   // 确认过的进草稿（旧版编辑器不认这一项，照样能用）
@@ -549,8 +551,8 @@ test('holds follow their key', () => {
   assert.ok(M.isChanged(doc.notes[0]));
 
   doc = chordDoc();
-  doc.refs.standard = new Map([[1, { lastTile: 2, lanes: [[1, 0], [3, 0.5]] }]]);
-  new M.History(doc).apply(M.ops.reference(doc, doc.notes, 'standard'));
+  doc.refs.accentRegular = new Map([[1, { lastTile: 2, lanes: [[1, 0], [3, 0.5]] }]]);
+  new M.History(doc).apply(M.ops.reference(doc, doc.notes, 'accentRegular'));
   assert.deepEqual(holdsOf(doc.notes[0]), [[1, 0], [3, 0.5]], 'a reference keeps its own hold on its own key');
 });
 

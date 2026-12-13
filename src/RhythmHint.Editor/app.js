@@ -10,9 +10,12 @@
     $(id).checked = state.show[key];
     $(id).addEventListener('change', e => { state.show[key] = e.target.checked; prefs[key] = e.target.checked; savePrefs(); });
   });
-  // 音符样式：默认和游戏里一样（游戏设置里的横条 / 圆形），这里也能临时换
+  // 音符样式：默认和游戏里一样（游戏设置里的横条 / 圆形 / 箭头），这里也能临时换（箭头 2026-12-13 用户加）
   function applyNoteStyle() {
-    state.round = prefs.noteStyle === 'round' || (prefs.noteStyle !== 'bar' && !!(state.doc && state.doc.roundNotes));
+    const doc = state.doc, chosen = prefs.noteStyle;
+    state.noteStyle = chosen === 'bar' || chosen === 'round' || chosen === 'arrow' ? chosen
+      : doc && doc.arrowNotes ? 'arrow' : doc && doc.roundNotes ? 'round' : 'bar';
+    state.round = state.noteStyle === 'round';
   }
   $('vStyle').value = prefs.noteStyle || 'game';
   $('vStyle').addEventListener('change', e => {
@@ -27,14 +30,6 @@
     savePrefs();
     $('trackCard').hidden = !prefs.track || !state.doc || state.doc.path.length < 2;
     App.resize();
-  });
-  $('jackMs').value = String(prefs.jackMs);
-  $('jackOut').textContent = String(prefs.jackMs);
-  $('jackMs').addEventListener('input', e => {
-    prefs.jackMs = Number(e.target.value);
-    $('jackOut').textContent = String(prefs.jackMs);
-    savePrefs();
-    App.edited(false);
   });
   $('refScale').value = String(prefs.refScale);
   $('refScaleOut').textContent = prefs.refScale + '%';
@@ -100,10 +95,10 @@
     $('fFolder').textContent = folder;
     $('changeFolder').hidden = !window.showDirectoryPicker || !doc; // 别的浏览器是下载，没有保存位置可换
     if (doc) {
-      const s = M.stats(doc, state.jacks);
+      const s = M.stats(doc);
       const stat = (n, label, hot) => '<div class="stat' + (hot ? ' hot' : '') + '"><b>' + n + '</b><span title="' + esc(label) + '">' + esc(label) + '</span></div>';
       $('fStats').innerHTML = stat(s.notes, state.t('file.statNotes')) + stat(s.changed, state.t('file.statChanged'), s.changed > 0)
-        + stat(s.auto, state.t('file.statAuto')) + stat(App.countJackPairs(), state.t('file.statJacks'));
+        + stat(s.auto, state.t('file.statAuto'));
     } else $('fStats').innerHTML = '';
     const ids = Object.keys(doc?.refs || {});
     $('refsNone').hidden = !!ids.length || !doc;

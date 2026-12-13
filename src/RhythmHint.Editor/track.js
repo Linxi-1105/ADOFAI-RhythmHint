@@ -191,8 +191,8 @@
       return this.dirIn(k) + turn * Math.PI * Math.max(0, time - p.time) / spb;
     }
 
-    /** @param badge 标题后面的小标签（轨道预览还在试验：2026-11-18 用户「所有写上实验」）。 */
-    draw(time, title, badge) {
+    /** @param title 左上角的标题（原来后面还有「试验性」小标签，2026-12-13 用户让去掉）。 */
+    draw(time, title) {
       const g = this.g;
       // 第一次画、像素比变了（拖到别的显示器）时量一次。卡片藏着（宽高为 0）时不画，也不每帧重量：
       // 卡片显示出来、大小变了时 app.js 的 ResizeObserver 会调 resize
@@ -370,17 +370,6 @@
       g.textBaseline = 'middle';
       g.textAlign = 'left';
       g.fillText(title, 12, 15);
-      if (badge) {
-        const x = 12 + g.measureText(title).width + 7;
-        g.font = '600 10px ' + FONT;
-        const w = g.measureText(badge).width + 10;
-        g.fillStyle = 'rgba(242,193,78,0.16)';
-        g.beginPath();
-        g.roundRect(x, 8, w, 14, 7);
-        g.fill();
-        g.fillStyle = '#f2c14e';
-        g.fillText(badge, x + 5, 15.5);
-      }
       g.fillStyle = '#7d838e';
       g.font = '11px ' + MONO;
       g.textAlign = 'right';

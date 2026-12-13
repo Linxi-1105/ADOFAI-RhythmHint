@@ -66,8 +66,6 @@ public sealed class SessionVariant
 
     public IReadOnlyList<string> KeyLabels { get; set; } = Array.Empty<string>();
 
-    public IReadOnlyList<PlannedNote> Standard { get; set; } = Array.Empty<PlannedNote>();
-
     public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 }
 
@@ -113,10 +111,10 @@ public sealed class EditorSession
     /// <summary>游戏里四轨音符的样式：圆形（和太鼓条一样的球）还是横条。编辑器照着画，和游戏里一模一样。</summary>
     public bool RoundNotes { get; set; }
 
-    public IReadOnlyList<string> KeyLabels { get; set; } = new[] { "D", "F", "J", "K" };
+    /// <summary>游戏里用的是箭头音符（只加的字段，旧版编辑器不认、照 roundNotes 画）。编辑器的音符样式选与游戏一致时照它画箭头。</summary>
+    public bool ArrowNotes { get; set; }
 
-    /// <summary>标准排法，供对照和整段套用。</summary>
-    public IReadOnlyList<PlannedNote> Standard { get; set; } = Array.Empty<PlannedNote>();
+    public IReadOnlyList<string> KeyLabels { get; set; } = new[] { "D", "F", "J", "K" };
 
     public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 
@@ -151,6 +149,8 @@ public sealed class EditorSession
             Prop(w, "modVersion", ModVersion);
             w.WritePropertyName("roundNotes");
             w.WriteValue(RoundNotes);
+            w.WritePropertyName("arrowNotes");
+            w.WriteValue(ArrowNotes);
             Prop(w, "saveFolder", SaveFolder);
             Prop(w, "saveStartIn", SaveStartIn);
             WriteKeyed(w, new SessionVariant
@@ -160,7 +160,6 @@ public sealed class EditorSession
                 UsedFile = UsedFile,
                 FileName = FileName,
                 KeyLabels = KeyLabels,
-                Standard = Standard,
                 AdditionalReferences = AdditionalReferences,
             });
 
@@ -305,7 +304,6 @@ public sealed class EditorSession
 
         w.WritePropertyName("references");
         w.WriteStartObject();
-        CustomFingering.WriteNotes(w, "standard", v.Standard);
         foreach (var reference in v.AdditionalReferences)
             CustomFingering.WriteNotes(w, reference.Key, reference.Value);
         w.WriteEndObject();

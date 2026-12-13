@@ -57,7 +57,6 @@ public class EditorContractTests
             Fingering = sixFingering,
             FileName = sixFingering.SuggestedFileName(),
             KeyLabels = new[] { "S", "D", "F", "J", "K", "L" },
-            Standard = NotePlanner.Plan(hits, six),
         };
         return new EditorSession
         {
@@ -69,7 +68,6 @@ public class EditorContractTests
             FileName = "Sample Artist - Sample Song.json",
             SaveFolder = @"C:\Game\Mods\RhythmHint\Fingerings",
             Language = "en",
-            Standard = notes,
             AdditionalReferences =
             {
                 ["accentRegular"] = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.Regular }),
