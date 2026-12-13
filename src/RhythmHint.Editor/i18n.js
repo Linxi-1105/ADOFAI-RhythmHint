@@ -185,7 +185,7 @@
 
     'col.current': ['当前手序', '目前手序', 'Current', '현재 운지', '現在の運指'],
     'col.standard': ['标准', '標準', 'Standard', '표준', '標準'],
-    'col.accentRegular': ['强弱拍 · 常规', '強弱拍 · 一般', 'Accents · Regular', '강약박 · 보통', '強弱拍 · 通常'],
+    'col.accentRegular': ['强弱拍 · 中', '強弱拍 · 中', 'Accents · Medium', '강약박 · 중간', '強弱拍 · 中'],
     'col.accentHigh': ['强弱拍 · 高力度', '強弱拍 · 高強度', 'Accents · High', '강약박 · 강하게', '強弱拍 · 強め'],
     'col.steady': ['按拍分手', '按拍分手', 'Hands by beat', '박자별 손 배정', '拍で手を分ける'],
     'col.groupedWide': ['时间分组', '時間分組', 'Timed groups', '타격 간격별 그룹', '打鍵間隔によるグループ分け'],
