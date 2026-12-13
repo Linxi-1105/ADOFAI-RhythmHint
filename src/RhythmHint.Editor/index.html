@@ -83,6 +83,11 @@
 
 <main class="stage" id="stage">
   <canvas id="chart"></canvas>
+  <div id="refPager" hidden>
+    <button class="icon-btn small" id="refPrev" data-i18n-title="refs.prev"><svg><use href="#i-left"/></svg></button>
+    <output id="refRange"></output>
+    <button class="icon-btn small" id="refNext" data-i18n-title="refs.next"><svg><use href="#i-right"/></svg></button>
+  </div>
 
   <section class="empty" id="empty" hidden>
     <div class="empty-card">
@@ -124,24 +129,7 @@
       <label class="field"><span data-i18n="refs.width"></span>
         <div class="slider"><input type="range" id="refScale" min="25" max="100" step="5" value="50"><output id="refScaleOut">50%</output></div></label>
       <p class="muted" id="refsNone" data-i18n="refs.none" hidden></p>
-      <div class="ref-card" data-ref="standard">
-        <div class="ref-head"><span class="dot standard"></span><b data-i18n="col.standard"></b>
-          <label class="switch"><input type="checkbox" data-show-ref="standard" checked><i></i><span data-i18n="refs.show"></span></label></div>
-        <div class="row"><button class="btn" data-apply="standard" data-scope="selection" data-i18n="refs.applySel"></button>
-          <button class="btn" data-apply="standard" data-scope="all" data-i18n="refs.applyAll"></button></div>
-      </div>
-      <div class="ref-card" data-ref="alternate">
-        <div class="ref-head"><span class="dot alternate"></span><b data-i18n="col.alternate"></b>
-          <label class="switch"><input type="checkbox" data-show-ref="alternate" checked><i></i><span data-i18n="refs.show"></span></label></div>
-        <div class="row"><button class="btn" data-apply="alternate" data-scope="selection" data-i18n="refs.applySel"></button>
-          <button class="btn" data-apply="alternate" data-scope="all" data-i18n="refs.applyAll"></button></div>
-      </div>
-      <div class="ref-card" data-ref="steady">
-        <div class="ref-head"><span class="dot steady"></span><b data-i18n="col.steady"></b>
-          <label class="switch"><input type="checkbox" data-show-ref="steady"><i></i><span data-i18n="refs.show"></span></label></div>
-        <div class="row"><button class="btn" data-apply="steady" data-scope="selection" data-i18n="refs.applySel"></button>
-          <button class="btn" data-apply="steady" data-scope="all" data-i18n="refs.applyAll"></button></div>
-      </div>
+      <div id="refList"></div>
     </div>
 
     <div class="drawer-body" data-panel-body="audio">

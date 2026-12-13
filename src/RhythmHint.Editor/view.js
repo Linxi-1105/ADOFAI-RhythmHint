@@ -1,5 +1,5 @@
 /* 手序编辑器的谱面画布：时间从下往上走，判定线在下面（和游戏里音符往下落一样）。
- * 所有列放在同一块面板里：两边是两种自动排法（和当前手序一样的地方压暗，不一样的亮着），中间是当前手序，
+ * 左边是标准排法，中间是当前手序，右边是已打开的参考（与当前手序相同处压暗），
  * 中间那列的音符和判定处（横条的接收器、圆形的判定圈）照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
  * 只负责画和点中了什么，改动由 app.js 做。 */
 (function (root) {
@@ -65,7 +65,24 @@
       this.dpr = 1;
     }
 
-    setDoc(doc) { this.doc = doc; }
+    setDoc(doc) {
+      this.doc = doc;
+      this.referenceTracks = new Map();
+      if (!doc) return;
+      const times = new Map((doc.hits || doc.notes).map(h => [h.tile, h.time]));
+      this.currentByTile = new Map(doc.notes.map(n => [n.tile, n]));
+      for (const [id, map] of Object.entries(doc.refs)) {
+        const rows = [];
+        let maxHold = 0;
+        for (const [tile, note] of map) {
+          if (!times.has(tile) || !times.has(note.lastTile)) continue;
+          const duration = Math.max(...note.lanes.map(l => l[1]));
+          rows.push({ ...note, tile, time: (times.get(tile) + times.get(note.lastTile)) / 2, duration });
+          maxHold = Math.max(maxHold, duration);
+        }
+        if (rows.length) this.referenceTracks.set(id, { rows: rows.sort((a, b) => a.time - b.time), maxHold });
+      }
+    }
 
     resize() {
       const r = this.canvas.getBoundingClientRect();
@@ -79,13 +96,17 @@
     /** 各列紧挨着排成一块面板，在抽屉和检查器之间居中。 */
     layout(state) {
       const keys = this.doc ? this.doc.keys : 4;
-      const showStd = state.show.standard && this.doc && this.doc.refs.standard.size > 0;
-      const showAlt = state.show.alternate && this.doc && this.doc.refs.alternate.size > 0;
-      const showSteady = state.show.steady && this.doc?.refs.steady?.size > 0;
+      const showStd = state.show.standard && this.referenceTracks.has('standard');
+      const rightRefs = Array.from(this.referenceTracks.keys()).filter(id => id !== 'standard' && state.show[id]);
       const refPad = 0, mainPad = 0, ruler = 56, wave = state.show.wave && state.waveform ? 30 : 0, gaps = state.show.gaps ? 84 : 0; // 没有波形数据就不留这一列
       const left = state.leftInset, right = this.w - state.rightInset;
       // 轨道宽度按窗口高度定；左右放不下（抽屉和检查器都开着、窗口又不宽）就收窄
-      const refs = (showStd ? 1 : 0) + (showAlt ? 1 : 0) + (showSteady ? 1 : 0);
+      const minRefWidth = Math.max(72, keys * Math.round(28 * state.refScale));
+      const space = right - left - 24 - ruler - wave - gaps - keys * 28;
+      const capacity = Math.max(1, Math.floor(space / minRefWidth) - (showStd ? 1 : 0));
+      const start = Math.max(0, Math.min(state.refStart || 0, rightRefs.length - capacity));
+      const visible = rightRefs.slice(start, start + capacity);
+      const refs = (showStd ? 1 : 0) + visible.length;
       const fixed = mainPad * 2 + refs * refPad * 2 + ruler + wave + gaps + 24;
       const lane = Math.floor(Math.max(28, Math.min(64, (this.h - 200) / 8, (right - left - fixed) / (keys * (1 + refs * state.refScale)))));
       const refLane = Math.max(8, Math.round(lane * state.refScale)); // 参考列和当前手序的宽度比例可调，默认一半
@@ -98,13 +119,16 @@
       // 游戏里（1080p）轨道宽 68：判定处离面板底边 47（判定圈半径 29、下面留 18），横条（重叠式）的接收器中心也在这里
       g.bottom = g.playY + 47 * g.s;
       g.frame = { x, w: total };
-      if (showStd) { g.std = { x, w: refW, lanesX: x + refPad }; x += refW; }
+      g.references = [];
+      const addReference = id => { g.references.push({ id, x, w: refW, lanesX: x + refPad }); x += refW; };
+      if (showStd) addReference('standard');
       g.ruler = { x, w: ruler }; x += ruler;
       g.wave = { x, w: wave }; x += wave;
       g.main = { x, w: mainW, lanesX: x + mainPad }; x += mainW;
       g.gaps = { x, w: gaps }; x += gaps;
-      if (showAlt) { g.alt = { x, w: refW, lanesX: x + refPad }; x += refW; }
-      if (showSteady) g.steady = { x, w: refW, lanesX: x + refPad };
+      if (visible.length < rightRefs.length) g.refPage = { start, count: visible.length, total: rightRefs.length,
+        x: Math.round(x + visible.length * refW / 2), y: Math.round(Math.min(this.h - 38, g.bottom + 14)) };
+      visible.forEach(addReference);
       this.geom = g;
       return g;
     }
@@ -136,8 +160,7 @@
       return { kind: 'empty', time: t, lane };
     }
 
-    firstVisible(t) {
-      const notes = this.doc.notes;
+    firstVisible(t, notes = this.doc.notes) {
       let lo = 0, hi = notes.length;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (notes[mid].time < t) lo = mid + 1; else hi = mid; }
       return lo;
@@ -153,9 +176,7 @@
       const t0 = this.timeAt(geo.bottom + 20, state), t1 = this.timeAt(geo.noteTop - 20, state);
 
       this.drawFrame(state);
-      if (geo.std) this.drawReference(geo.std, 'standard', state, t0, t1);
-      if (geo.alt) this.drawReference(geo.alt, 'alternate', state, t0, t1);
-      if (geo.steady) this.drawReference(geo.steady, 'steady', state, t0, t1);
+      for (const col of geo.references) this.drawReference(col, col.id, state, t0, t1);
       this.drawMain(state, t0, t1);
       this.drawRuler(state, t0, t1);
       if (geo.wave.w) this.drawWave(state);
@@ -210,11 +231,11 @@
       g.fillStyle = COLORS.header;
       g.fillRect(x, y, w, geo.header);
       const bodyY = y + geo.header;
-      for (const col of [geo.std, geo.main, geo.alt, geo.steady]) if (col) { g.fillStyle = GAME.panel; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
+      for (const col of [geo.main, ...geo.references]) { g.fillStyle = GAME.panel; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
       for (const col of [geo.ruler, geo.wave, geo.gaps]) if (col.w) { g.fillStyle = COLORS.gutter; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
       g.fillStyle = COLORS.divider;
       g.fillRect(x, bodyY - 1, w, 1);
-      const edges = [geo.std && geo.std.x + geo.std.w, geo.main.x, geo.main.x + geo.main.w, geo.alt && geo.alt.x, geo.steady && geo.steady.x];
+      const edges = [geo.main.x, geo.main.x + geo.main.w, ...geo.references.map(c => c.id === 'standard' ? c.x + c.w : c.x)];
       for (const e of edges) if (e) g.fillRect(Math.round(e), bodyY, 1, h - geo.header);
       g.restore();
 
@@ -246,10 +267,9 @@
         }
         g.restore();
       };
-      title(geo.std, state.t('col.standard'), COLORS.standard);
       title(geo.main, state.t('col.current'), COLORS.accent, state.t('col.left') + ' · ' + state.t('col.right'));
-      title(geo.alt, state.t('col.alternate'), COLORS.alternate);
-      title(geo.steady, state.t('col.steady'), '#9cdaa9');
+      for (const col of geo.references)
+        title(col, root.FingeringModel.referenceName(col.id, state.t), root.FingeringModel.referenceColor(col.id));
     }
 
     /** 游戏里一个音符（横条或圆形）：x 是这条轨道的左边，lw 轨道宽，s 是相对 1080p 的缩放。 */
@@ -368,7 +388,8 @@
 
     /** 参考列：一样的游戏画法缩小；和当前手序一样的压暗，不一样的照常亮着。 */
     drawReference(col, which, state, t0, t1) {
-      const g = this.g, geo = this.geom, doc = this.doc, lw = geo.refLane, s = geo.sr, refs = doc.refs[which];
+      const g = this.g, geo = this.geom, lw = geo.refLane, s = geo.sr;
+      const { rows, maxHold } = this.referenceTracks.get(which);
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
       // 和中间一样：横条画到接收器下沿为止，圆形样式落进判定圈、画到面板底
       const clipBottom = this.clipBottom(s);
@@ -376,13 +397,15 @@
       g.beginPath();
       g.rect(col.x, geo.noteTop - 6, col.w, clipBottom - geo.noteTop + 6);
       g.clip();
-      for (let i = this.firstVisible(t0 - 30); i < doc.notes.length && doc.notes[i].time <= t1; i++) {
-        const n = doc.notes[i], r = refs.get(n.tile);
-        if (!r || n.time + r.lanes.reduce((m, l) => Math.max(m, l[1]), 0) < t0) continue; // 连长按尾巴都过了判定线：看不见
-        const differs = r.lastTile !== n.lastTile || r.lanes.map(l => l[0]).join() !== lanesOf(n, state).map(l => l[0]).join();
-        const y = this.yAt(n.time, state), color = colorOf(r);
+      for (let i = this.firstVisible(t0 - maxHold, rows); i < rows.length && rows[i].time <= t1; i++) {
+        const r = rows[i], n = this.currentByTile.get(r.tile);
+        if (r.time + r.duration < t0) continue;
+        const lanes = n && lanesOf(n, state);
+        const differs = !n || r.lastTile !== n.lastTile || r.lanes.length !== lanes.length
+          || r.lanes.some(([key, hold], j) => key !== lanes[j][0] || hold !== lanes[j][1]);
+        const y = this.yAt(r.time, state), color = colorOf(r);
         g.globalAlpha = differs ? 1 : 0.22;
-        for (const [lane, hold] of r.lanes) if (hold > 0) this.gameHold(col.lanesX + lane * lw, lw, s, y, this.yAt(n.time + hold, state), color);
+        for (const [lane, hold] of r.lanes) if (hold > 0) this.gameHold(col.lanesX + lane * lw, lw, s, y, this.yAt(r.time + hold, state), color);
         for (const [lane] of r.lanes) this.gameNote(col.lanesX + lane * lw, lw, s, y, color);
       }
       g.globalAlpha = 1;

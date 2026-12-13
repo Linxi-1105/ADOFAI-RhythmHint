@@ -18,7 +18,7 @@
   // 每首歌的手动偏移也换了键名（songOffsets）：旧的是在补以前算错的偏移和没算进去的画面校准，留着会补过头
   const PREFS_KEY = 'rhythmhint.editor.prefs';
   const prefs = Object.assign({
-    language: '', beats: true, wave: true, gaps: true, ghost: true, track: true, standard: true, alternate: true, steady: false,
+    language: '', beats: true, wave: true, gaps: true, ghost: true, track: true, standard: true, alternate: true, steady: true,
     jackMs: 150, volume: 50, refScale: 50, noteStyle: null, hitsoundOn: true, pxPerSec: 240, speed: 1, songOffsets: {}, laneKeys: null, laneKeysByCount: null, autoNext: true, wayBackTold: false, trackZoom: 1, trackBig: false,
   }, readJson(PREFS_KEY) || {});
   function readJson(key) {
@@ -49,7 +49,7 @@
     show: { beats: prefs.beats, wave: prefs.wave, gaps: prefs.gaps, ghost: prefs.ghost, standard: prefs.standard, alternate: prefs.alternate, steady: prefs.steady },
     loop: { a: null, b: null, on: false }, flash: [], press: [], round: false, box: null,
     leftInset: 0, rightInset: 0, waveform: null, audioOffset: 0, hitsound: prefs.hitsoundOn, lastTime: 0, refScale: prefs.refScale / 100,
-    timeTarget: null, zoomTarget: null, zoomAnchor: null, anims: new Map(), now: 0, seekWarned: false,
+    timeTarget: null, zoomTarget: null, zoomAnchor: null, anims: new Map(), now: 0, seekWarned: false, refStart: 0,
   };
 
   const canvas = $('chart');

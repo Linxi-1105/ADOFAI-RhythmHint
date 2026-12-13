@@ -19,6 +19,8 @@
     state.doc = doc;
     state.history = new M.History(doc);
     state.source = source;
+    state.refStart = 0;
+    for (const id of Object.keys(doc.refs)) state.show[id] = prefs[id] !== false;
     App.resetView();
     App.applyNoteStyle();
     M.remember(doc); // 打开文件时文件名是在读出来之后才换的

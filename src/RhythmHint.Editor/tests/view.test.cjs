@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 globalThis.window = globalThis;
+globalThis.FingeringModel = require('../model.js');
 globalThis.devicePixelRatio = 1;
 
 /** 假的 2D 画布：每种调用记个数。 */
@@ -73,4 +74,58 @@ test('the background dots are one pattern fill, not thousands of tiny squares', 
   view.resize();
   view.drawDots(stateAt(makeDoc(10, 10), 12.345));
   assert.ok((counts.fillRect || 0) <= 1, String(counts.fillRect));
+});
+
+test('right-side reference pages expose every enabled file and keep the current lanes in place', () => {
+  const doc = makeDoc(12, 10), state = stateAt(doc, 0);
+  for (const id of ['steady', 'grouped', 'reviewed', 'workbench', 'file:A.json', 'file:B.json']) {
+    doc.refs[id] = doc.refs.alternate;
+    state.show[id] = true;
+  }
+  const view = new globalThis.ChartView(fakeCanvas(940, 800, {}));
+  view.resize();
+  view.setDoc(doc);
+  const first = view.layout(state), seen = new Set();
+  assert.ok(first.refPage.count < first.refPage.total);
+  for (let start = 0; start < first.refPage.total; start += first.refPage.count) {
+    state.refStart = start;
+    const page = view.layout(state);
+    assert.deepEqual(page.main, first.main);
+    assert.equal(page.references[0].id, 'standard');
+    assert.ok(page.references[0].x < page.main.x);
+    for (const col of page.references.slice(1)) {
+      assert.ok(col.x >= page.main.x + page.main.w);
+      seen.add(col.id);
+    }
+  }
+  assert.deepEqual(seen, new Set(Object.keys(doc.refs).filter(id => id !== 'standard')));
+  state.show['file:B.json'] = false;
+  assert.ok(view.layout(state).references.every(col => col.id !== 'file:B.json'));
+});
+
+test('reference chords use the midpoint of their own tiles in every key layout', () => {
+  const doc = makeDoc(3, 5);
+  doc.hits = doc.notes.map(n => ({ tile: n.tile, time: n.time }));
+  doc.refs.groupedWide = new Map([[1, { lastTile: 2, lanes: [[3, 0], [4, 0]] }]]);
+  const view = new globalThis.ChartView(fakeCanvas(1280, 800, {}));
+  for (const keys of [6, 8]) {
+    doc.keys = keys;
+    view.setDoc(doc);
+    assert.equal(view.referenceTracks.get('groupedWide').rows[0].time, (doc.hits[0].time + doc.hits[1].time) / 2);
+  }
+});
+
+test('a reference can show a separate tap on a tile grouped into a chord in the current order', () => {
+  const doc = makeDoc(3, 5);
+  doc.hits = doc.notes.map(n => ({ tile: n.tile, time: n.time }));
+  doc.notes.splice(1, 1);
+  doc.notes[0].lastTile = 2;
+  doc.notes[0].lanes = [[0, 0], [1, 0]];
+  const view = new globalThis.ChartView(fakeCanvas(1280, 800, {}));
+  view.resize();
+  view.setDoc(doc);
+  const state = stateAt(doc, 0), geo = view.layout(state), draws = [];
+  view.gameNote = (_x, _w, _s, y) => draws.push(y);
+  view.drawReference(geo.references.find(c => c.id === 'alternate'), 'alternate', state, 0, 1);
+  assert.deepEqual(draws, doc.hits.map(h => view.yAt(h.time, state)));
 });

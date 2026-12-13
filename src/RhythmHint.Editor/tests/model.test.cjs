@@ -49,6 +49,23 @@ test('a session carries the other key counts and opens any of them', () => {
   assert.deepEqual(M.fromSession(old).keyChoices, [4]);
 });
 
+test('file references and additional styles stay with their key variant on open and import', () => {
+  const data = session(), six = data.variants.find(v => v.fingering.keys === 6);
+  data.references.grouped = data.references.standard;
+  data.references['file:four.json'] = data.references.alternate;
+  six.references.groupedWide = six.references.standard;
+  six.references['file:six.json'] = six.references.standard;
+  six.references['file:bad.json'] = [[six.fingering.hits[0][0], six.fingering.hits[0][0], [[6, 0]]]];
+  for (const doc of [M.fromSession(data, 6), M.fromFileText(JSON.stringify(six.fingering), [data])]) {
+    assert.ok(doc.refs.groupedWide.size > 0);
+    assert.ok(doc.refs['file:six.json'].size > 0);
+    assert.equal(doc.refs.grouped, undefined);
+    assert.equal(doc.refs['file:four.json'], undefined);
+    assert.equal(doc.refs['file:bad.json'], undefined);
+  }
+  assert.ok(M.fromSession(data, 4).refs['file:four.json'].size > 0);
+});
+
 test('keeps timing for a manually selected recording and defaults old sessions to zero calibration', () => {
   const input = session();
   input.audio = { file: '', offset: -1.5, calibration: -0.09 };
