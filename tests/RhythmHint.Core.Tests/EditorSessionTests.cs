@@ -26,13 +26,15 @@ public class EditorSessionTests
             SaveFolder = @"E:\Game\Mods\RhythmHint\Fingerings",
             Language = "ja",
             Standard = notes,
-            Alternate = NotePlanner.Plan(hits, new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1 }),
+            AdditionalReferences = { ["accentRegular"] = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.Regular }) },
             Beats = new[] { new BeatLine(1, true), new BeatLine(1.5, false) },
             Tempo = new[] { (1.0, 120.0) },
             Path = new[] { new PathPoint(1, 0, 0, 1, true), new PathPoint(2, 1, 0, 1.25, true) },
             Audio = new SessionAudio { File = "session-audio.wav", Offset = 0.2, Pitch = 1, PeaksPerSecond = 100, Peaks = new byte[] { 1, 2, 3 } },
         };
 
+        session.AdditionalReferences.Add("accentHigh", notes);
+        session.AdditionalReferences.Add("file:我的 & 合作版.json", notes);
         var script = session.ToScript();
 
         Assert.StartsWith("window.RHYTHMHINT_SESSION = ", script);
@@ -41,7 +43,9 @@ public class EditorSessionTests
         Assert.Equal("曲名.json", (string?)json["fileName"]);
         Assert.Equal(20, ((JArray)json["fingering"]!["hits"]!).Count);
         Assert.Equal(notes.Count, ((JArray)json["fingering"]!["notes"]!).Count);
-        Assert.Equal(notes.Count, ((JArray)json["references"]!["alternate"]!).Count);
+        Assert.Equal(notes.Count, ((JArray)json["references"]!["accentRegular"]!).Count);
+        Assert.True(JToken.DeepEquals(json["references"]!["standard"], json["references"]!["accentHigh"]));
+        Assert.True(JToken.DeepEquals(json["references"]!["standard"], json["references"]!["file:我的 & 合作版.json"]));
         Assert.Equal("AQID", (string?)json["audio"]!["peaks"]);
 
         // 编辑器保存的就是 fingering 这一段：Mod 能原样读回

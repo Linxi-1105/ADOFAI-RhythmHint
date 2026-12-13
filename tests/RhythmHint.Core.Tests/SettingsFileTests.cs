@@ -123,6 +123,31 @@ public sealed class SettingsFileTests : IDisposable
 
     public static TheoryData<Type> OldReaders => new() { typeof(Settings130), typeof(Settings131), typeof(Settings132), typeof(Settings150) };
 
+    [Fact]
+    public void LegacyFlagsNeverSelectAPlannerAndAccentsRoundTrip()
+    {
+        var path = Copy("v1.3.1/custom.xml");
+        var settings = SettingsFile.Load<Settings>(path, Now).Value;
+        var key = settings.FingeringKey;
+        settings.UseReviewedTime = settings.UseSteadyHands = settings.UseWorkbench4K = settings.UseGroupedTime = true;
+        Assert.Same(key, settings.FingeringKey);
+        Assert.Equal(AccentStrength.Off, settings.ToFingering().Accent);
+        var keys = new HashSet<string>();
+        foreach (var strength in Enum.GetValues<AccentStrength>())
+        {
+            settings.Accent = strength;
+            Assert.True(keys.Add(settings.FingeringKey));
+            using (var writer = new StreamWriter(path)) new XmlSerializer(typeof(Settings)).Serialize(writer, settings);
+            var load = SettingsFile.Load<Settings>(path, Now);
+            Assert.Equal(SettingsReadResult.Read, load.Result);
+            Assert.Equal(strength, load.Value.ToFingering().Accent);
+            Assert.Equal(settings.KeyLabels, load.Value.KeyLabels);
+            Assert.Equal(settings.FingeringKey, load.Value.FingeringKey);
+        }
+        settings.ResetFingering();
+        Assert.Equal(AccentStrength.Off, settings.ToFingering().Accent);
+    }
+
     [Theory]
     [MemberData(nameof(OldReaders))]
     public void WhatThisVersionWritesOldVersionsStillRead(Type frozen)
@@ -130,9 +155,9 @@ public sealed class SettingsFileTests : IDisposable
         // 玩家降级回 1.3.x：1.3.x 用 UMM 的 ModSettings.Load（XmlSerializer）整份读，有一项读不了就全部重置。
         // 这一版能写出的每一种排法都要是 1.3.x 认识的值；新排法要另存新字段
         var samples = new List<Settings> { new(), SettingsFile.Load<Settings>(Copy("v1.3.1/custom.xml"), Now).Value };
-        foreach (var style in Enum.GetValues<FingeringStyle>())
+        foreach (var strength in Enum.GetValues<AccentStrength>())
         {
-            samples.Add(new Settings { ActiveStyle = style });
+            samples.Add(new Settings { Accent = strength });
         }
 
         var serializer = new XmlSerializer(frozen);
@@ -379,27 +404,21 @@ public sealed class SettingsFileTests : IDisposable
     // ---------- 读完修正（Normalize） ----------
 
     [Fact]
-    public void RaisingReviewMinimumsPastMaximumsNeverStopsTheMod()
+    public void RetiredShortRunFieldsCannotChangeThePlanner()
     {
-        // 复现（1.3.5 玩家截图）：设置窗口里先把最长间隔拖到最低，再点最短间隔的加号，最长间隔的滑块没动、不会跟着推上去，
-        // 排键抛「审核偏好短串最小间隔不能大于最大间隔」，整个 Mod 停用
-        var s = new Settings
-        {
-            Style = FingeringStyle.ReviewPreferenceV1,
-            ReviewShortMinGapMs = 61,
-            ReviewShortMaxGapMs = 60f,
-            ReviewShortMinNotes = 6,
-            ReviewShortMaxNotes = 5,
-        };
-        var hits = Enumerable.Range(0, 40).Select(i => new TileHit(i + 1, 1 + (i * 0.07))).ToList();
-
-        NotePlanner.Plan(hits, s.ToFingering());
-
-        s.KeepReviewRangesOrdered();
-        Assert.Equal(61, s.ReviewShortMinGapMs);
-        Assert.Equal(61f, s.ReviewShortMaxGapMs);
-        Assert.Equal(6, s.ReviewShortMinNotes);
-        Assert.Equal(6, s.ReviewShortMaxNotes);
+        var s = new Settings();
+        var hits = Enumerable.Range(0, 40).Select(i => new TileHit(i + 1, 1 + (i * .07))).ToList();
+        var before = NotePlanner.Plan(hits, s.ToFingering());
+        var key = s.FingeringKey;
+        s.Style = FingeringStyle.ReviewPreferenceV1;
+        s.ReviewShortMinGapMs = 61;
+        s.ReviewShortMaxGapMs = 60f;
+        s.ReviewShortMinNotes = 6;
+        s.ReviewShortMaxNotes = 5;
+        Assert.Same(key, s.FingeringKey);
+        Assert.Equal(before.Select(n => n.Lanes.Keys.First()), NotePlanner.Plan(hits, s.ToFingering()).Select(n => n.Lanes.Keys.First()));
+        Assert.NotEmpty(s.Normalize());
+        Assert.Empty(s.Normalize());
     }
 
     [Fact]
@@ -424,7 +443,8 @@ public sealed class SettingsFileTests : IDisposable
             FingeringChoices = null!,
         };
         var hits = Enumerable.Range(0, 40).Select(i => new TileHit(i + 1, 1 + (i * 0.07))).ToList();
-        Assert.ThrowsAny<ArgumentException>(() => NotePlanner.Plan(hits, broken.ToFingering()));
+        // 废弃参数只做 XML 往返，不应再影响排键。
+        NotePlanner.Plan(hits, broken.ToFingering());
 
         var changed = broken.Normalize();
 
@@ -439,9 +459,9 @@ public sealed class SettingsFileTests : IDisposable
         Assert.Equal("D F J K", broken.KeyLabels);
         Assert.Equal("F8", broken.SettingsHotkey);
         Assert.Equal(string.Empty, broken.FingeringChoices);
-        foreach (var style in Enum.GetValues<FingeringStyle>())
+        foreach (var strength in Enum.GetValues<AccentStrength>())
         {
-            broken.ActiveStyle = style;
+            broken.Accent = strength;
             NotePlanner.Plan(hits, broken.ToFingering());
         }
 
@@ -506,6 +526,32 @@ public sealed class SettingsFileTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ZoneBindingsSurviveMigrationAndRoundTrip()
+    {
+        var s = new Settings { DefaultsRevision = 3, OuterRoll = false, LeftHanded = true, ShowPerfectJudgments = false };
+        Assert.True(s.MigrateDefaults());
+        Assert.True(s.OuterRoll);
+        Assert.Equal(new HandRoles(true, true, true, true, true, true), s.Roles);
+        Assert.False(s.ShowPerfectJudgments);
+        s.SwapRoles(4, 1);
+        s.SwapRoles(6, 0);
+        s.AssignZoneKey(4, 2, "O");
+        var path = Path.Combine(_dir, "zones.xml");
+        using (var stream = File.Create(path)) new XmlSerializer(typeof(Settings)).Serialize(stream, s);
+        var read = SettingsFile.Load<Settings>(path, Now);
+        Assert.Equal(SettingsReadResult.Read, read.Result);
+        var saved = read.Value;
+        Assert.False(saved.MigrateDefaults());
+        Assert.Equal("D F O K", saved.KeyLabels);
+        Assert.Equal(new HandRoles(true, false, false, true, true, true), saved.ToFingering().Roles);
+        Assert.Equal(s.FingeringKey, saved.FingeringKey);
+        saved.ResetFingering();
+        Assert.Equal(default, saved.Roles);
+        Assert.Equal("D F O K", saved.KeyLabels);
+        Assert.True(saved.LeftHanded);
+    }
+
     // ---------- 排键设置的指纹 ----------
 
     [Fact]
@@ -525,6 +571,7 @@ public sealed class SettingsFileTests : IDisposable
                 : f.FieldType == typeof(int) ? (int)f.GetValue(s)! + 7
                 : f.FieldType == typeof(float) ? (float)f.GetValue(s)! + 7.5f
                 : f.FieldType == typeof(string) ? f.GetValue(s) + "x"
+                : f.FieldType == typeof(AccentStrength) ? AccentStrength.High
                 : f.FieldType == typeof(FingeringStyle) ? FingeringStyle.ReviewPreferenceV1
                 : throw new InvalidOperationException($"测试不认识 {f.Name} 的类型 {f.FieldType}");
             f.SetValue(s, changed);

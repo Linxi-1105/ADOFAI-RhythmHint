@@ -2,17 +2,14 @@ using RhythmHint.Core;
 
 namespace RhythmHint.Core.Tests;
 
-/// <summary>
-/// 双手稳拍、时间稳拍的 6K、8K（2026-11-26 用户：以 Linxi-1105 的风格做 6K、8K）：每一下的手照他的 4K，
-/// 只有同一只手连着按的快单押改用这只手更多的手指，而且附近的孤立音符、连按不比他的 4K 多。
-/// </summary>
+/// <summary>多键仍按时间分组的基础手序展开，4K 插件不能渗入。</summary>
 public class SteadyManyKeysTests
 {
-    private static readonly FingeringStyle[] Styles = { FingeringStyle.SteadyHands, FingeringStyle.ReviewedTime };
+    private static readonly AccentStrength[] Styles = Enum.GetValues<AccentStrength>();
 
-    private static FingeringOptions Options(FingeringStyle style, int keys, int mask) => new()
+    private static FingeringOptions Options(AccentStrength style, int keys, int mask) => new()
     {
-        Style = style,
+        Accent = style,
         Keys = keys,
         LeftHanded = (mask & 1) != 0,
         ChordsOnOtherHand = (mask & 2) != 0,
@@ -59,7 +56,7 @@ public class SteadyManyKeysTests
             {
                 for (var mask = 0; mask < 16; mask++)
                 {
-                    var four = NotePlanner.Plan(hits, Options(style, 4, mask));
+                    var four = NotePlanner.Plan(hits, Options(AccentStrength.Off, 4, mask));
                     foreach (var keys in new[] { 6, 8 })
                     {
                         var layout = KeyLayout.Of(keys);
@@ -99,7 +96,7 @@ public class SteadyManyKeysTests
                 {
                     for (var mask = 0; mask < 16; mask++)
                     {
-                        var four = NotePlanner.Plan(hits, Options(style, 4, mask));
+                        var four = NotePlanner.Plan(hits, Options(AccentStrength.Off, 4, mask));
                         var many = NotePlanner.Plan(hits, Options(style, keys, mask));
                         lone += LayoutStats.LoneNotes(many, LayoutStats.DefaultLinkGap).Count;
                         fourLone += LayoutStats.LoneNotes(four, LayoutStats.DefaultLinkGap).Count;
@@ -139,7 +136,7 @@ public class SteadyManyKeysTests
         {
             foreach (var style in Styles)
             {
-                var four = NotePlanner.Plan(hits, Options(style, 4, 4));
+                var four = NotePlanner.Plan(hits, Options(AccentStrength.Off, 4, 4));
                 var six = NotePlanner.Plan(hits, Options(style, 6, 4));
                 Assert.Equal(four.Select(n => n.Lanes.Keys.Select(l => KeyLayout.Six.FromLayout(KeyLayout.Four, l)).OrderBy(l => l)).Where((_, i) => four[i].Lanes.Count == six[i].Lanes.Count),
                     six.Select(n => n.Lanes.Keys.AsEnumerable()).Where((_, i) => four[i].Lanes.Count == six[i].Lanes.Count));
@@ -147,22 +144,19 @@ public class SteadyManyKeysTests
         }
     }
 
-    /// <summary>按拍分手在设置页收起了换手间隔、多押前后让手、同键最短间隔（2026-11-26 用户）：这几项怎么调，4K、6K、8K 都不变。</summary>
     [Fact]
-    public void HiddenGapSettingsDoNotChangeHandsByBeat()
+    public void ThePluginIsIgnoredEvenWithNonDefaultSettings()
     {
         foreach (var hits in Charts().Take(4))
+        foreach (var keys in new[] { 6, 8 })
         {
-            foreach (var keys in new[] { 4, 6, 8 })
-            {
-                var plain = NotePlanner.Plan(hits, Options(FingeringStyle.SteadyHands, keys, 0));
-                var tuned = Options(FingeringStyle.SteadyHands, keys, 0);
-                tuned.ResetWindow = 0.2;
-                tuned.ChordFocusWindow = 0.1;
-                tuned.JackWindow = 0.06;
-                var changed = NotePlanner.Plan(hits, tuned);
-                Assert.Equal(plain.Select(n => n.Lanes.Keys.AsEnumerable()), changed.Select(n => n.Lanes.Keys.AsEnumerable()));
-            }
+            var tuned = Options(AccentStrength.Off, keys, 0);
+            tuned.ResetWindow = .2;
+            tuned.JackWindow = .06;
+            var plain = NotePlanner.Plan(hits, tuned);
+            tuned.Accent = AccentStrength.High;
+            var changed = NotePlanner.Plan(hits, tuned);
+            Assert.Equal(plain.Select(n => n.Lanes.AsEnumerable()), changed.Select(n => n.Lanes.AsEnumerable()));
         }
     }
 

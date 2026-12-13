@@ -440,7 +440,7 @@ internal sealed class Ui
     }
 
     /// <summary>
-    /// 可折叠的一段（高级参数、交替优先的参数）：展开 / 收起时高度和透明度一起动，超出部分裁掉。
+    /// 可折叠的一段（高级参数等）：展开 / 收起时高度和透明度一起动，超出部分裁掉。
     /// 返回要不要画里面的内容（完全收起时不画，也就点不到）；不管返回什么都要调用 <see cref="EndFold"/>。
     /// </summary>
     public bool BeginFold(string id, bool open)

@@ -72,24 +72,17 @@ public class PresentationTests
     [InlineData(150)]
     [InlineData(160)]
     [InlineData(200)]
-    public void SettingsDemo_SameShortRunShowsTheSelectedFingeringStyle(double bpm)
+    public void SettingsDemo_PreservesHoldsAndGroupBoundariesAtAllStrengths(double bpm)
     {
-        var regular = DemoChart.BuildForSettings(bpm, FingeringStyle.TimeReset, 4);
-        var experimental = DemoChart.BuildForSettings(bpm, FingeringStyle.ReviewPreferenceV1, 4);
-
-        Assert.Equal(regular.Tiles.Select(hit => hit.Time), experimental.Tiles.Select(hit => hit.Time));
-        Assert.Contains(regular.Tiles, hit => hit.HoldSeconds > 0);
-        Assert.All(experimental.Tiles, hit => Assert.Equal(0, hit.HoldSeconds));
-        var start = experimental.SecondsPerBeat * 8.5;
-        var end = experimental.SecondsPerBeat * 10;
-        var timeReset = NotePlanner.Plan(regular.Tiles, new FingeringOptions()).Where(note => note.Time >= start && note.Time < end).ToArray();
-        var preview = NotePlanner.Plan(experimental.Tiles, new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1 })
-            .Where(note => note.Time >= start && note.Time < end).ToArray();
-
-        Assert.Equal(4, timeReset.Length);
-        Assert.Equal(timeReset.Select(note => note.Time), preview.Select(note => note.Time));
-        Assert.Contains(timeReset, note => note.Lanes.ContainsKey(0) || note.Lanes.ContainsKey(3));
-        Assert.Equal(new[] { 2, 1, 2, 1 }, preview.Select(note => Assert.Single(note.Lanes.Keys)));
+        var demo = DemoChart.BuildForSettings(bpm, 4);
+        var plain = NotePlanner.Plan(demo.Tiles, new FingeringOptions());
+        Assert.Contains(demo.Tiles, hit => hit.HoldSeconds > 0);
+        foreach (var strength in Enum.GetValues<AccentStrength>())
+        {
+            var preview = NotePlanner.Plan(demo.Tiles, new FingeringOptions { Accent = strength });
+            Assert.Equal(plain.Select(n => (n.Time, n.LastTileIndex, n.Lanes.Values.Sum())),
+                preview.Select(n => (n.Time, n.LastTileIndex, n.Lanes.Values.Sum())));
+        }
     }
 
     [Theory]
@@ -101,13 +94,13 @@ public class PresentationTests
         static TileHit[] Run(DemoChart demo) =>
             demo.Tiles.Where(t => t.Time >= (demo.SecondsPerBeat * 12) - 1e-9 && t.Time < demo.SecondsPerBeat * 14).ToArray();
 
-        var four = Run(DemoChart.BuildForSettings(bpm, FingeringStyle.TimeReset, 4));
+        var four = Run(DemoChart.BuildForSettings(bpm, 4));
         Assert.Equal(16, four.Length);
         Assert.All(four.Zip(four.Skip(1)), p => Assert.Equal(60 / bpm / 8, p.Second.Time - p.First.Time, 6));
 
         foreach (var keys in new[] { 6, 8 })
         {
-            var many = Run(DemoChart.BuildForSettings(bpm, FingeringStyle.TimeReset, keys));
+            var many = Run(DemoChart.BuildForSettings(bpm, keys));
             Assert.Equal(18, many.Length);
             Assert.Equal(9, many.Zip(many.Skip(1)).Count(p => Math.Abs(p.Second.Time - p.First.Time - 0.02) < 1e-6));
         }

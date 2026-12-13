@@ -178,12 +178,13 @@ internal sealed class DemoPlayer
         _builtBpm = rounded;
         _builtKey = key;
         _builtKeys = keys;
-        _demo = DemoChart.BuildForSettings(bpm, settings.ActiveStyle, keys);
+        _demo = DemoChart.BuildForSettings(bpm, keys);
         var tiles = DemoChart.Repeat(_demo, Loops);
         _tileTimes = tiles.ConvertAll(t => t.Time).ToArray();
         var tempo = new[] { (0.0, _demo.SecondsPerBeat) };
         var beats = BeatGrid.Build(tempo, 0, _demo.LoopSeconds * Loops);
-        var notes = NotePlanner.Plan(tiles, settings.ToFingering(keys, _demo.SecondsPerBeat), new FingeringRhythm(0, tempo, Beats: beats));
+        var rhythm = keys == Lanes.Count && settings.Accent != AccentStrength.Off ? _demo.PreviewRhythm(tiles) : null;
+        var notes = NotePlanner.Plan(tiles, settings.ToFingering(keys, _demo.SecondsPerBeat), rhythm);
         frame.Load(notes, tiles, beats, _demo.LoopSeconds * Loops, keys);
         frame.DifficultyTier = DifficultyEstimator.Estimate(tiles).Tier; // 设置窗口里预览徽章的样子
         frame.Bpm = (float)bpm;

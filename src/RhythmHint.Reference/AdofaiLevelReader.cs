@@ -77,11 +77,14 @@ public static class AdofaiLevelReader
         "MultiPlanet", "FreeRoam", "FreeRoamTwirl", "FreeRoamRemove", "FreeRoamWarning", "ScaleMargin",
     };
 
-    public static AdofaiLevel Parse(string text)
+    public static AdofaiLevel Parse(string text) => Parse(text, out _);
+
+    /// <summary>同时返回原谱方向（度），供离线排键对照使用。</summary>
+    public static AdofaiLevel Parse(string text, out double[] angles)
     {
         var root = ParseJson(text);
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
-        var angles = root["angleData"] is JArray angleData
+        angles = root["angleData"] is JArray angleData
             ? ReadAngles(angleData, unsupported)
             : ReadPathAngles(root, unsupported);
         if (angles.Length == 0)

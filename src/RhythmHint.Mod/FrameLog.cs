@@ -36,7 +36,9 @@ internal static class FrameLog
     private static bool _noPlanet;
     private static long _drawStart, _drawHeap, _updateHeap;
 
-    public static bool Enabled => _enabled ??= ModUpdate.IsTestBuild(Main.Mod.Info.Version);
+    // 本地日常使用版只需要跳过自动更新，不需要在每次暂停时另存逐帧调试日志。
+    public static bool Enabled => _enabled ??= ModUpdate.IsTestBuild(Main.Mod.Info.Version)
+        && !Main.Mod.Info.Version.EndsWith("-local", StringComparison.Ordinal);
 
     private static int _slowLogs;
 

@@ -5,9 +5,9 @@ namespace RhythmHint.Core.Tests;
 public sealed class ReviewedTripletCadenceTests
 {
     [Theory]
-    [InlineData(false, "DJFJ")]
-    [InlineData(true, "KFJF")]
-    public void SubdividedMainPulseSwitchesItsOpeningHandAndKeepsTheExit(bool leftHanded, string keys)
+    [InlineData(false, "KJFJ")]
+    [InlineData(true, "DFJF")]
+    public void SubdividedMainPulseGroupsItsOpeningRollAndKeepsTheExit(bool leftHanded, string keys)
     {
         Assert.Equal(keys, Phrase(.067, 2, leftHanded: leftHanded));
     }
@@ -30,8 +30,8 @@ public sealed class ReviewedTripletCadenceTests
         int[] positions = { 0, 4, 8, 12, 16, 17, 18, 18 + exitGap, 22 + exitGap, 26 + exitGap };
         var hits = positions.Select((value, i) => new TileHit(i, value * tick,
             Angle: i == 5 || i == 6 ? 45 : i == 7 ? exitGap * 45 : 180)).ToArray();
-        var rhythm = new FingeringRhythm(0, new[] { (0.0, 8 * tick) });
-        var options = new FingeringOptions { Style = FingeringStyle.SteadyHands, LeftHanded = leftHanded, UseRoll = useRoll };
+        var rhythm = new FingeringRhythm(new Dictionary<int, TrackAxis>());
+        var options = new FingeringOptions { Accent = AccentStrength.High, LeftHanded = leftHanded, UseRoll = useRoll };
         return string.Concat(NotePlanner.Plan(hits, options, rhythm).Skip(4).Take(4)
             .Select(n => "DFJK"[Assert.Single(n.Lanes.Keys)]));
     }

@@ -247,11 +247,12 @@
       + '<button class="btn" data-insp="left" title="←"><svg><use href="#i-left"/></svg>' + esc(state.t('insp.left')) + '</button>'
       + '<button class="btn" data-insp="right" title="→">' + esc(state.t('insp.right')) + '<svg><use href="#i-right"/></svg></button>'
       + '<button class="btn" data-insp="mirror" title="M"><svg><use href="#i-mirror"/></svg>' + esc(state.t('insp.mirror')) + '</button></div>';
-    if (doc.refs.standard.size || doc.refs.alternate.size)
-      html += '<div class="tool-row"><button class="btn" data-insp="standard"><span class="dot standard"></span>' + esc(state.t('col.standard')) + '</button>'
-        + '<button class="btn" data-insp="alternate"><span class="dot alternate"></span>' + esc(state.t('col.alternate')) + '</button></div>';
-    if (doc.refs.steady.size)
-      html += '<div class="tool-row"><button class="btn" data-insp="steady"><span class="dot steady"></span>' + esc(state.t('col.steady')) + '</button></div>';
+    const ids = Object.keys(doc.refs);
+    if (ids.length) html += '<div class="inspector-refs">' + ids.map(id => {
+      const title = esc(M.referenceName(id, state.t));
+      return '<button class="btn" data-insp-ref="' + esc(id) + '" title="' + title + '"><span class="dot" style="background:'
+        + M.referenceColor(id) + '"></span><span>' + title + '</span></button>';
+    }).join('') + '</div>';
     html += '<div class="tool-row"><button class="btn" data-insp="revert"><svg><use href="#i-revert"/></svg>' + esc(state.t('insp.revert')) + '</button>'
       + (checkList().length ? '<button class="btn" data-insp="next"><svg><use href="#i-flag"/></svg>' + esc(state.t('insp.next')) + '</button>' : '') + '</div>';
     el.innerHTML = html;
@@ -290,10 +291,10 @@
         case 'right': applyChange(M.ops.shift(doc, notes, 1)); break;
         case 'mirror': applyChange(M.ops.mirror(doc, notes)); break;
         case 'revert': applyChange(M.ops.revert(doc, notes)); break;
-        case 'standard': case 'alternate': case 'steady': applyReference(b.dataset.insp, notes); break;
         case 'next': nextCheck(); break;
       }
     }));
+    el.querySelectorAll('[data-insp-ref]').forEach(b => b.addEventListener('click', () => applyReference(b.dataset.inspRef, notes)));
   }
 
   function applyReference(which, notes) {
@@ -301,14 +302,15 @@
     if (!change || change.size === 0) { toast(state.t('toast.nothing'), 'warn'); return; }
     if (applyChange(change)) toast(state.t('toast.applied', change.size), 'ok');
   }
-  document.querySelectorAll('[data-apply]').forEach(b => b.addEventListener('click', () => {
-    if (!state.doc) return;
+  $('refList').addEventListener('click', e => {
+    const b = e.target.closest('button[data-apply]');
+    if (!b || !state.doc) return;
     const which = b.dataset.apply;
     if (b.dataset.scope === 'all') {
-      if (!window.confirm(state.t('refs.confirmAll', state.t('col.' + which)))) return;
+      if (!window.confirm(state.t('refs.confirmAll', M.referenceName(which, state.t)))) return;
       applyReference(which, state.doc.notes);
     } else applyReference(which, selectedNotes());
-  }));
+  });
 
   // ---------- 画布交互 ----------
   let drag = null, pan = null, spaceDown = false, spacePanned = false;
@@ -401,7 +403,7 @@
       const tCursor = view.timeAt(y, state);
       setZoom((state.zoomTarget || state.pxPerSec) * Math.exp(-e.deltaY * 0.0015), tCursor, y);
     } else if (player.playing) {
-      seek(state.time - e.deltaY / state.pxPerSec * 0.9);
+      seek(player.time() - e.deltaY / state.pxPerSec * 0.9);
     } else {
       const base = state.timeTarget !== null ? state.timeTarget : state.time;
       seek(base - e.deltaY / state.pxPerSec * 0.9, true);

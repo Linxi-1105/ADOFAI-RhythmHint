@@ -138,9 +138,10 @@ kbd { font-family: var(--font-num); background: var(--raise); border: 1px solid 
     </section>
 
     <section class="card">
-      <h2>「当前 Mod」列的参数</h2>
+      <h2>「旧版 Mod」列的参数</h2>
+      <p class="small">本页保留早期方案供历史对照。查看时间分组和强弱拍，请在游戏中按 F8，打开「专属手序」里的「编辑本关手序」。</p>
       <label>排键方式 <select id="pStyle"><option value="TimeReset">标准（时间重置法，默认）</option><option value="ReviewPreferenceV1">交替优先（试验性）</option></select></label>
-      <label>键数（只改「当前 Mod」一列） <select id="pKeys"><option value="4">4K</option><option value="6">6K（试验性）</option><option value="8">8K（试验性）</option></select></label>
+      <label>键数（只改「旧版 Mod」一列） <select id="pKeys"><option value="4">4K</option><option value="6">6K（试验性）</option><option value="8">8K（试验性）</option></select></label>
       <div class="param"><span>主手重置间隔（毫秒）</span><input type="range" id="pReset" min="100" max="300" step="5" value="165"><output id="pResetOut">165</output></div>
       <div class="param"><span>双押前后换手（毫秒）</span><input type="range" id="pFocus" min="0" max="800" step="10" value="450"><output id="pFocusOut">450</output></div>
       <div class="param"><span>同键连按最短（毫秒）</span><input type="range" id="pJack" min="50" max="300" step="5" value="150"><output id="pJackOut">150</output></div>
@@ -168,7 +169,7 @@ const BUILTIN = /*LEVELS*/[];
 const COLORS = { orange: "#f5782a", blue: "#3d9ee0", purple: "#b373f2", line: "#2b2d37", beat: "#1c1e25", measure: "#343744", text: "#e9e9ef", muted: "#8e909d", ok: "#4cc38a", bad: "#e2574c", judge: "#ffffff" };
 const STRATS = [
   { key: "mine", name: "我的录制" },
-  { key: "mod", name: "当前 Mod" },
+  { key: "mod", name: "旧版 Mod" },
   { key: "trill", name: "纯交互 F J" },
   { key: "beat", name: "拍点手法（旧）" },
   { key: "zigzag", name: "折返楼梯" },
@@ -290,7 +291,7 @@ function onBeat(t) {
 function hand(l) { return l < 2 ? 0 : 1; }
 function pairOf(h) { return [h * 2, h * 2 + 1]; }
 
-// 当前 Mod 列使用共用的规划器 planner-js/note-planner.js；不再维护第二份手序算法。
+// 旧版 Mod 列使用共用的规划器 planner-js/note-planner.js；不再维护第二份手序算法。
 function plannerOptions() {
   return {
     ChordWindow: P.chordWindow, ChordAngle: P.chordAngle, ChordMaxGap: P.chordGap, ChordCloseGap: P.chordClose, LevelBeat: P.levelBeat,
@@ -309,7 +310,7 @@ function planMod(M, keys) {
     angle: tile.ang == null || Number.isNaN(tile.ang) ? null : tile.ang, taps: tile.taps ?? 1,
   })));
   const planned = NotePlanner.plan(hits, { ...plannerOptions(), Keys: keys ?? P.keys });
-  if (planned.length !== M.length) throw new Error("当前 Mod 与节奏分组不一致，请重新载入关卡");
+  if (planned.length !== M.length) throw new Error("旧版 Mod 与节奏分组不一致，请重新载入关卡");
   return planned.map((note) => note.lanes.map((entry) => entry.lane));
 }
 // 纯交互：一直在 F J 之间交替，双押放在轮到的那只手
@@ -415,7 +416,7 @@ function renderStats() {
 // ---------- 画面 ----------
 const cv = $("cv"); const ctx = cv.getContext("2d");
 const LANE = 30, COL = LANE * 4, GAP = 26, TOP = 64, PPS = 300;
-// 「当前 Mod」一列按选的键数画（列宽不变，轨道变窄），别的列都是四条轨道
+// 「旧版 Mod」一列按选的键数画（列宽不变，轨道变窄），别的列都是四条轨道
 function lanesOf(key) { return key === "mod" ? P.keys : 4; }
 let dpr = 1;
 
@@ -734,7 +735,7 @@ function finishRun() {
 }
 
 // ---------- 逐段闯关 ----------
-const VARIANTS = [{ key: "rhythm", name: "只看节奏（本能）", on: true }, { key: "mod", name: "当前 Mod", on: true }, { key: "trill", name: "纯交互 F J", on: true },
+const VARIANTS = [{ key: "rhythm", name: "只看节奏（本能）", on: true }, { key: "mod", name: "旧版 Mod", on: true }, { key: "trill", name: "纯交互 F J", on: true },
   { key: "beat", name: "拍点手法", on: false }, { key: "zigzag", name: "折返楼梯", on: false }, { key: "manual", name: "手排", on: false }];
 
 function startGuide() {

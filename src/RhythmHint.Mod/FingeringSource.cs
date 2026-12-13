@@ -467,6 +467,9 @@ internal sealed class FingeringSource
         return files;
     }
 
+    // 编辑器可以在不启用专属手序替换的情况下，单独对照已安装的文件。
+    public IReadOnlyList<FingeringCandidate> EditorFiles() => Load(out _);
+
     /// <summary>
     /// 确认读得到修改时间和大小（列目录时已经带回来了，一般不再查磁盘；运行时没带回来时这里才去读）。列出来之后文件刚好被删、
     /// 被改名（浏览器保存、玩家整理文件夹）时返回 false，这一份下一秒再看；原来 Length 抛的 FileNotFoundException 会漏到 Overlay 的兜底，整个 Mod 停用。

@@ -196,8 +196,9 @@ test('game key names like Keypad4 and LeftShift work as lane keys', () => {
   h.key('4', { code: 'Numpad4' });
   assert.deepEqual(lanesOf(doc.notes[0]), [0]);
   h.select(doc.notes[1].id);
+  const before = lanesOf(doc.notes[1]);
   h.key('4', { code: 'Digit4' }); // 主键盘的 4 不是 Keypad4
-  assert.deepEqual(lanesOf(doc.notes[1]), [1]);
+  assert.deepEqual(lanesOf(doc.notes[1]), before);
   h.key('1', { code: 'Digit1' });
   assert.deepEqual(lanesOf(doc.notes[1]), [3]);
 

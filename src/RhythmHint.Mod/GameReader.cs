@@ -235,18 +235,23 @@ internal static class GameReader
         }
 
         var path = new List<PathPoint>(level.Floors.Count);
+        var priorSpeed = 0.0;
         foreach (var f in level.Floors)
         {
             if (f != null)
             {
-                path.Add(new PathPoint(f.seqID, f.startPos.x, f.startPos.y, f.entryTime, hitTiles.Contains(f.seqID), f.entryangle, f.exitangle));
+                path.Add(new PathPoint(f.seqID, f.startPos.x, f.startPos.y, f.entryTime, hitTiles.Contains(f.seqID), f.entryangle, f.exitangle)
+                {
+                    IncomingSpeed = priorSpeed,
+                });
             }
+            priorSpeed = f != null ? f.speed : 0;
         }
 
         var result = PathAngles.Normalize(path);
         Main.Mod.Logger.Log(result.Detected
-            ? $"编辑器：砖块方向按游戏的进出角度画（相邻砖对上 {result.Matched}/{result.Pairs}）"
-            : $"编辑器：砖块进出角度和位置对不上（{result.Matched}/{result.Pairs}），按相邻砖的位置画");
+            ? $"轨形：采用游戏的进出角度（相邻砖对上 {result.Matched}/{result.Pairs}）"
+            : $"轨形：砖块进出角度和位置对不上（{result.Matched}/{result.Pairs}），按相邻砖的位置画");
         return result.Points;
     }
 

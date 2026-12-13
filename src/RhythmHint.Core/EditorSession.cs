@@ -11,7 +11,11 @@ namespace RhythmHint.Core;
 /// <param name="Tile">砖号（scrFloor.seqID），和 TileHit.TileIndex 对得上。</param>
 /// <param name="Entry">进方向（指向上一块砖），数学角、弧度（见 PathAngles）；不知道为 NaN。</param>
 /// <param name="Exit">出方向（指向下一块砖）；不知道为 NaN。</param>
-public readonly record struct PathPoint(int Tile, double X, double Y, double Time, bool Hit, double Entry = double.NaN, double Exit = double.NaN);
+public readonly record struct PathPoint(int Tile, double X, double Y, double Time, bool Hit, double Entry = double.NaN, double Exit = double.NaN)
+{
+    // 相对原谱起始速度，取进砖前那一段。不参与手序文件格式和谱面指纹。
+    public double IncomingSpeed { get; init; }
+}
 
 /// <summary>编辑器能放的音乐：文件（相对编辑器目录）、时间换算、波形。</summary>
 public sealed class SessionAudio
@@ -45,7 +49,7 @@ public sealed class SessionAudio
 
 /// <summary>
 /// 同一关换一种键数时编辑器要的东西（2026-11-22 用户：编辑器里能切换 4K、6K、8K）：这个键数的手序（专属手序或自动排键）、
-/// 保存用的文件名、键位、两种自动排法。轨道、音乐、节拍线这些和键数无关的放在 <see cref="EditorSession"/> 上，几种键数共用。
+/// 保存用的文件名、键位、参考手序。轨道、音乐、节拍线这些和键数无关的放在 <see cref="EditorSession"/> 上，几种键数共用。
 /// </summary>
 public sealed class SessionVariant
 {
@@ -64,16 +68,13 @@ public sealed class SessionVariant
 
     public IReadOnlyList<PlannedNote> Standard { get; set; } = Array.Empty<PlannedNote>();
 
-    public IReadOnlyList<PlannedNote> Alternate { get; set; } = Array.Empty<PlannedNote>();
-
-    /// <summary>双手稳拍（试验性）；空则不写，编辑器不显示这一栏。</summary>
-    public IReadOnlyList<PlannedNote> Steady { get; set; } = Array.Empty<PlannedNote>();
+    public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>
 /// 「编辑本关手序」交给编辑器的一份数据：Mod 写成编辑器目录下的 session.js（file:// 打开的网页不能读别的文件，
 /// 但能用 &lt;script&gt; 载入同目录的脚本），编辑器打开时自动载入。除了本关的手序，还带上改手序时用来参考的东西：
-/// 两种自动排法、节拍线、轨道形状、音乐和波形。
+/// 参考手序、节拍线、轨道形状、音乐和波形。
 /// </summary>
 public sealed class EditorSession
 {
@@ -114,12 +115,10 @@ public sealed class EditorSession
 
     public IReadOnlyList<string> KeyLabels { get; set; } = new[] { "D", "F", "J", "K" };
 
-    /// <summary>两种自动排法（标准、交替优先）各排一遍，做对照、整段套用。</summary>
+    /// <summary>标准排法，供对照和整段套用。</summary>
     public IReadOnlyList<PlannedNote> Standard { get; set; } = Array.Empty<PlannedNote>();
 
-    public IReadOnlyList<PlannedNote> Alternate { get; set; } = Array.Empty<PlannedNote>();
-
-    public IReadOnlyList<PlannedNote> Steady { get; set; } = Array.Empty<PlannedNote>();
+    public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 
     public IReadOnlyList<BeatLine> Beats { get; set; } = Array.Empty<BeatLine>();
 
@@ -162,8 +161,7 @@ public sealed class EditorSession
                 FileName = FileName,
                 KeyLabels = KeyLabels,
                 Standard = Standard,
-                Alternate = Alternate,
-                Steady = Steady,
+                AdditionalReferences = AdditionalReferences,
             });
 
             w.WritePropertyName("beats");
@@ -308,8 +306,8 @@ public sealed class EditorSession
         w.WritePropertyName("references");
         w.WriteStartObject();
         CustomFingering.WriteNotes(w, "standard", v.Standard);
-        CustomFingering.WriteNotes(w, "alternate", v.Alternate);
-        if (v.Steady.Count > 0) CustomFingering.WriteNotes(w, "steady", v.Steady);
+        foreach (var reference in v.AdditionalReferences)
+            CustomFingering.WriteNotes(w, reference.Key, reference.Value);
         w.WriteEndObject();
     }
 

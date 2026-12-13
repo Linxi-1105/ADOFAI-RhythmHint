@@ -3,9 +3,7 @@ using RhythmHint.Core;
 namespace RhythmHint.Core.Tests;
 
 /// <summary>
-/// 多押：哪些砖算同时到（看星球转过的角度，读不到才看时间），以及三押、四押按哪几个键。
-/// 例子里的节奏照着本机关卡写：Timeline 的三押是 180 BPM 下 15° + 15°（每块隔 27.8 ms），
-/// 四押是 360 BPM 下 30° × 3；life 的快速连打是 1816 BPM 下 180°（每块隔 33 ms）。
+/// 只合并孤立的近邻对。三连及以上保留每个时刻，原生多押按要求分手。
 /// </summary>
 public class MultiChordTests
 {
@@ -28,22 +26,22 @@ public class MultiChordTests
     private static int[] Sizes(IEnumerable<PlannedNote> notes) => notes.Select(n => n.Lanes.Count).ToArray();
 
     [Fact]
-    public void SmallAngleTripleIsOneTriple()
+    public void SmallAngleTripleKeepsEachTime()
     {
-        // 复现（用户：Timeline 里有三押）：15° + 15° 跨 55.6 ms，旧规则只和第一块比 35 ms，画成双押 + 单押
-        var notes = NotePlanner.Plan(Tiles((333, 180), (27.8, 15), (27.8, 15), (333, 180)), Fingering);
-
-        Assert.Equal(new[] { 1, 3, 1 }, Sizes(notes));
+        var tiles = Tiles((333, 180), (27.8, 15), (27.8, 15), (333, 180));
+        var notes = NotePlanner.Plan(tiles, Fingering);
+        Assert.Equal(tiles.Select(t => t.Time), notes.Select(n => n.Time));
+        Assert.All(notes, note => Assert.Single(note.Lanes));
     }
 
-    [Fact]
-    public void FloatNoiseAroundThresholdStillMerges()
+    [Theory]
+    [InlineData(29.999996)]
+    [InlineData(30.000004)]
+    public void FloatNoiseAroundThresholdStillMergesAnIsolatedPair(double angle)
     {
-        // 复现（用户截图，Timeline 360 / 720 BPM）：游戏里方向存成单精度浮点，30° 读出来是 30.000004° 或 29.999996°，
-        // 卡在 30° 的门槛上时有的合上有的合不上，三押画成单押 + 双押或者四个单押
-        var notes = NotePlanner.Plan(Tiles((333, 180), (27.8, 30.000004), (27.8, 29.999996), (333, 180)), Fingering);
+        var notes = NotePlanner.Plan(Tiles((333, 180), (27.8, angle), (333, 180)), Fingering);
 
-        Assert.Equal(new[] { 1, 3, 1 }, Sizes(notes));
+        Assert.Equal(new[] { 1, 2, 1 }, Sizes(notes));
     }
 
     [Fact]
@@ -104,12 +102,13 @@ public class MultiChordTests
     }
 
     [Fact]
-    public void SmallAngleQuadLightsAllFourKeys()
+    public void SmallAngleQuadStaysARunButNativeQuadLightsAllFourKeys()
     {
-        var notes = NotePlanner.Plan(Tiles((167, 180), (27.8, 30), (27.8, 30), (27.8, 30), (83, 180)), Fingering);
-
-        Assert.Equal(new[] { 1, 4, 1 }, Sizes(notes));
-        Assert.Equal(new[] { 0, 1, 2, 3 }, notes[1].Lanes.Keys);
+        var tiles = Tiles((167, 180), (27.8, 30), (27.8, 30), (27.8, 30), (83, 180));
+        tiles.Add(new TileHit(7, 2, Angle: 180, Taps: 4, Multitap: true));
+        var notes = NotePlanner.Plan(tiles, Fingering);
+        Assert.Equal(new[] { 1, 1, 1, 1, 1, 1, 4 }, Sizes(notes));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, notes.Last().Lanes.Keys);
     }
 
     [Fact]
@@ -136,12 +135,11 @@ public class MultiChordTests
     [Fact]
     public void WithoutAnglesFallsBackToTimeWindow()
     {
-        // 读不到转角（演示谱、离线工具）：和这一组第一块相隔不到 35 ms 算同时按
-        var tiles = new[] { new TileHit(1, 1.0), new TileHit(2, 1.012), new TileHit(3, 1.024), new TileHit(4, 1.5) };
+        var tiles = new[] { new TileHit(1, 1.0), new TileHit(2, 1.012), new TileHit(3, 1.024), new TileHit(4, 1.5), new TileHit(5, 1.512) };
 
         var notes = NotePlanner.Plan(tiles, Fingering);
 
-        Assert.Equal(new[] { 3, 1 }, Sizes(notes));
+        Assert.Equal(new[] { 1, 1, 1, 2 }, Sizes(notes));
     }
 
     [Theory]
@@ -154,7 +152,7 @@ public class MultiChordTests
         // 用户：三押跟着双押用手走，按双押的那只手按两个键，另一只手食指补一个
         var options = new FingeringOptions { LeftHanded = leftHanded, ChordsOnOtherHand = chordsOnOtherHand };
 
-        var notes = NotePlanner.Plan(Tiles((333, 180), (27.8, 15), (27.8, 15)), options);
+        var notes = NotePlanner.Plan(new[] { new TileHit(1, 1), new TileHit(2, 1.333, Taps: 3, Multitap: true) }, options);
 
         Assert.Equal(expected, notes[1].Lanes.Keys);
         Assert.True(notes[1].IsMultiChord);
@@ -168,9 +166,7 @@ public class MultiChordTests
         {
             new(1, 1.0, 0, 180),
             new(2, 1.1, 0, 180),
-            new(3, 1.2, 0, 180),
-            new(4, 1.2278, 0, 15),
-            new(5, 1.2556, 0, 15),
+            new(3, 1.2, 0, 180, 3, true),
         };
 
         var notes = NotePlanner.Plan(tiles, Fingering);
@@ -251,10 +247,11 @@ public class MultiChordTests
         var floors = Floors(arrival);
 
         var check = FloorHits.CheckAngles(floors, 1.0 / 6);
-        var notes = NotePlanner.Plan(FloorHits.From(floors, 1.0 / 6), Fingering);
+        var hits = FloorHits.From(floors, 1.0 / 6);
 
         Assert.Equal(arrival ? AngleSource.Arrival : AngleSource.Exit, check.Source);
-        Assert.Equal(6, notes.Count(n => n.Lanes.Count == 3));
+        Assert.Equal(Segments, hits.Select(h => h.Angle));
+        Assert.DoesNotContain(NotePlanner.Plan(hits, Fingering), n => n.IsMultiChord);
     }
 
     [Theory]

@@ -3,19 +3,35 @@ using System.Collections.Generic;
 
 namespace RhythmHint.Core;
 
-internal static partial class SteadyHands
+// 按原谱时间给主副手分拍打分。输出是候选落点，交由强弱拍检查上下文，不能直接当作手序。
+internal sealed partial class BeatAccent
 {
-    // The input notes are the time-reset plan. Only their hand/finger assignments change.
-    // No beat grid, floor direction or per-chart reference is passed into this pass.
-    internal static void ApplyTimePhrases(List<List<TileHit>> moments, List<PlannedNote> notes, FingeringOptions options)
+    private const int Left = 0, Main = 1, Unassigned = -1;
+    private const double Epsilon = 1e-6;
+
+    private readonly record struct Attack(TileHit Hit, int Presses, bool DuringHold)
     {
-        if (notes.Count == 0) return;
-        var attacks = ReadAttacks(moments, null);
+        public bool IsChord => Presses > 1;
+        public bool Double => Presses == 2;
+    }
+
+    private static int[] SuggestPhase(List<List<TileHit>> moments, List<PlannedNote> notes, FingeringOptions options, int[] original)
+    {
+        var attacks = new Attack[notes.Count];
+        var held = double.NegativeInfinity;
+        for (var i = 0; i < attacks.Length; i++)
+        {
+            var hit = moments[i][0];
+            foreach (var part in moments[i])
+                if (part.HoldSeconds > 0) held = Math.Max(held, hit.Time + part.HoldSeconds);
+            attacks[i] = new Attack(hit, moments[i].Count, held >= hit.Time - Epsilon);
+        }
+        var phase = (int[])original.Clone();
         var rolls = new int[notes.Count];
         for (var i = 0; i < rolls.Length; i++) rolls[i] = Unassigned;
-        if (options.UseRoll) AssignRolls(attacks, rolls, options.OuterRoll, timingOnly: true);
+        if (options.UseRoll) AssignRolls(attacks, rolls, options.OuterRoll);
 
-        // Near a hold or a multi-hand chord, keep the time-reset plan and its release handling.
+        // Near a hold or a multi-hand chord, keep the grouped notes and its release handling.
         var blockedUntil = double.NegativeInfinity;
         var start = 0;
         for (var i = 0; i < notes.Count; i++)
@@ -37,6 +53,7 @@ internal static partial class SteadyHands
             }
         }
         Arrange(start, notes.Count);
+        return phase;
 
         void Arrange(int first, int end)
         {
@@ -45,6 +62,7 @@ internal static partial class SteadyHands
             var dotted = FindDottedPulse(attacks, first, end);
             var left = 0.0;
             var right = 0.0;
+            var tieHand = Main;
             var alternatingLimit = Math.Max(options.ResetWindow, .85 * options.JackWindow);
             for (var i = first; i < end; i++)
             {
@@ -66,8 +84,12 @@ internal static partial class SteadyHands
                 if (before > 1.5 * alternatingLimit) preference += .6;
                 if (after > 1.5 * alternatingLimit) preference += .35;
                 if (attacks[i].Double) preference += 1;
-                if (notes[i].PairHand == Main) preference += .04;
-                else preference -= .04;
+                // 两手得分接近时，在恢复窗口内优先继续交替。只作为弱偏好，
+                // 避免时间分组先选的主手压过另一相位前后都能接上的主拍。
+                tieHand = i > first && before < options.JackWindow - Epsilon
+                    && original[i - 1] is J or F && original[i] is J or F
+                    ? 1 - tieHand : notes[i].PairHand;
+                preference += tieHand == Main ? .04 : -.04;
                 var forced = rolls[i] >= 0 ? Lanes.HandOf(rolls[i]) : Unassigned;
                 if (attacks[i].Double && options.ChordsOnOtherHand) forced = notes[i].PairHand;
                 left = forced == Main ? double.NegativeInfinity : nextLeft;
@@ -78,9 +100,8 @@ internal static partial class SteadyHands
             for (var i = end - 1; i >= first; i--)
             {
                 var lane = rolls[i] >= 0 ? rolls[i] : Lanes.IndexLane(hand);
-                notes[i].Lanes.Clear();
-                notes[i].Lanes.Add(lane, 0);
-                if (attacks[i].Double) notes[i].Lanes.Add(Lanes.Partner(lane), 0);
+                phase[i] = 1 << lane;
+                if (attacks[i].Double) phase[i] |= 1 << Lanes.Partner(lane);
                 hand = parents[i - first, hand];
             }
         }
@@ -144,4 +165,73 @@ internal static partial class SteadyHands
         }
         return steps;
     }
+
+    private static void AssignRolls(Attack[] attacks, int[] lanes, bool outerFirst)
+    {
+        var cycle = outerFirst ? new[] { 3, 2, 0, 1 } : new[] { 2, 3, 1, 0 };
+        for (var start = 0; start + 1 < attacks.Length;)
+        {
+            var end = start;
+            var interval = Gap(attacks, start + 1);
+            if (interval > .071 || interval <= Epsilon || IsHeldOrDouble(attacks[start]))
+            {
+                start++;
+                continue;
+            }
+
+            while (end + 1 < attacks.Length && !IsHeldOrDouble(attacks[end + 1]) && Similar(interval, Gap(attacks, end + 1)))
+                end++;
+
+            var count = end - start + 1;
+            var veryDense = interval <= .064;
+            if (count >= 4 && (veryDense || count >= 12))
+            {
+                for (var i = start; i <= end; i++) lanes[i] = cycle[(i - start) % cycle.Length];
+                if (count == 4 && interval > .055)
+                {
+                    lanes[end - 1] = Lanes.IndexLane(Left);
+                    lanes[end] = Lanes.IndexLane(Main);
+                }
+                else if (Gap(attacks, end + 1) >= interval * 1.97 && (lanes[end] == 0 || lanes[end] == 3))
+                {
+                    lanes[end] = Lanes.Partner(lanes[end]);
+                }
+            }
+            else if (count == 3)
+            {
+                // In the borderline speed range, a three-tap fill can either lead
+                // back onto the main pulse or finish before a rest. Read its exit.
+                var pulse = 4 * interval;
+                var onMainPulse = !veryDense && start > 0 && end + 1 < attacks.Length
+                    && Similar(pulse, Gap(attacks, start - 1))
+                    && Similar(pulse, Gap(attacks, start))
+                    && !attacks[start - 1].IsChord && !attacks[start].DuringHold
+                    && !attacks[end + 1].IsChord && !attacks[end + 1].DuringHold;
+                var exitGap = Gap(attacks, end + 1);
+                var returnsOnPulse = onMainPulse && Similar(pulse, attacks[end + 1].Hit.Time - attacks[start].Hit.Time)
+                    && Similar(pulse, Gap(attacks, end + 2));
+                if (veryDense || returnsOnPulse)
+                {
+                    lanes[start] = cycle[0];
+                    lanes[start + 1] = cycle[1];
+                    lanes[end] = Lanes.IndexLane(Left);
+                    if (returnsOnPulse) lanes[end + 1] = Lanes.IndexLane(Main);
+                }
+                else if (onMainPulse && exitGap >= pulse - Epsilon)
+                {
+                    lanes[start] = Lanes.IndexLane(Main);
+                    lanes[start + 1] = Lanes.IndexLane(Left);
+                    lanes[end] = Lanes.IndexLane(Main);
+                }
+            }
+
+            // A cadence change can leave the same onset at the edge of both runs.
+            start = Math.Max(start + 1, end);
+        }
+    }
+
+    private static bool IsHeldOrDouble(Attack attack) => attack.IsChord || attack.Hit.HoldSeconds > 0;
+    private static double Gap(Attack[] attacks, int i) => i > 0 && i < attacks.Length
+        ? attacks[i].Hit.Time - attacks[i - 1].Hit.Time : double.PositiveInfinity;
+    private static bool Similar(double first, double second) => Math.Abs(first - second) <= Math.Max(.001, first * .035);
 }

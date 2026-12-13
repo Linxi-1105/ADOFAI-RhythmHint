@@ -75,44 +75,44 @@ test('every text, title and placeholder on the page is filled in and follows the
   assert.equal(h.el('undoBtn').title, '撤销（Ctrl+Z）');
 });
 
-/** 参考排法「交替优先」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
-function withAlternate() {
+/** 参考排法「强弱拍 · 常规」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
+function withAccent() {
   const s = session();
-  s.references.alternate = s.references.alternate.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
+  s.references.accentRegular = s.references.accentRegular.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
   return s;
 }
 
 test('the reference panel applies a style to the selection or to the whole song', () => {
-  const h = boot({ session: withAlternate() });
+  const h = boot({ session: withAccent() });
   h.frames(2);
   const doc = h.t.state.doc;
   h.railButton('refs').click();
   assert.equal(h.el('refsNone').hidden, true);
   assert.ok(h.document.querySelectorAll('.ref-card').every(c => c.hidden === (c.dataset.ref === 'steady')));
   h.select(1);
-  h.document.querySelector('[data-apply="alternate"][data-scope="selection"]').click();
+  h.document.querySelector('[data-apply="accentRegular"][data-scope="selection"]').click();
   assert.deepEqual(lanesOf(doc.notes[1]), [0]);
   assert.deepEqual(lanesOf(doc.notes[3]), [2], 'only the selection');
   assert.ok(hasToast(h, 'toast.applied', 1));
-  h.document.querySelector('[data-apply="alternate"][data-scope="all"]').click(); // 整首：先问一下
+  h.document.querySelector('[data-apply="accentRegular"][data-scope="all"]').click(); // 整首：先问一下
   assert.ok(doc.notes.filter(n => n.lanes.length === 1).every(n => lanesOf(n)[0] === 0));
   h.document.querySelector('[data-apply="standard"][data-scope="all"]').click();
   assert.deepEqual(allLanes(doc), Array.from(doc.notes, n => Array.from(n.orig, l => l[0])));
 });
 
 test('applying a style to the whole song asks first, and nothing changes when it is declined', () => {
-  const h = boot({ session: withAlternate() });
+  const h = boot({ session: withAccent() });
   h.frames(2);
   let asked = 0;
   h.ctx.confirm = () => { asked++; return false; };
-  h.document.querySelector('[data-apply="alternate"][data-scope="all"]').click();
+  h.document.querySelector('[data-apply="accentRegular"][data-scope="all"]').click();
   assert.equal(asked, 1);
   assert.equal(h.t.state.history.canUndo, false);
 });
 
-test('the steady reference can be shown and applied to a selected note', () => {
-  const data = withAlternate();
-  data.references.steady = data.references.alternate;
+test('a legacy steady reference can still be shown and applied to a selected note', () => {
+  const data = withAccent();
+  data.references.steady = data.references.accentRegular;
   const h = boot({ session: data });
   h.frames(2);
   h.railButton('refs').click();
@@ -130,16 +130,59 @@ test('the reference columns can be hidden, and that is remembered', () => {
   const storage = new Map();
   let h = boot({ session: session(), storage });
   h.frames(2);
-  const box = h.document.querySelector('[data-show-ref="alternate"]');
+  const box = h.document.querySelector('[data-show-ref="accentRegular"]');
   assert.equal(box.checked, true);
   box.checked = false;
   box.dispatch('change');
-  assert.equal(h.t.state.show.alternate, false);
+  assert.equal(h.t.state.show.accentRegular, false);
   h = boot({ session: session(), storage });
   h.frames(2);
-  assert.equal(h.t.state.show.alternate, false);
-  assert.equal(h.document.querySelector('[data-show-ref="alternate"]').checked, false);
+  assert.equal(h.t.state.show.accentRegular, false);
+  assert.equal(h.document.querySelector('[data-show-ref="accentRegular"]').checked, false);
   assert.equal(h.t.state.show.standard, true);
+});
+
+test('installed files and additional algorithms have independent switches and undoable selection actions', () => {
+  const data = withAccent(), storage = new Map();
+  const id = 'file:Mix & A (2).json', second = 'file:Mix A.json';
+  for (const name of [id, second]) data.references[name] = data.references.accentRegular;
+  let h = boot({ session: data, storage });
+  h.frames(2);
+  h.railButton('refs').click();
+  const find = (attr, value) => Array.from(h.document.querySelectorAll('[' + attr + ']')).find(e => e.getAttribute(attr) === value);
+  assert.equal(find('data-ref', id).querySelector('b').textContent, 'Mix & A (2).json');
+  const toggle = find('data-show-ref', id);
+  toggle.checked = false;
+  toggle.dispatch('change');
+  assert.equal(h.t.state.show[id], false);
+  assert.equal(h.t.state.show[second], true);
+  h.select(1);
+  h.ctx.EditorApp.renderInspector();
+  const before = allLanes(h.t.state.doc);
+  find('data-insp-ref', second).click();
+  assert.deepEqual(lanesOf(h.t.state.doc.notes[1]), [0]);
+  h.el('undoBtn').click();
+  assert.deepEqual(allLanes(h.t.state.doc), before);
+  h = boot({ session: data, storage });
+  h.frames(2);
+  assert.equal(find('data-show-ref', id).checked, false);
+  for (const name of ['accentRegular', 'accentHigh', second]) assert.equal(find('data-show-ref', name).checked, true);
+});
+
+test('opening a fingering borrows references only from an identical chart in the same hand orientation', async () => {
+  const data = withAccent(), h = boot({ session: data });
+  h.openFile('same.json', JSON.stringify(data.fingering));
+  await h.until(() => h.t.state.doc?.fileName === 'same.json');
+  assert.ok(h.t.state.doc.refs.accentRegular);
+  const changed = JSON.parse(JSON.stringify(data.fingering));
+  changed.hits[2][3] = 271;
+  h.openFile('different.json', JSON.stringify(changed));
+  await h.until(() => h.t.state.doc?.fileName === 'different.json');
+  assert.deepEqual(Object.keys(h.t.state.doc.refs), []);
+  const mirror = boot({ session: data });
+  mirror.openFile('mirror.json', JSON.stringify({ ...data.fingering, leftHanded: !data.fingering.leftHanded }));
+  await mirror.until(() => mirror.t.state.doc?.fileName === 'mirror.json');
+  assert.deepEqual(Object.keys(mirror.t.state.doc.refs), []);
 });
 
 test('the inspector buttons change the selected note', () => {

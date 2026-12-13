@@ -59,3 +59,25 @@ public sealed class KeyLayout
     /// <summary>别的键数（<paramref name="from"/>）里的轨道换成这个键数里同一只手、同一根手指的轨道。键少换到键多不会出界。</summary>
     public int FromLayout(KeyLayout from, int lane) => Lane(from.HandOf(lane), from.Finger(lane));
 }
+
+/// <summary>
+/// 排键时每只手从中间往外依次代表一号、二号等。每套键位可独立互换一、二号，
+/// 不改变轨道顺序、左右手归属或更外侧的按键。对调是自身的逆，模型也可用它还原手指角色。
+/// </summary>
+public readonly record struct HandRoles(bool Left4, bool Right4, bool Left6 = false, bool Right6 = false,
+    bool Left8 = false, bool Right8 = false)
+{
+    public bool Swapped(KeyLayout layout, int hand) => layout.Count switch
+    {
+        4 => hand == 0 ? Left4 : Right4,
+        6 => hand == 0 ? Left6 : Right6,
+        8 => hand == 0 ? Left8 : Right8,
+        _ => false,
+    };
+
+    /// <summary>逻辑编号从 0 开始，0 为一号主力，1 为二号辅助。</summary>
+    public int Lane(KeyLayout layout, int hand, int role) =>
+        layout.Lane(hand, role < 2 && Swapped(layout, hand) ? 1 - role : role);
+
+    public int MapLane(KeyLayout layout, int lane) => Lane(layout, layout.HandOf(lane), layout.Finger(lane));
+}

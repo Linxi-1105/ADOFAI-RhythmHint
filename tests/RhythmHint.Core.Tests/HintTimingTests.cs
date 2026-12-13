@@ -23,10 +23,14 @@ public class HintTimingTests
     }
 
     [Fact]
-    public void TripleHintSitsBetweenFirstAndLastTile()
+    public void SavedTripleHintSitsBetweenFirstAndLastTile()
     {
         var tiles = new[] { new TileHit(1, 2.0, Angle: 10), new TileHit(2, 2.025, Angle: 10), new TileHit(3, 2.05, Angle: 10), new TileHit(4, 2.5, Angle: 180) };
-        var notes = NotePlanner.Plan(tiles, Fingering);
+        var notes = new List<PlannedNote>
+        {
+            new(1, 2) { LastTileIndex = 3, Lanes = { [1] = 0, [2] = 0, [3] = 0 } },
+            new(4, 2.5) { Lanes = { [2] = 0 } },
+        };
 
         var times = HintTiming.Times(notes, tiles);
 

@@ -6,11 +6,11 @@
 // 离线预览：不开游戏，用文字画出某一关的排键结果（和 Mod 用同一套规则，只看关卡自己的砖块）。
 // 可选再给一张自己手排的参考谱：只用来对照「自动排键像不像自己的手法」，不会改变排键结果。
 // 用法：dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱.pez/.json] [--from 秒] [--seconds 秒]
-//       [--reset 毫秒] [--focus 毫秒] [--jack 毫秒] [--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand]   临时试排键参数
+//       [--reset 毫秒] [--jack 毫秒] [--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand]   临时试排键参数
 //       [--keys 4|6|8]   键数（默认 4）
 //       [--export 文件.json]   导出砖块时间和节拍线，给 tools/layout-lab 网页用
-//       [--editor-session 目录] [--alternate]   给手序编辑器写 session.js（和游戏里「编辑本关手序」一样，离线近似：没有游戏音频采样）；
-//                                               --alternate 用交替优先排法，默认标准。比如写进 src/RhythmHint.Editor 后直接打开 index.html 看界面
+//       [--editor-session 目录] [--accent off|regular|high]   给手序编辑器写 session.js（和游戏里「编辑本关手序」一样，离线近似：没有游戏音频采样）；
+//                                               4K 使用时间分组，强弱拍默认关闭。比如写进 src/RhythmHint.Editor 后直接打开 index.html 看界面
 // 支持常见 angleData / pathData（绝对方向、中旋与现代相对方向）+ SetSpeed + Twirl + Pause；离线仅作近似，游戏时序以游戏内导出为准。
 
 using System.Globalization;
@@ -18,13 +18,13 @@ using Newtonsoft.Json.Linq;
 using RhythmHint.Core;
 using RhythmHint.Reference;
 
-var valueOptions = new HashSet<string> { "--from", "--seconds", "--reset", "--focus", "--jack", "--chord", "--keys", "--export", "--editor-session" };
+var valueOptions = new HashSet<string> { "--from", "--seconds", "--reset", "--accent", "--jack", "--chord", "--keys", "--export", "--editor-session" };
 var files = args.Where((a, i) => !a.StartsWith("--", StringComparison.Ordinal)
     && (i == 0 || !valueOptions.Contains(args[i - 1]))).ToList();
 double from = ReadOption("--from", 0), span = ReadOption("--seconds", 6);
 if (files.Count == 0)
 {
-    Console.Error.WriteLine("用法：dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱] [--from 秒] [--seconds 秒] [--reset|--focus|--jack|--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand] [--alternate] [--keys 4|6|8] [--editor-session 目录]");
+    Console.Error.WriteLine("用法：dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱] [--from 秒] [--seconds 秒] [--reset|--jack|--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand] [--accent off|regular|high] [--keys 4|6|8] [--editor-session 目录]");
     return 2;
 }
 
@@ -44,12 +44,18 @@ catch (ArgumentException ex)
 
 var options = new FingeringOptions();
 options.ResetWindow = ReadOption("--reset", options.ResetWindow * 1000) / 1000;
-options.ChordFocusWindow = ReadOption("--focus", options.ChordFocusWindow * 1000) / 1000;
 options.UseRoll = !args.Contains("--no-roll");
 options.OuterRoll = !args.Contains("--inner-roll");
 options.LeftHanded = args.Contains("--left-handed");
 options.ChordsOnOtherHand = args.Contains("--chord-other-hand");
-options.Style = args.Contains("--alternate") ? FingeringStyle.ReviewPreferenceV1 : FingeringStyle.TimeReset;
+var accentIndex = Array.IndexOf(args, "--accent");
+var strength = accentIndex == -1 ? "off" : args.ElementAtOrDefault(accentIndex + 1)?.ToLowerInvariant();
+if (args.Contains("--alternate") || args.Contains("--focus") || strength is not ("off" or "regular" or "high"))
+{
+    Console.Error.WriteLine("使用 --accent off|regular|high 选择 4K 强弱拍档位。");
+    return 2;
+}
+options.Accent = Enum.Parse<AccentStrength>(strength, true);
 var sessionIndex = Array.IndexOf(args, "--editor-session");
 if (sessionIndex >= 0 && sessionIndex + 1 < args.Length)
 {
@@ -116,23 +122,19 @@ if (labOutput != null)
 }
 // 认加速画的多押要知道关卡起始 BPM（和游戏里 GameReader.Crotchet 一样）
 options.LevelBeat = crotchet;
-var notes = NotePlanner.Plan(tiles, options);
-static FingeringOptions With(FingeringOptions o, int keys) => new()
-{
-    Style = o.Style, LeftHanded = o.LeftHanded, ChordsOnOtherHand = o.ChordsOnOtherHand, UseRoll = o.UseRoll, OuterRoll = o.OuterRoll,
-    ResetWindow = o.ResetWindow, ChordFocusWindow = o.ChordFocusWindow, JackWindow = o.JackWindow, ChordAngle = o.ChordAngle, Keys = keys,
-    LevelBeat = o.LevelBeat,
-};
+var hitTiles = new HashSet<int>(tiles.Select(t => t.TileIndex));
+var originalPath = floorPath.ConvertAll(p => p with { Hit = hitTiles.Contains(p.Tile) });
+var plans = new LevelPlans(tiles, options, originalPath);
+var notes = plans.Automatic(options.Keys);
 if (sessionFolder != null)
 {
     // 和游戏里「编辑本关手序」交给编辑器的一样，只是离线近似：轨道形状按关卡方向和 PositionTrack 算、没有波形；歌曲文件在关卡旁边就一起拷过去
     var fingering = CustomFingering.From(tiles, notes, options.LeftHanded, options.Keys);
-    var hitTiles = new HashSet<int>(tiles.Select(t => t.TileIndex));
     fingering.Song = (string?)levelSettings["song"] ?? Path.GetFileNameWithoutExtension(files[0]);
     fingering.Artist = (string?)levelSettings["artist"] ?? "";
     fingering.Charter = (string?)levelSettings["author"] ?? "";
-    var standard = new FingeringOptions { Style = FingeringStyle.TimeReset, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys, LevelBeat = crotchet };
-    var alternate = new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1, LeftHanded = options.LeftHanded, ChordsOnOtherHand = options.ChordsOnOtherHand, Keys = options.Keys, LevelBeat = crotchet };
+    var main = new SessionVariant { Fingering = fingering };
+    plans.AddReferences(main, Array.Empty<FingeringCandidate>());
     Directory.CreateDirectory(sessionFolder);
     var id = SessionLibrary.IdOf(fingering);
     var pitch = (double?)levelSettings["pitch"] ?? 100;
@@ -155,19 +157,19 @@ if (sessionFolder != null)
     var variants = new List<SessionVariant>();
     foreach (var keys in KeyLayout.Modes.Where(k => k != options.Keys))
     {
-        var keyed = CustomFingering.From(tiles, NotePlanner.Plan(tiles, With(options, keys)), options.LeftHanded, keys);
+        var keyed = CustomFingering.From(tiles, plans.Automatic(keys), options.LeftHanded, keys);
         keyed.Song = fingering.Song;
         keyed.Artist = fingering.Artist;
         keyed.Charter = fingering.Charter;
-        variants.Add(new SessionVariant
+        var variant = new SessionVariant
         {
             Id = SessionLibrary.IdOf(keyed),
             Fingering = keyed,
             FileName = keyed.SuggestedFileName(),
             KeyLabels = KeyBindings.Split(new RhythmHint.Settings().KeyLabelsFor(keys), keys),
-            Standard = NotePlanner.Plan(tiles, With(standard, keys)),
-            Alternate = NotePlanner.Plan(tiles, With(alternate, keys)),
-        });
+        };
+        plans.AddReferences(variant, Array.Empty<FingeringCandidate>());
+        variants.Add(variant);
     }
 
     var session = new EditorSession
@@ -178,13 +180,13 @@ if (sessionFolder != null)
         FileName = fingering.SuggestedFileName(),
         SaveFolder = Path.Combine(sessionFolder, "Fingerings"),
         Language = "zh-Hans",
-        Standard = NotePlanner.Plan(tiles, standard),
-        Alternate = NotePlanner.Plan(tiles, alternate),
+        Standard = main.Standard,
+        AdditionalReferences = main.AdditionalReferences,
         Beats = grid.Lines,
         Tempo = BeatGrid.MusicalTempo(speeds, crotchet).ConvertAll(t => (t.Time, 60 / t.SecondsPerBeat)),
         Audio = audio,
         Effects = effects,
-        Path = floorPath.ConvertAll(p => p with { Hit = hitTiles.Contains(p.Tile) }),
+        Path = originalPath,
     };
     SessionLibrary.Save(sessionFolder, session, DateTimeOffset.Now); // session.js + 编辑器的历史（recent/），和游戏里一样
     Console.WriteLine($"已写好编辑器数据：{Path.Combine(sessionFolder, "session.js")}（{notes.Count} 个音符，音乐：{(audio.File.Length == 0 ? "无" : audio.File)}）");
@@ -513,7 +515,10 @@ internal static class AdofaiTiming
                 var k = floor.SeqId;
                 var midspin = k < angles.Length && angles[k] == 999;
                 var exitAngle = k == angles.Length ? entryAngle + Math.PI : midspin ? entryAngle : angles[k] * Math.PI / 180;
-                path.Add(new PathPoint(k, x, y, floor.Time, false, entryAngle, exitAngle));
+                path.Add(new PathPoint(k, x, y, floor.Time, false, entryAngle, exitAngle)
+                {
+                    IncomingSpeed = k > 0 ? floors[k - 1].Speed : 0,
+                });
                 // 中旋的下一块回到上一块中心，时间间隔仍为零。
                 x += tileSize * Math.Cos(exitAngle);
                 y += tileSize * Math.Sin(exitAngle);
