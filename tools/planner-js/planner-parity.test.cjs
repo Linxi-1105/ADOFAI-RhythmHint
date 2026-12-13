@@ -11,7 +11,7 @@ const normalize = value => JSON.parse(JSON.stringify(value));
 const comparable = notes => notes.map(({ tileIndex, lastTileIndex, time, lanes }) => ({ tileIndex, lastTileIndex, time, lanes }));
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 180000, windowsHide: true });
-  assert.equal(result.status, 0, `${command} failed. Install .NET 10 / Python or set DOTNET_HOST_PATH / PYTHON.\n${result.error || ''}\n${result.stdout}\n${result.stderr}`);
+  assert.equal(result.status, 0, `${command} failed. Install Python or set PYTHON.\n${result.error || ''}\n${result.stdout}\n${result.stderr}`);
 }
 function layoutContext(html, planner) {
   // Extract whole top-level functions by the next top-level closing brace. Nested
@@ -32,12 +32,17 @@ const fields = { ChordWindow:'chordWindow', ChordAngle:'chordAngle', ChordMaxGap
   Style:'style', ReviewShortMinGap:'reviewShortMinGap', ReviewShortMaxGap:'reviewShortMaxGap', ReviewShortMinNotes:'reviewShortMinNotes',
   ReviewShortMaxNotes:'reviewShortMaxNotes', ReviewTimingTolerance:'reviewTimingTolerance', Keys:'keys' };
 
-test('current C# planner, browser planner and layout-lab agree per note across synthetic boundaries and seeded random charts', () => {
+test('archived C# results (ce74f17), standalone browser planner and legacy layout-lab agree per note across synthetic boundaries and seeded random charts', () => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'rhythmhint-parity-'));
   try {
-    const output = path.join(temporary, 'fixtures.json');
-    run(process.env.DOTNET_HOST_PATH || 'dotnet', ['run', path.join(root, 'tools/ExportPlannerParity.cs'), '--', output]);
-    const cases = JSON.parse(fs.readFileSync(output, 'utf8'));
+    // The standalone lab has no runtime link to the game. Its two old algorithms are frozen.
+    // Generated using dotnet run tools/ExportPlannerParity.cs -- fixtures.json at ce74f17,
+    // then compressed with zlib.brotliCompressSync. The Mod no longer ships either algorithm.
+    const sourceFixture = fs.readFileSync(path.join(__dirname, 'fixtures-ce74f17.json.br'));
+    const baseline = require('node:zlib').brotliDecompressSync(sourceFixture);
+    assert.equal(require('node:crypto').createHash('sha256').update(baseline).digest('hex'),
+      '56643e982c43860b37e4a8506616002fc675a3ef93af50b5b58cc7dc1a249d7d');
+    const cases = JSON.parse(baseline.toString('utf8'));
     const layout = layoutContext(fs.readFileSync(path.join(root, 'tools/layout-lab.html'), 'utf8'), P);
     let count = 0, three = 0, four = 0, wide = 0, outer = 0;
     for (const chart of cases) {
