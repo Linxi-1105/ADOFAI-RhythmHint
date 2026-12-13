@@ -21,16 +21,13 @@ public sealed class DemoChart
 
     public IReadOnlyList<TileHit> Tiles { get; }
 
-    public static DemoChart Build(double bpm) => Build(bpm, forSettings: false, holdLastNote: true, veryFastRun: false);
+    public static DemoChart Build(double bpm) => Build(bpm, forSettings: false, veryFastRun: false);
 
-    /// <summary>
-    /// 同一段短串用来对比两种排法。审核偏好演示去掉长按，以免整段回退到时间重置法。
-    /// 6K、8K 的第 13 拍起换成超快连打，4K 保持 1/8 拍连打（2026-11-26 用户：4K 恢复原样）。
-    /// </summary>
-    public static DemoChart BuildForSettings(double bpm, FingeringStyle style, int keys) =>
-        Build(bpm, forSettings: true, holdLastNote: style != FingeringStyle.ReviewPreferenceV1, veryFastRun: keys > Lanes.Count);
+    /// <summary>各档共用同一份演示谱，便于对比相同的节奏和长按。</summary>
+    public static DemoChart BuildForSettings(double bpm, int keys) =>
+        Build(bpm, forSettings: true, veryFastRun: keys > Lanes.Count);
 
-    private static DemoChart Build(double bpm, bool forSettings, bool holdLastNote, bool veryFastRun)
+    private static DemoChart Build(double bpm, bool forSettings, bool veryFastRun)
     {
         var spb = 60.0 / bpm;
         var tiles = new List<TileHit>();
@@ -43,9 +40,9 @@ public sealed class DemoChart
         void Add(double beat, double holdBeats = 0) => At(beat * spb, holdBeats);
 
         // 伪多押：几块砖各隔 25 ms（160 BPM 下转角 12°）
-        void Chord(double beat, int keys = 2)
+        void Chord(double beat)
         {
-            for (var k = 0; k < keys; k++)
+            for (var k = 0; k < 2; k++)
             {
                 At((beat * spb) + (k * 0.025));
             }
@@ -58,34 +55,42 @@ public sealed class DemoChart
             Add(b);
         }
 
-        // 第 4–5 拍：1/4 拍连打（中速，两只手食指轮流）
-        for (var i = 0; i < 8; i++)
+        if (forSettings && !veryFastRun)
         {
-            Add(4 + (i * 0.25));
-        }
-
-        // 第 6–7 拍：半拍
-        for (var i = 0; i < 4; i++)
-        {
-            Add(6 + (i * 0.5));
-        }
-
-        if (forSettings)
-        {
-            // 预留第 8–9 拍给短串：每步 62.5 ms，在标准排法的轮指线（重置间隔一半，默认 65 ms）以内、交替优先的短串范围里，两种排法看得出区别。
-            // 压缩快歌里的间隔，避免碰上下一个双押。
-            var gap = Math.Min(1.0 / 16, spb / 3);
-            for (var i = 0; i < 4; i++)
-            {
-                At((8.5 * spb) + (i * gap));
-            }
+            // 4K 用同一份短谱比较三档。重复长短拍后，留出间隔再进入等距直角。
+            foreach (var beat in new[] { 4.0, 4.5, 4.75, 5.25, 5.5, 6.0, 6.25 }) Add(beat);
+            for (var i = 0; i < 6; i++) Add(7 + .5 * i);
         }
         else
         {
-            // 第 8–9 拍：附点节奏
-            foreach (var b in new[] { 8, 8.75, 9.5 })
+            // 第 4–5 拍：1/4 拍连打（中速，两只手食指轮流）
+            for (var i = 0; i < 8; i++)
             {
-                Add(b);
+                Add(4 + (i * 0.25));
+            }
+
+            // 第 6–7 拍：半拍
+            for (var i = 0; i < 4; i++)
+            {
+                Add(6 + (i * 0.5));
+            }
+
+            if (forSettings)
+            {
+                // 第 8–9 拍留给短轮指。
+                var gap = Math.Min(1.0 / 16, spb / 3);
+                for (var i = 0; i < 4; i++)
+                {
+                    At((8.5 * spb) + (i * gap));
+                }
+            }
+            else
+            {
+                // 第 8–9 拍：附点节奏
+                foreach (var b in new[] { 8, 8.75, 9.5 })
+                {
+                    Add(b);
+                }
             }
         }
 
@@ -112,11 +117,26 @@ public sealed class DemoChart
         }
 
         // 第 14.5 拍：三押（紫色）。和前面的 1/8 拍连打隔开大半拍，免得小转角的连打和它串成一长串
-        Chord(14.5, keys: 3);
+        tiles.Add(new TileHit(tiles.Count + 1, 14.5 * spb, Angle: 180, Taps: 3, Multitap: true));
 
-        // 第 15 拍起长按大半拍（审核偏好演示用同一时刻的单押）。
-        Add(15, holdBeats: holdLastNote ? 0.75 : 0);
+        // 第 15 拍起长按大半拍。
+        Add(15, holdBeats: 0.75);
         return new DemoChart(spb, tiles);
+    }
+
+    /// <summary>4K 设置演示后半段为横竖折返，转角和间隔来自演示砖。</summary>
+    public FingeringRhythm PreviewRhythm(IReadOnlyList<TileHit> tiles)
+    {
+        var axes = new Dictionary<int, TrackAxis>();
+        var speeds = new Dictionary<int, double>();
+        foreach (var hit in tiles)
+        {
+            var half = (int)Math.Round(hit.Time / SecondsPerBeat * 2) % 32;
+            if (half < 14 || half >= 20) continue;
+            axes[hit.TileIndex] = half % 2 == 0 ? TrackAxis.Horizontal : TrackAxis.Vertical;
+            speeds[hit.TileIndex] = 1;
+        }
+        return new FingeringRhythm(axes, speeds);
     }
 
     /// <summary>把演示节奏首尾相接重复几遍，序号连续，用来无缝循环播放。</summary>

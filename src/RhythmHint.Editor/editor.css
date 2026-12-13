@@ -406,12 +406,20 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .switch input:checked + i::after { transform: translateX(13px); }
 
 .ref-card { padding: 12px; border-radius: 10px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); display: flex; flex-direction: column; gap: 10px; }
+#refList { display: grid; gap: 8px; }
+.ref-head .switch { position: relative; }
+.ref-head .switch input { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ref-head .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 3px; }
 .ref-head { display: flex; align-items: center; gap: 8px; }
+.ref-head b { min-width: 0; overflow-wrap: anywhere; }
 .ref-head .switch { margin-left: auto; font-size: 12px; }
+.ref-head .switch, .dot { flex: none; }
 .dot { width: 9px; height: 9px; border-radius: 50%; }
-.dot.standard { background: #8fd3ff; }
-.dot.alternate { background: #ffd08f; }
-.dot.steady { background: #9cdaa9; }
+#refPager { position: absolute; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 2px; background: var(--surface-2); border-radius: 6px; z-index: 2; }
+#refRange { white-space: nowrap; font: 11px var(--mono); }
+.inspector-refs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.inspector-refs .btn { min-width: 0; justify-content: flex-start; }
+.inspector-refs .btn span:last-child { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .audio-file { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); }
 .audio-file span { overflow-wrap: anywhere; }

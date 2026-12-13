@@ -56,16 +56,15 @@ if (levels.Count == 0)
 
 levels.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
 
-// 排键开关的 16 种组合 × 两种排法，再加几组改了时间参数的
+// 4K 比较强弱拍三档。其余键数只排标准。
 var variants = new List<(string Name, FingeringOptions Options)>();
-// 只转储标准、交替优先，和以前的转储逐字节比对；双手稳拍、时间稳拍（试验性）不在这里
-foreach (var style in new[] { FingeringStyle.TimeReset, FingeringStyle.ReviewPreferenceV1 })
+foreach (var style in keys == 4 ? Enum.GetValues<AccentStrength>() : new[] { AccentStrength.Off })
 {
     for (var mask = 0; mask < 16; mask++)
     {
         variants.Add(($"{style}-{mask}", new FingeringOptions
         {
-            Style = style,
+            Accent = style,
             LeftHanded = (mask & 1) != 0,
             ChordsOnOtherHand = (mask & 2) != 0,
             UseRoll = (mask & 4) == 0,
@@ -73,9 +72,9 @@ foreach (var style in new[] { FingeringStyle.TimeReset, FingeringStyle.ReviewPre
         }));
     }
 
-    variants.Add(($"{style}-R165", new FingeringOptions { Style = style, ResetWindow = 0.165 }));
-    variants.Add(($"{style}-R300", new FingeringOptions { Style = style, ResetWindow = 0.3, ReviewShortMinGap = 0.035 }));
-    variants.Add(($"{style}-R60", new FingeringOptions { Style = style, ResetWindow = 0.06, JackWindow = 0.1 }));
+    variants.Add(($"{style}-R165", new FingeringOptions { Accent = style, ResetWindow = 0.165 }));
+    variants.Add(($"{style}-R300", new FingeringOptions { Accent = style, ResetWindow = 0.3 }));
+    variants.Add(($"{style}-R60", new FingeringOptions { Accent = style, ResetWindow = 0.06, JackWindow = 0.1 }));
 }
 
 using var output = new StreamWriter(args[0], false, new UTF8Encoding(false));
@@ -83,9 +82,10 @@ int read = 0, failed = 0;
 foreach (var (name, path) in levels)
 {
     AdofaiLevel level;
+    double[] angles;
     try
     {
-        level = AdofaiLevelReader.Parse(File.ReadAllText(path));
+        level = AdofaiLevelReader.Parse(File.ReadAllText(path), out angles);
     }
     catch (Exception e) when (e is FormatException or JsonException or IOException or InvalidCastException or ArgumentException)
     {
@@ -95,12 +95,23 @@ foreach (var (name, path) in levels)
     }
 
     var hits = level.Hits();
+    var originalPath = new List<PathPoint> { new(0, 0, 0, 0, false) };
+    foreach (var hit in hits)
+    {
+        var index = hit.TileIndex - 1;
+        while (index >= 0 && angles[index] == 999) index--;
+        originalPath.Add(new PathPoint(hit.TileIndex, 0, 0, hit.Time, true, index < 0 ? double.NaN : angles[index] * Math.PI / 180)
+        {
+            IncomingSpeed = level.Floors[hit.TileIndex - 1].Speed,
+        });
+    }
+    var rhythm = FingeringRhythm.FromPath(originalPath);
     read++;
     foreach (var (variant, options) in variants)
     {
         options.Keys = keys;
         options.LevelBeat = level.Crotchet; // 和游戏里一样带上关卡起始一拍（认加速画的多押）
-        var notes = NotePlanner.Plan(hits, options);
+        var notes = NotePlanner.Plan(hits, options, rhythm);
         var text = new StringBuilder();
         foreach (var n in notes)
         {

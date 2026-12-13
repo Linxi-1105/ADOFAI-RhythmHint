@@ -341,14 +341,15 @@ internal sealed partial class SettingsWindow
 
     private void HandStep(Settings s)
     {
-        StepTitle(Lang.T("选择惯用手"), Lang.T("主手负责慢速单点和停顿后的首个音符；选择左手时，排键结果整体左右镜像。"));
-        var keys = KeyBindings.Split(s.KeyLabels);
+        StepTitle(Lang.T("选择惯用手"), Lang.T("惯用手负责慢速单点和停顿后起手。切换惯用手会对调分手，各手区的键位保持不变。"));
+        var count = _keyPicker.SelectedCount(s, 0);
+        var keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
         var (right, left) = (Lang.T("右手"), Lang.T("左手"));
         var main = Lang.T("主手");
         var picked = Options("whand", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (right, Lang.T("默认"), Lang.T("右手食指负责慢速单点，左手配合交替。"), r => SettingsArt.HandMap(r, keys, false, s.ChordsOnOtherHand, left, right, main), !s.LeftHanded),
-            (left, null, Lang.T("左手食指负责慢速单点，右手配合交替。"), r => SettingsArt.HandMap(r, keys, true, !s.ChordsOnOtherHand, left, right, main), s.LeftHanded),
+            (right, Lang.T("默认"), Lang.T("右手一号键负责慢速单点，左手配合交替。"), r => SettingsArt.HandMap(r, keys, false, s.ChordsOnOtherHand, left, right, main), !s.LeftHanded),
+            (left, null, Lang.T("左手一号键负责慢速单点，右手配合交替。"), r => SettingsArt.HandMap(r, keys, true, !s.ChordsOnOtherHand, left, right, main), s.LeftHanded),
         }, 104, 0);
         if (picked >= 0)
         {
@@ -359,7 +360,7 @@ internal sealed partial class SettingsWindow
         _ui.BeginCard("wchord");
         s.ChordsOnOtherHand = _ui.Choice("wchordhand", "chord", Lang.T("多押用手"), Lang.T("多押优先使用"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
         _ui.EndCard();
-        Callout("bulb", Lang.T("自动排键的双押总在同一只手上；三押由多押那只手按两个键，另一只手的食指补上第三个。"), Purple);
+        Callout("bulb", Lang.T("双押由同一只手的一号和二号一起按。三押时，另一只手用一号键补上第三个。"), Purple);
     }
 
     /// <summary>

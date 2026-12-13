@@ -375,11 +375,6 @@ internal sealed partial class SettingsWindow
         var name = StyleName(s);
         var nw = Mathf.Min(Measure(name, 15, Face.Body, true).x, r.width);
         Label(new Rect(r.x, y, nw + 4, 22), Ellipsize(name, 15, r.width, Face.Body, true), 15, Text, bold: true);
-        if (s.ActiveStyle != FingeringStyle.TimeReset && nw + 70 < r.width)
-        {
-            Ui.Tag(new Vector2(r.x + nw + 10, y + 1), Lang.T("试验性"), Warn);
-        }
-
         Label(new Rect(r.x, y + 24, r.width, 18), Lang.T("排法"), 12, Text3);
         y += 56;
         Label(new Rect(r.x, y, r.width, 20), Lang.T("换手间隔"), 13, Text2);
@@ -482,13 +477,13 @@ internal sealed partial class SettingsWindow
         new Entry("hotkey", Category.Keys, Lang.T("打开 / 关闭设置窗口"), Lang.T("快捷键 F8 打开"), Value: s => KeyBindings.Display(s.SettingsHotkey)),
         new Entry("six", Category.Keys, Lang.T("6K 起始档位"), Lang.T("6K 档位 难度"), Value: s => TierName(s.SixKeysFromTier)),
         new Entry("eight", Category.Keys, Lang.T("8K 起始档位"), Lang.T("8K 档位 难度"), Value: s => TierName(s.EightKeysFromTier)),
-        new Entry("rstyle", Category.Rules, Lang.T("排法"), Lang.T("排法 标准 交替 稳拍"), Value: StyleName),
+        new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 中 高力度 4K"), Value: StyleName),
         new Entry("reset", Category.Rules, Lang.T("换手间隔"), Lang.T("连打 跟不上 换手 交替 单点"), Value: s => Ms(s.ResetWindowMs)),
         new Entry("hand", Category.Rules, Lang.T("惯用手"), Lang.T("左手 右手 左撇子"), Value: s => s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
         new Entry("chordhand", Category.Rules, Lang.T("多押用手"), Lang.T("双押 多押 用手"), Value: s => s.ChordsOnOtherHand ? Lang.T("另一只手") : Lang.T("同惯用手")),
         new Entry("roll", Category.Rules, Lang.T("极快时同手轮指"), Lang.T("轮指 快 手指"), s => s.UseRoll, (s, v) => s.UseRoll = v),
-        new Entry("outer", Category.Rules, Lang.T("外侧手指先按"), Lang.T("轮指 顺序 手指"), s => s.OuterRoll, (s, v) => s.OuterRoll = v),
-        new Entry("focus", Category.Rules, Lang.T("多押前后让手"), Lang.T("多押 让手 叠键"), Value: s => Ms(s.ChordFocusMs)),
+        new Entry("leftZone", Category.Rules, Lang.T("左手区"), Lang.T("一号 二号 主力 辅助 键位 轮指 内轮 外轮 顺轮 逆轮")),
+        new Entry("rightZone", Category.Rules, Lang.T("右手区"), Lang.T("一号 二号 主力 辅助 键位 轮指 内轮 外轮 顺轮 逆轮")),
         new Entry("jack", Category.Rules, Lang.T("同键最短间隔"), Lang.T("连按 同键"), Value: s => Ms(s.JackWindowMs)),
         new Entry("angle", Category.Rules, Lang.T("合成多押的转角"), Lang.T("转角 多押 伪双押"), Value: s => s.ChordAngleDeg.ToString(CultureInfo.InvariantCulture) + "°"),
         new Entry("usecustom", Category.Custom, Lang.T("使用专属手序"), Lang.T("手序 专属 文件"), s => s.UseCustomFingering, (s, v) => s.UseCustomFingering = v),

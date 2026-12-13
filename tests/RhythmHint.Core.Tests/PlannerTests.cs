@@ -129,7 +129,7 @@ public class PlannerTests
     [InlineData(true)]
     public void NoSameLaneTwiceInARowWhenFast(bool chordsOnOtherHand)
     {
-        // 同一条轨道连续按两下（中间没有别的音符）至少隔 JackWindow
+        // 同一条轨道连续按两下（中间没有别的音符）至少隔 ResetWindow
         var options = new FingeringOptions { ChordsOnOtherHand = chordsOnOtherHand };
         var rng = new Random(11);
         for (var round = 0; round < 50; round++)
@@ -151,7 +151,7 @@ public class PlannerTests
             for (var i = 1; i < notes.Count; i++)
             {
                 var shared = notes[i].Lanes.Keys.Intersect(notes[i - 1].Lanes.Keys).Any();
-                Assert.False(shared && notes[i].Time - notes[i - 1].Time < options.JackWindow,
+                Assert.False(shared && notes[i].Time - notes[i - 1].Time < options.ResetWindow,
                     $"第 {round} 轮，{notes[i].Time:F3}s 和上一下用了同一条轨道");
             }
         }
@@ -252,31 +252,27 @@ public class PlannerTests
     }
 
     [Fact]
-    public void NoteBeforeYieldingToRightIndexStartsOnOuterFinger()
+    public void AGapOverResetDoesNotInventAnOuterFinger()
     {
-        // 下一下要让给右手食指 J（后面是左手双押）、又挨得太近：这一下先用 K，K→J 从外向内；
-        // 不然这一下 J、下一下只能改 K，成了 J→K（用户：不要有 21 式）。
-        // 两下隔 140 ms：超过 R 不算连打（R 以内时双押跟着轮到的手、不让手，见 ChordsInAStreamFollowTheAlternation），又不到 JackWindow
+        // 140 ms 超过分界线，两次都能用主指。
         var tiles = new List<TileHit> { new(1, 1.0), new(2, 1.14), new(3, 1.3), new(4, 1.31) };
 
         var notes = NotePlanner.Plan(tiles, new FingeringOptions { ChordsOnOtherHand = true });
 
-        Assert.Equal(new[] { 3, 2 }, LanesOf(notes.Take(2)));
+        Assert.Equal(new[] { 2, 2 }, LanesOf(notes.Take(2)));
         Assert.Equal(new[] { 0, 1 }, notes[2].Lanes.Keys.ToArray());
     }
 
     [Fact]
-    public void SinglesNextToRightChordMoveToLeftHand()
+    public void OnlyTheCloseSingleYieldsToTheRightChord()
     {
-        // 复现（用户截图）：J 单押 → J+K 双押 → J 单押，右手食指、中指配合不过来。
-        // 双押前后的单押放左手，让右手专心按双押
         var tiles = new List<TileHit> { new(1, 1.0), new(2, 1.11), new(3, 1.135), new(4, 1.33) };
 
         var notes = NotePlanner.Plan(tiles, Fingering);
 
         Assert.Equal(new[] { 2, 3 }, notes[1].Lanes.Keys.ToArray());
         Assert.Equal(1, notes[0].Lanes.Keys.Single());
-        Assert.Equal(1, notes[2].Lanes.Keys.Single());
+        Assert.Equal(2, notes[2].Lanes.Keys.Single());
     }
 
     /// <summary>同一只手先食指后外侧手指（F→D、J→K，用户说的「21 式」「从内向外的楼梯」），间隔不超过 ResetWindow 的。</summary>
@@ -296,10 +292,8 @@ public class PlannerTests
     [InlineData(0.1, true)]
     [InlineData(0.15, true)]
     [InlineData(0.2, true)]
-    public void ChordNeighboursMoveToOtherHand(double gap, bool chordsOnOtherHand)
+    public void ChordNeighboursUseOtherHandInsideThePhraseAndResetAfterAGap(double gap, bool chordsOnOtherHand)
     {
-        // 双押 单 单 单 双押 …：紧挨着右手双押的单押放左手，不和双押共用一个键；中间的照常排，
-        // 不要整串都压在左手 F D 轮流（用户：不要有 21 式、从内向外的楼梯）。双押在左手时反过来
         var options = new FingeringOptions { ChordsOnOtherHand = chordsOnOtherHand };
         var chordHand = chordsOnOtherHand ? 0 : 1;
         var tiles = new List<TileHit>();
@@ -315,13 +309,18 @@ public class PlannerTests
 
         var notes = NotePlanner.Plan(tiles, options);
 
-        Assert.All(notes.Where(n => n.IsChord), n => Assert.Equal(chordHand, Lanes.HandOf(n.Lanes.Keys.First())));
+        // 三个单点在很快时变成一组轮指和一个单点，下一组双押随之换手。
+        var chords = notes.Where(n => n.IsChord).ToList();
+        Assert.Equal(5, chords.Count);
+        for (var k = 0; k < chords.Count; k++)
+            Assert.Equal(gap <= options.ResetWindow / 2 && k % 2 != 0 ? 1 - chordHand : chordHand, chords[k].PairHand);
         for (var i = 1; i < notes.Count; i++)
         {
             if (notes[i].IsChord != notes[i - 1].IsChord)
             {
                 var single = notes[i].IsChord ? notes[i - 1] : notes[i];
-                Assert.Equal(1 - chordHand, Lanes.HandOf(single.Lanes.Keys.Single()));
+                var chord = notes[i].IsChord ? notes[i] : notes[i - 1];
+                Assert.Equal(gap <= options.ResetWindow ? 1 - chord.PairHand : 1, Lanes.HandOf(single.Lanes.Keys.Single()));
             }
         }
 
@@ -460,7 +459,7 @@ public class PlannerTests
 
         for (var i = 1; i < notes.Count; i++)
         {
-            if (notes[i].IsChord != notes[i - 1].IsChord && notes[i].Time - notes[i - 1].Time <= options.ChordFocusWindow)
+            if (notes[i].IsChord != notes[i - 1].IsChord && notes[i].Time - notes[i - 1].Time <= options.ResetWindow)
             {
                 var (single, chord) = notes[i].IsChord ? (notes[i - 1], notes[i]) : (notes[i], notes[i - 1]);
                 Assert.NotEqual(chord.PairHand, Lanes.HandOf(single.Lanes.Keys.Single()));
@@ -669,10 +668,7 @@ public class PlannerTests
         List<PlannedNote> After(double hold, int chordSize)
         {
             var tiles = new List<TileHit> { new(1, 1.0, hold, 180) };
-            for (var k = 0; k < chordSize; k++)
-            {
-                tiles.Add(new TileHit(2 + k, 1.6 + (k * 0.02), 0, k == 0 ? 180 : 10));
-            }
+            tiles.Add(new TileHit(2, 1.6, 0, 180, chordSize, true));
 
             return NotePlanner.Plan(tiles, Fingering);
         }

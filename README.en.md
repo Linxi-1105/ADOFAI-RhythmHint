@@ -53,7 +53,7 @@ The home screen has a search box and a list of common problems: type things like
 |---|---|
 | Display | Note style (bars / circles / arrows), panel position, fall speed, judgment hints, taiko bar and BPM box, size; rarely used ones such as opacity are under More settings |
 | Keys | Key count (automatic by difficulty, or 4K / 6K / 8K), the key layout for each count (click a key box and press the key you want), the hotkey that opens the settings |
-| Fingering | Fingering style, rhythm thresholds, dominant hand, chord hand; finger rolls and similar options are under More settings |
+| Fingering | Fingering style, rhythm thresholds, dominant hand, chord hand, primary and secondary keys for each hand, rolls |
 | Custom fingering | Make your own fingering for this song, open the fingering folder |
 | Replay (Experimental) | The replay library lists every saved run by level, and runs of the level you are in can be watched right there; automatic saving, the replay hotkey (F7 by default), the replay folder |
 | Calibration | Visual offset: adjust it here when the notes and the music don't line up |
@@ -67,26 +67,26 @@ The interface comes in 简体中文, 繁體中文, English, 한국어 and 日本
 
 <img src="docs/images/layouts.webp" alt="Layouts for four situations" width="760">
 
-No external charts are read. Each level only looks at the gaps between its own tiles and follows the habits of most ADOFAI players:
+These examples use standard 4K with right-hand dominance. The default primary and secondary keys are F and D on the left, J and K on the right.
 
 - Slow (more than 130 ms apart): **tap with the right index finger, J**
 - A bit faster: **J F, alternating index fingers**
 - Very fast (within 65 ms): two fingers of one hand take turns, **K J D F**
-- After a pause it always starts again from the **right hand**
+- After a pause the **right hand** usually starts. A nearby chord or roll may need that hand free
 - Doubles go to the **right hand, J K**, when possible; single notes right next to a double go to the **left hand**. A double is never split across hands
-- The same hand never goes index finger first, then outer finger (F→D, J→K); rolls always start with the outer finger
-- The same key is never pressed twice within 150 ms
+- Taps favor the primary key. Two-finger rolls go from secondary to primary. The next tap on that hand still uses the primary key
+- Beat accents avoid introducing repeats on the same key within 150 ms by default. Existing short rolls stay intact
 
 These thresholds follow how a strong player actually plays: we went through a perfect clear of Avantgarde frame by frame. Fast sections at 75 ms per note alternate both index fingers, while bursts around 50 ms still roll.
 
-Triples and quads are recognized too (purple): for a triple, the chord hand presses two keys and the other hand's index finger adds one; a quad uses all four keys. Which tiles count as pressed together depends on how far the path turns between them: tiles the creator drew bunched together form a chord, while fast streams that just have a very high BPM are not mistaken for doubles. The purple tiles in the game's own RJ-X that need two keystrokes at once are shown as doubles too; if you set Multitap Tile Behavior to Hit Once in the game's settings, they're shown as singles.
+In a native triple, one hand plays a pair and the other adds one key. A native quad takes all four keys. An isolated pair of closely spaced tiles with a small turn can form a double. Runs of three or more keep their individual timings. Multitap tiles follow the in-game setting.
 
 On the Fingering page you can also:
 
-- **Change the fingering style**: the default, Standard, is the set of rules above; Alternate first (experimental) alternates both index fingers on fast short runs of four or five notes, with fewer hand changes around chords. Two more styles are experimental too: Hands by beat uses the beat and the direction each tile comes from to keep each hand on its own rhythm; Steady right hand (strong and weak beats) only looks at hit intervals, so slow hits stay on the right hand, dense ones alternate and dotted rhythms share one time unit. You can switch back at any time
+- Open **F8 → Fingering → Beat accents** for 4K. **Off** uses standard timed groups by default. **Medium** uses recurring rhythms and track directions to adjust local hand choices while keeping the main hand steady. **High** also alternates on evenly spaced right angles and can carry that pattern across a straight section when both ends line up. All three preserve chords, holds and matched custom fingerings
 - **Play left-handed**: set the dominant hand to left to mirror everything, with left F as the main key and rolls as D F K J
 - **Put chords on the other hand**: for example, single notes on right J and doubles on left D F, with single notes next to a double moving to the right hand
-- **Adjust the thresholds and rolls** under Advanced if something doesn't feel right
+- Under **F8 → Fingering → Hand zones and rolls**, choose a layout, click a primary or secondary key, then press its replacement. With O and P on the right and W and E on the left, right-led rolls play `[PO][EW]` and alternation plays `O W`. **Swap** on the right changes the roll to `[OP][EW]` and right taps to P. Each layout saves separately. Swapping keeps lanes and custom fingering files in place
 
 ## 6K / 8K (experimental)
 
@@ -139,7 +139,7 @@ To build it yourself, see the [development notes](docs/开发说明.md) (in Chin
 ## Credits
 
 - Inspired by, and technically based on, the video [《【冰与火之舞·全节奏提示】CE-TX Dramatic Entrance!》](https://www.bilibili.com/video/BV17Agv6sEug) by Bilibili creator **Winkle雪线**. Thank you!
-- The Alternate first, Hands by beat and Steady right hand (strong and weak beats) fingering styles were contributed by [Linxi-1105](https://github.com/Linxi-1105)
+- [Linxi-1105](https://github.com/Linxi-1105) contributed the earlier fingering algorithms
 - Built on [Unity Mod Manager](https://www.nexusmods.com/site/mods/21)
 - Difficulty icons from [The Universal Forums Assets](https://github.com/T21C/T21C-assets) (`pguDiff/`, © 2022-2024 the Universal Forums, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), scaled from 800×800 to 192×192. Using these icons does not mean TUF endorses this mod
 - In-game screenshots are from the official level CI-X "REINCARNA✝ION!! ~Idol Graduation~" (7th Beat Games), music *REINCARNA✝ION!! Idol Graduation* by Turbo ft. Moon Jelly; the editor screenshot is from the official level XO-X (7th Beat Games)

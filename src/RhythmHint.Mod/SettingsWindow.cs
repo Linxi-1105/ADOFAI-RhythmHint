@@ -523,13 +523,16 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>排法的名字（标题栏、拼板、向导完成页）。</summary>
-    private static string StyleName(Settings s) => s.ActiveStyle switch
+    private static string StyleName(Settings s)
     {
-        FingeringStyle.SteadyHands => Lang.T("按拍分手"),
-        FingeringStyle.ReviewedTime => Lang.T("右手稳拍（强弱拍）"),
-        FingeringStyle.ReviewPreferenceV1 => Lang.T("交替优先"),
-        _ => Lang.T("标准"),
-    };
+        if (!s.AutoKeyCount && s.KeyCount != Lanes.Count) return Lang.T("时间分组");
+        return s.Accent switch
+        {
+            AccentStrength.Regular => Lang.T("强弱拍 · 中"),
+            AccentStrength.High => Lang.T("强弱拍 · 高力度"),
+            _ => Lang.T("标准 · 时间分组"),
+        };
+    }
 
     /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
     private static string SongTitle(LevelInfo info)

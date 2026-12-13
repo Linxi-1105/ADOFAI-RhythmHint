@@ -128,10 +128,28 @@
       renderClock();
     }
     view.draw(state);
+    renderReferencePager();
+    App.drawExternalTrack?.(state.time);
     // 卡片藏起来时不画：画布大小是 0，轨道预览会每帧重新量尺寸
     if (prefs.track && state.doc && !$('trackCard').hidden) track.draw(state.time, state.t('view.track'), state.t('view.experimental'));
     drawMinimap();
     requestAnimationFrame(frame);
+  }
+
+  let lastRefPage = '';
+  function renderReferencePager() {
+    const page = state.doc && view.geom?.refPage;
+    const key = page ? [page.start, page.count, page.total, page.x, page.y].join('/') : '';
+    if (key === lastRefPage) return;
+    lastRefPage = key;
+    const pager = $('refPager');
+    pager.hidden = !page;
+    if (!page) return;
+    pager.style.left = page.x + 'px';
+    pager.style.top = page.y + 'px';
+    $('refRange').textContent = (page.start + 1) + '–' + (page.start + page.count) + ' / ' + page.total;
+    $('refPrev').disabled = page.start === 0;
+    $('refNext').disabled = page.start + page.count >= page.total;
   }
 
   /** 播放条上的时间：文字变了才改（每帧都改会让页面每帧重新排版）。 */

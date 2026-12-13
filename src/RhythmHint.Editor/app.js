@@ -44,10 +44,16 @@
     $('refScaleOut').textContent = prefs.refScale + '%';
     savePrefs();
   });
-  document.querySelectorAll('[data-show-ref]').forEach(box => {
-    const key = box.dataset.showRef;
-    box.checked = state.show[key];
-    box.addEventListener('change', () => { state.show[key] = box.checked; prefs[key] = box.checked; savePrefs(); });
+  $('refList').addEventListener('change', e => {
+    const id = e.target.dataset.showRef;
+    if (!state.doc?.refs[id]) return;
+    state.show[id] = prefs[id] = e.target.checked;
+    state.refStart = 0;
+    savePrefs();
+  });
+  for (const [button, step] of [['refPrev', -1], ['refNext', 1]]) $(button).addEventListener('click', () => {
+    const page = App.view.geom?.refPage;
+    if (page) state.refStart = Math.max(0, Math.min(page.total - page.count, page.start + step * page.count));
   });
 
   // ---------- 抽屉 ----------
@@ -99,9 +105,16 @@
       $('fStats').innerHTML = stat(s.notes, state.t('file.statNotes')) + stat(s.changed, state.t('file.statChanged'), s.changed > 0)
         + stat(s.auto, state.t('file.statAuto')) + stat(App.countJackPairs(), state.t('file.statJacks'));
     } else $('fStats').innerHTML = '';
-    const hasRefs = doc && Object.values(doc.refs).some(ref => ref.size);
-    $('refsNone').hidden = !!hasRefs || !doc;
-    document.querySelectorAll('.ref-card').forEach(c => { c.hidden = !doc?.refs[c.dataset.ref]?.size; });
+    const ids = Object.keys(doc?.refs || {});
+    $('refsNone').hidden = !!ids.length || !doc;
+    $('refList').innerHTML = ids.map(id => {
+      const attr = esc(id), title = esc(M.referenceName(id, state.t));
+      return '<div class="ref-card" data-ref="' + attr + '"><div class="ref-head"><span class="dot" style="background:' + M.referenceColor(id)
+        + '"></span><b title="' + title + '">' + title + '</b><label class="switch"><input type="checkbox" data-show-ref="' + attr
+        + '" aria-label="' + esc(state.t('refs.toggle', M.referenceName(id, state.t))) + '"' + (state.show[id] ? ' checked' : '') + '><i></i><span>' + esc(state.t('refs.show'))
+        + '</span></label></div><div class="row"><button class="btn" data-apply="' + attr + '" data-scope="selection">' + esc(state.t('refs.applySel'))
+        + '</button><button class="btn" data-apply="' + attr + '" data-scope="all">' + esc(state.t('refs.applyAll')) + '</button></div></div>';
+    }).join('');
   }
   $('fAuthor').addEventListener('input', e => { if (state.doc) { state.doc.meta.author = e.target.value; markMetaDirty(); } });
   $('fComment').addEventListener('input', e => { if (state.doc) { state.doc.meta.comment = e.target.value; markMetaDirty(); } });

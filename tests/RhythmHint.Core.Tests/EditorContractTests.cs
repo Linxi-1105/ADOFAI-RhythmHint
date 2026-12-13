@@ -23,16 +23,16 @@ public class EditorContractTests
         }
     }
 
-    /// <summary>固定的一小段谱：单押、双押、三押、长按，转角齐全。</summary>
+    /// <summary>固定的一小段谱：单押、双押、原生三押、长按，转角齐全。</summary>
     internal static EditorSession Sample()
     {
-        var beats = new[] { 1.0, 0.5, 0.5, 0.0, 1.0, 0.25, 0.25, 0.25, 0.25, 1.0, 0.0, 0.0, 1.0, 0.5, 0.5, 1.0 };
+        var beats = new[] { 1.0, 0.5, 0.5, 0.0, 1.0, 0.25, 0.25, 0.25, 0.25, 1.0, 0.25, 0.25, 1.0, 0.5, 0.5, 1.0 };
         var hits = new List<TileHit>();
         var t = 2.0;
         for (var i = 0; i < beats.Length; i++)
         {
             t += beats[i] * 0.5;
-            hits.Add(new TileHit(i + 1, t, i == 12 ? 0.75 : 0, beats[i] * 180));
+            hits.Add(new TileHit(i + 1, t, i == 12 ? 0.75 : 0, beats[i] * 180, i == 9 ? 3 : 1, i == 9));
         }
 
         var options = new FingeringOptions();
@@ -58,7 +58,6 @@ public class EditorContractTests
             FileName = sixFingering.SuggestedFileName(),
             KeyLabels = new[] { "S", "D", "F", "J", "K", "L" },
             Standard = NotePlanner.Plan(hits, six),
-            Alternate = NotePlanner.Plan(hits, new FingeringOptions { Keys = 6, Style = FingeringStyle.ReviewPreferenceV1 }),
         };
         return new EditorSession
         {
@@ -71,7 +70,11 @@ public class EditorContractTests
             SaveFolder = @"C:\Game\Mods\RhythmHint\Fingerings",
             Language = "en",
             Standard = notes,
-            Alternate = NotePlanner.Plan(hits, new FingeringOptions { Style = FingeringStyle.ReviewPreferenceV1 }),
+            AdditionalReferences =
+            {
+                ["accentRegular"] = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.Regular }),
+                ["accentHigh"] = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.High }),
+            },
             Beats = new[] { new BeatLine(2, true), new BeatLine(2.5, false), new BeatLine(3, false), new BeatLine(3.5, false), new BeatLine(4, true) },
             Tempo = new[] { (2.0, 120.0) },
             Path = hits.ConvertAll(h => new PathPoint(h.TileIndex, h.TileIndex, 0, h.Time, true)),

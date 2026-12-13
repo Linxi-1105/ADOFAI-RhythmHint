@@ -180,7 +180,7 @@ public class TranslationTests
     }
 
     /// <summary>界面代码里本来就该写全角符号、不用翻译的字符串：设置窗口预先排字形用的符号表（WindowSkin.Extra）。</summary>
-    private static readonly string[] NotSentences = { "×—…→←↑↓·−%°：，。、；（）「」！？" };
+    private static readonly string[] NotSentences = { "×—…→←↑↓·−%°：，。、；（）「」！？", "RhythmHint 4K 整谱审核工作台.lnk" };
 
     [Fact]
     public void ModCodeHasNoUntranslatedChinese()

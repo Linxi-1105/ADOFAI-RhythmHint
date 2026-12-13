@@ -109,6 +109,27 @@ function withSong({ offset = 0.5, script = '' } = {}) {
 }
 const tick = () => new Promise(r => setImmediate(r));
 
+test('workbench wheel seeks start at the audible sample between frames and both views draw the same beat', () => {
+  const { sandbox, $, player, frame, page } = openEditor();
+  const app = sandbox.EditorApp, buffer = { duration: 300 };
+  app.openDoc(() => app.M.fromSession(withSong({ offset: 1.5 })), 'game', buffer);
+  assert.equal(player.buffer, buffer);
+  app.seek(20, false);
+  app.togglePlay();
+  frame(0.1);
+  page.now += 35;
+  page.ctx.currentTime += 0.035;
+  const target = player.time() + 90 / app.state.pxPerSec * 0.9;
+  $('chart').fire('wheel', { deltaY: -90, clientX: 120, clientY: 120 });
+  near(player.anchor.pos, target + 1.5);
+  let lanes, track;
+  app.view.draw = state => { lanes = state.time; };
+  app.drawExternalTrack = t => { track = t; };
+  frame(0.1);
+  near(lanes, player.time());
+  assert.equal(track, lanes);
+});
+
 test('with <audio> playback follows the song, and the button turns back when the song ends', () => {
   const { $, player, frame } = openEditor(withSong({ offset: 2 }));
   const el = $('audio');

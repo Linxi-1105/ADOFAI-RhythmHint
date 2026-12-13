@@ -111,8 +111,21 @@
     return notes;
   }
 
+  const referenceStyles = new Map([
+    ['standard', ['col.standard', '#8fd3ff']],
+    ['accentRegular', ['col.accentRegular', '#9cdaa9']], ['accentHigh', ['col.accentHigh', '#ffd08f']],
+    // 已保存的旧会话仍可读出当时的参考，不再用它们生成新手序。
+    ['alternate', ['col.alternate', '#ffd08f']],
+    ['steady', ['col.steady', '#9cdaa9']], ['grouped', ['col.grouped', '#b8a6fa']],
+    ['groupedWide', ['col.groupedWide', '#b8a6fa']],
+    ['reviewed', ['col.reviewed', '#f0a8c9']], ['workbench', ['col.workbench', '#7acfc0']],
+    ['workbenchFallback', ['col.workbenchFallback', '#7acfc0']],
+  ]);
+  const referenceName = (id, t) => referenceStyles.has(id) ? t(referenceStyles.get(id)[0]) : id.slice(5);
+  const referenceColor = id => referenceStyles.get(id)?.[1] || '#ccae8e';
+
   function emptyExtras() {
-    return { keyLabels: ['D', 'F', 'J', 'K'], keyChoices: [], refs: { standard: new Map(), alternate: new Map(), steady: new Map() }, beats: [], tempo: [], path: [], fx: null,
+    return { keyLabels: ['D', 'F', 'J', 'K'], keyChoices: [], refs: Object.create(null), beats: [], tempo: [], path: [], fx: null,
       audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, sessionId: '', hitSound: '', fromGame: false, level: false };
   }
 
@@ -200,7 +213,7 @@
     const fingering = parseFingering(k.fingering);
     const auto = Array.isArray(k.fromAuto) ? k.fromAuto : [];
     fingering.notes.forEach((n, i) => { n.filled = auto[i] === 1 || auto[i] === true; });
-    return finish(fingering, Object.assign(gameData(s), levelData(s, k, fingering.keys), {
+    return finish(fingering, Object.assign(gameData(s), levelData(s, k, fingering), {
       keyChoices: variants.map(v => v.keys),
       fileName: typeof k.fileName === 'string' ? k.fileName : '',
       usedFile: typeof k.usedFile === 'string' ? k.usedFile : '',
@@ -225,11 +238,26 @@
    * 这一关的数据，和哪份手序无关：键位、自动排法参考（k：会话里这种键数的那份）、节拍线、轨道、音乐、打击声。
    * 打开同一关的手序文件时也带上（fromFileText）。
    */
-  function levelData(s, k, keys) {
+  function levelData(s, k, fingering) {
+    const { keys, hits, meta } = fingering;
+    const refs = Object.create(null);
+    // 同曲可共享音乐与轨道。参考手序还必须同键数、同惯用手、同轨形，防止误套另一种解法。
+    const source = k && k.fingering;
+    if (source && (source.leftHanded === true) === meta.leftHanded && Array.isArray(source.hits)
+        && source.hits.length === hits.length && hits.every((h, i) => {
+          const row = source.hits[i];
+          return Array.isArray(row) && h.tile === row[0] && h.time === row[1] && h.hold === row[2] && h.angle === (row[3] ?? null);
+        })) {
+      const tiles = new Set(hits.map(h => h.tile));
+      for (const [id, list] of Object.entries(k.references || {})) {
+        if (!referenceStyles.has(id) && !(id.startsWith('file:') && id.length > 5)) continue;
+        const map = refMap(list, tiles, keys);
+        if (map.size) refs[id] = map;
+      }
+    }
     return {
       keyLabels: k && Array.isArray(k.keyLabels) && k.keyLabels.length === keys ? k.keyLabels.map(String) : defaultLabels(keys),
-      refs: { standard: refMap(k && k.references && k.references.standard), alternate: refMap(k && k.references && k.references.alternate),
-        steady: refMap(k && k.references && k.references.steady) },
+      refs,
       beats: Array.isArray(s.beats) ? s.beats.filter(b => Array.isArray(b) && finite(b[0])).map(b => ({ time: b[0], measure: b[1] === 1 })) : [],
       tempo: Array.isArray(s.tempo) ? s.tempo.filter(b => Array.isArray(b) && finite(b[0]) && finite(b[1]) && b[1] > 0).map(b => ({ time: b[0], bpm: b[1] })) : [],
       path: Array.isArray(s.path) ? s.path.filter(p => Array.isArray(p) && finite(p[0]) && finite(p[1]) && finite(p[2])).map((p, i) => ({ x: p[0], y: p[1], time: p[2], hit: p[3] === 1, tile: int(p[4]) ? p[4] : i,
@@ -262,7 +290,7 @@
     const extras = { keyLabels: defaultLabels(fingering.keys), level: false };
     if (games.length) Object.assign(extras, gameData(games[0]));
     const level = sameLevelSession(fingering, games);
-    if (level) Object.assign(extras, levelData(level.session, level.variant, fingering.keys), { level: true });
+    if (level) Object.assign(extras, levelData(level.session, level.variant, fingering), { level: true });
     return finish(fingering, extras);
   }
 
@@ -302,13 +330,16 @@
     return DEFAULT_LABELS[keys] ? DEFAULT_LABELS[keys].slice() : Array.from({ length: keys }, (_, i) => String(i + 1));
   }
 
-  /** 参考排法：按「第一块砖」查；只有分组和当前音符一样（同一组砖）时才能对照、套用。 */
-  function refMap(list) {
+  /** 按起始砖保存每种参考自己的分组；套用时再检查与选中音符是否兼容。 */
+  function refMap(list, tiles, keys) {
     const map = new Map();
     if (!Array.isArray(list)) return map;
     list.forEach(n => {
-      if (Array.isArray(n) && n.length === 3 && int(n[0]) && int(n[1]) && Array.isArray(n[2]))
-        map.set(n[0], { lastTile: n[1], lanes: sortLanes(n[2].filter(l => Array.isArray(l) && int(l[0])).map(l => [l[0], finite(l[1]) ? l[1] : 0])) });
+      if (!Array.isArray(n) || n.length !== 3 || !tiles.has(n[0]) || !tiles.has(n[1]) || n[1] < n[0]
+          || !Array.isArray(n[2]) || !n[2].length || n[2].length > keys) return;
+      if (n[2].some(l => !Array.isArray(l) || l.length !== 2 || !int(l[0]) || l[0] < 0 || l[0] >= keys || !finite(l[1]) || l[1] < 0)
+          || new Set(n[2].map(l => l[0])).size !== n[2].length) return;
+      map.set(n[0], { lastTile: n[1], lanes: sortLanes(n[2]) });
     });
     return map;
   }
@@ -870,6 +901,7 @@
   return {
     FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
     defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, jacks, noteValue, secondsPerBeat, stats, refLanes, laneKey,
+    referenceName, referenceColor,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,
     baseFor, baseOf, fileDraftId,
     markReview, confirm, reviewList, nextReview, keyCodeOf, laneOfKey, isModifier, keyDisplay, shortcutClashes,
