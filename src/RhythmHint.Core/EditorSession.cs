@@ -11,7 +11,11 @@ namespace RhythmHint.Core;
 /// <param name="Tile">砖号（scrFloor.seqID），和 TileHit.TileIndex 对得上。</param>
 /// <param name="Entry">进方向（指向上一块砖），数学角、弧度（见 PathAngles）；不知道为 NaN。</param>
 /// <param name="Exit">出方向（指向下一块砖）；不知道为 NaN。</param>
-public readonly record struct PathPoint(int Tile, double X, double Y, double Time, bool Hit, double Entry = double.NaN, double Exit = double.NaN);
+public readonly record struct PathPoint(int Tile, double X, double Y, double Time, bool Hit, double Entry = double.NaN, double Exit = double.NaN)
+{
+    // 相对原谱起始速度，取进砖前那一段。不参与手序文件格式和谱面指纹。
+    public double IncomingSpeed { get; init; }
+}
 
 /// <summary>编辑器能放的音乐：文件（相对编辑器目录）、时间换算、波形。</summary>
 public sealed class SessionAudio
