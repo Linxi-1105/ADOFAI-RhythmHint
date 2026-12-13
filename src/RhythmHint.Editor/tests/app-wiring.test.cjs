@@ -75,7 +75,7 @@ test('every text, title and placeholder on the page is filled in and follows the
   assert.equal(h.el('undoBtn').title, '撤销（Ctrl+Z）');
 });
 
-/** 参考排法「强弱拍 · 常规」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
+/** 参考排法「强弱拍 · 中」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
 function withAccent() {
   const s = session();
   s.references.accentRegular = s.references.accentRegular.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
