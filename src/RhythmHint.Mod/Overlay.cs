@@ -340,6 +340,7 @@ internal sealed class Overlay : MonoBehaviour
         {
             _hotkeyText = Main.Settings.SettingsHotkey;
             _hotkey = KeyCodes.Parse(_hotkeyText.Trim());
+            GameInputBlock.SettingsKey = _hotkey; // 这个键不交给游戏
         }
 
         try

@@ -1,15 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using RhythmHint.Core;
+using SkyHook;
+using UnityEngine;
 
 namespace RhythmHint;
 
 /// <summary>
-/// 设置窗口在搜索框里打字、录按键时，不让游戏收到这些按键（2026-12-08 用户去掉了「窗口里不放输入框、不录按键」的限制）。
+/// 设置窗口开着时不让游戏收到按键和鼠标点击（2026-12-08 起先在搜索框打字、录按键时挡；2026-12-13 用户：在设置界面操作时屏蔽游戏操作，改成窗口开着就挡）。
 /// 游戏读键盘有异步输入 SkyHook（scrController.UpdateInput 从队列取）和按帧读的 RDInput（RDInputType_Keyboard，同步输入、菜单、选关）两条路，两边都补；
 /// 「按任意键继续」的画面（死亡、通关）另走 scrPlayerManager.AnyValidInputWasTriggered，一起补。
-/// 补丁只在 <see cref="Capturing"/> 为真时起作用，平时原样放行；装不上时 <see cref="Ready"/> 为假，
+/// 鼠标滚轮同样在窗口开着时挡住（Input.mouseScrollDelta，选曲列表、关卡编辑器读它）。
+/// Mod 自己的快捷键（打开设置、观看回放）平时也不交给游戏（2026-12-13 用户：按 F8 打开设置面板时游戏可能会收到一次按键）：
+/// 异步输入队列里只挑出这几个键的事件扔掉，按帧读的那条路在这几个键按着、刚松开的那一帧当作没按。
+/// 补丁只在 <see cref="Capturing"/> 为真或按着 Mod 的快捷键时起作用，平时原样放行；装不上时 <see cref="Ready"/> 为假，
 /// 设置窗口退回不打字的做法（搜索框只能点「遇到问题」，键位用屏幕键盘选），其他功能照常。
 /// </summary>
 internal static class GameInputBlock
@@ -21,8 +28,17 @@ internal static class GameInputBlock
     /// <summary>两个补丁都装上了：设置窗口可以放输入框、录按键。</summary>
     public static bool Ready { get; private set; }
 
-    /// <summary>设置窗口正占用键盘（搜索框有焦点，或正在录一个键）。每帧由设置窗口写。</summary>
+    /// <summary>设置窗口开着，游戏的输入要挡住。每帧由设置窗口写。</summary>
     public static bool Capturing { get; set; }
+
+    /// <summary>打开设置窗口的快捷键（Overlay 读设置时写）。</summary>
+    public static KeyCode SettingsKey { get; set; } = KeyCode.None;
+
+    private static bool _inputBroken;
+    private static int _ownFrame = -1;
+    private static bool _ownActive;
+    private static (KeyCode Settings, KeyCode Replay) _labelKeys;
+    private static string[] _labels = Array.Empty<string>();
 
     public static void Apply()
     {
@@ -54,6 +70,27 @@ internal static class GameInputBlock
             _harmony.UnpatchAll(HarmonyId);
             Ready = false;
         }
+
+        try
+        {
+            // UnityEngine.Input.mouseScrollDelta：创意工坊选曲（scnCLS.Update）直接读它滚动关卡列表，关卡编辑器（scnEditor）也读
+            // （2026-12-13 用户：在设置窗口里上下滚动时选曲列表跟着滚）。非补不可：scnCLS.Update 还做别的事，不能整个跳过；
+            // 窗口开着时返回 0。Mod 自己的窗口用 IMGUI 的滚轮事件（Event.ScrollWheel），不受影响。装不上只关这一项，其余照常
+            _harmony.Patch(AccessTools.PropertyGetter(typeof(Input), nameof(Input.mouseScrollDelta)), postfix: Hook(nameof(ScrollPostfix)));
+        }
+        catch (Exception ex) when (ex is MissingMemberException or HarmonyException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)
+        {
+            Main.Mod.Logger.Warning($"设置窗口：挡住滚轮的补丁装不上（{ex.GetType().Name}：{ex.Message}），在窗口里滚动时游戏的列表可能跟着滚");
+        }
+    }
+
+    /// <summary>窗口开着时游戏读到的滚轮为 0（回放中照常）。</summary>
+    private static void ScrollPostfix(ref Vector2 __result)
+    {
+        if (Capturing && !ReplayPlayer.Active)
+        {
+            __result = Vector2.zero;
+        }
     }
 
     public static void Remove()
@@ -73,6 +110,11 @@ internal static class GameInputBlock
         // 回放进行中游戏要照常读按键（回放的补丁也挂在 UpdateInput 上，在这里把录下的按键送进游戏），这时不挡
         if (!Blocking)
         {
+            if (!ReplayPlayer.Active)
+            {
+                DropOwnKeys();
+            }
+
             return true;
         }
 
@@ -86,6 +128,114 @@ internal static class GameInputBlock
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 异步输入队列里 Mod 快捷键的事件扔掉、别的原样留下。异步输入比 Unity 的按键状态早一点到（低级键盘钩子），
+    /// 只看 Unity 的按键状态挡不住：F8 可能在 Unity 认出来的前一帧就被游戏取走。
+    /// </summary>
+    private static void DropOwnKeys()
+    {
+        try
+        {
+            FilterKeyQueue(OwnLabels());
+        }
+        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException)
+        {
+            // 没有异步输入的旧版游戏：没有这个队列
+        }
+    }
+
+    /// <summary>
+    /// Mod 快捷键在异步输入里的键名（SkyHook 的 KeyLabel，大多和 Unity 的 KeyCode 同名，不同名的见 <see cref="KeyBindings.AsyncLabel"/>）。
+    /// 每帧都要用：键没变就用上次的，不每帧分配。
+    /// </summary>
+    private static string[] OwnLabels()
+    {
+        var keys = (SettingsKey, ReplayController.Hotkey);
+        if (keys != _labelKeys)
+        {
+            _labelKeys = keys;
+            var labels = new List<string>(2);
+            foreach (var key in new[] { keys.SettingsKey, keys.Hotkey })
+            {
+                if (key != KeyCode.None)
+                {
+                    labels.Add(KeyBindings.AsyncLabel(key.ToString()));
+                }
+            }
+
+            _labels = labels.ToArray();
+        }
+
+        return _labels;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void FilterKeyQueue(string[] labels)
+    {
+        var queue = AsyncInputManager.keyQueue;
+        if (labels.Length == 0 || queue.IsEmpty)
+        {
+            return;
+        }
+
+        var found = false;
+        foreach (var e in queue) // 只是看一眼（并发队列的枚举是一份快照）：没有快捷键时不动队列
+        {
+            found |= Array.IndexOf(labels, e.Label.ToString()) >= 0;
+        }
+
+        if (!found)
+        {
+            return;
+        }
+
+        var keep = new List<SkyHookEvent>();
+        while (queue.TryDequeue(out var e))
+        {
+            if (Array.IndexOf(labels, e.Label.ToString()) < 0)
+            {
+                keep.Add(e);
+            }
+        }
+
+        foreach (var e in keep)
+        {
+            queue.Enqueue(e);
+        }
+    }
+
+    /// <summary>
+    /// Mod 的快捷键这一帧按着、刚按下或刚松开（按帧读键盘的那条路这一帧当作没按）。
+    /// 游戏一帧里会为每个键问好几次，按帧记住结果。
+    /// </summary>
+    private static bool OwnKeyActive()
+    {
+        if (_inputBroken)
+        {
+            return false;
+        }
+
+        if (_ownFrame == Time.frameCount)
+        {
+            return _ownActive;
+        }
+
+        try
+        {
+            _ownFrame = Time.frameCount;
+            _ownActive = Active(SettingsKey) || Active(ReplayController.Hotkey);
+            return _ownActive;
+        }
+        catch (InvalidOperationException)
+        {
+            // 游戏关掉了旧版输入系统：读不到按键状态，只靠异步队列那条路（Overlay 读快捷键时已记日志）
+            _inputBroken = true;
+            return false;
+        }
+
+        static bool Active(KeyCode key) => key != KeyCode.None && (Input.GetKey(key) || Input.GetKeyDown(key) || Input.GetKeyUp(key));
     }
 
     /// <summary>键盘这一帧按了几个键：打字、录键时当作 0。</summary>
@@ -112,8 +262,8 @@ internal static class GameInputBlock
         return false;
     }
 
-    /// <summary>要不要挡：设置窗口占着键盘，且不在回放（回放靠游戏照常读键重演）。</summary>
-    private static bool Blocking => Capturing && !ReplayPlayer.Active;
+    /// <summary>要不要挡：设置窗口开着或按着 Mod 的快捷键，且不在回放（回放靠游戏照常读键重演）。</summary>
+    private static bool Blocking => (Capturing || OwnKeyActive()) && !ReplayPlayer.Active;
 
     private static void AnyValidInputPostfix(ref bool __result)
     {

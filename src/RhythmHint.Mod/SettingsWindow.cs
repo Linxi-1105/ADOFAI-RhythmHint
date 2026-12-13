@@ -181,7 +181,9 @@ internal sealed partial class SettingsWindow
             SettingsPointer.Color = _ui.Hue;
         }
 
-        GameInputBlock.Capturing = Visible && (_searchFocused || _keyPicker.Recording || _hotkeyPicker.Recording || RecordingReplayKey);
+        // 窗口开着就挡住游戏的输入（2026-12-13 用户：在设置界面操作时屏蔽游戏操作）：原来只在搜索框打字、录键时挡，
+        // 点窗口里的按钮、按方向键时游戏照样收到，菜单里星球会转、关卡里会判定
+        GameInputBlock.Capturing = Visible;
     }
 
     /// <summary>

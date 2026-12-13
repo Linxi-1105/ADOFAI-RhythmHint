@@ -69,4 +69,24 @@ public class KeyBindingTests
     [InlineData("F12", "F12")]
     [InlineData("Joystick1Button0", "Joystick1Button0")] // 屏幕键盘里没有的键（手改设置文件）原样显示
     public void Display_ShortensLongNames(string key, string shown) => Assert.Equal(shown, KeyBindings.Display(key));
+
+    [Theory]
+    [InlineData("F8", "F8")]
+    [InlineData("F12", "F12")]
+    [InlineData("Alpha8", "Alpha8")]
+    [InlineData("Keypad5", "Keypad5")]
+    [InlineData("Home", "Home")]
+    [InlineData("BackQuote", "Grave")]
+    [InlineData("Return", "Enter")]
+    [InlineData("RightShift", "RShift")]
+    [InlineData("Pause", "PauseBreak")]
+    [InlineData("UpArrow", "ArrowUp")]
+    [InlineData("KeypadPeriod", "KeypadDot")]
+    [InlineData("Mouse2", "MouseMiddle")]
+    [InlineData("Mouse4", "MouseX2")]
+    public void UnityKeyNamesMapToTheGamesAsyncKeyLabels(string unity, string label)
+    {
+        // 2026-12-13 用户：按打开设置的快捷键时游戏会收到一次按键。异步输入队列里要按 SkyHook 的键名认出这个键
+        Assert.Equal(label, KeyBindings.AsyncLabel(unity));
+    }
 }

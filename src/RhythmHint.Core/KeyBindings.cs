@@ -93,4 +93,41 @@ public static class KeyBindings
         "RightArrow" => "→",
         _ => key.Length == 1 ? key.ToUpperInvariant() : key,
     };
+
+    /// <summary>
+    /// Unity 的 KeyCode 名字在游戏异步输入（SkyHook 的 KeyLabel）里叫什么：大多同名（F1–F24、字母、Alpha0–9、Keypad0–9、Home 等），
+    /// 这里列出不同名的（2026-12-13 对照游戏的 SkyHook.Unity.dll 枚举）。认不出的原样返回。
+    /// </summary>
+    public static string AsyncLabel(string unityKey) => unityKey switch
+    {
+        "BackQuote" => "Grave",
+        "Equals" => "Equal",
+        "LeftBracket" => "LeftBrace",
+        "RightBracket" => "RightBrace",
+        "Quote" => "Apostrophe",
+        "Return" => "Enter",
+        "Period" => "Dot",
+        "LeftShift" => "LShift",
+        "RightShift" => "RShift",
+        "LeftControl" => "LControl",
+        "RightControl" => "RControl",
+        "LeftAlt" => "LAlt",
+        "RightAlt" => "RAlt",
+        "LeftWindows" or "LeftCommand" or "LeftMeta" or "LeftApple" or "RightWindows" or "RightCommand" or "RightMeta" or "RightApple" => "Super",
+        "Print" => "PrintScreen",
+        "Pause" => "PauseBreak",
+        "UpArrow" => "ArrowUp",
+        "DownArrow" => "ArrowDown",
+        "LeftArrow" => "ArrowLeft",
+        "RightArrow" => "ArrowRight",
+        "KeypadDivide" => "KeypadSlash",
+        "KeypadMultiply" => "KeypadAsterisk",
+        "KeypadPeriod" => "KeypadDot",
+        "Mouse0" => "MouseLeft",
+        "Mouse1" => "MouseRight",
+        "Mouse2" => "MouseMiddle",
+        "Mouse3" => "MouseX1",
+        "Mouse4" => "MouseX2",
+        _ => unityKey,
+    };
 }
