@@ -47,7 +47,7 @@ internal sealed partial class BeatAccent
             if (i > 0) _gap[i] = note.Time - notes[i - 1].Time;
             var axis = TrackAxis.None;
             var speed = 0.0;
-            rhythm?.IncomingAxes?.TryGetValue(note.TileIndex, out axis);
+            rhythm?.IncomingAxes.TryGetValue(note.TileIndex, out axis);
             rhythm?.IncomingSpeeds?.TryGetValue(note.TileIndex, out speed);
             _steps[i] = new Step(note.Time, moments[i][0].Angle, axis, speed,
                 i == 0 || note.TileIndex == notes[i - 1].LastTileIndex + 1);

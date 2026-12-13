@@ -81,9 +81,9 @@ public class MultitapTests
     }
 
     [Fact]
-    public void MultitapJoinsAPseudoChord()
+    public void NativeMultitapKeepsItsOwnMoment()
     {
-        // 双押砖后面紧跟一块 15°、28 ms 的砖：一共按三下，是一个三押
+        // 原生双押不吸收紧随的单点。
         var hits = new List<TileHit>
         {
             new(1, 1.0, 0, 180),
@@ -93,14 +93,13 @@ public class MultitapTests
         };
         var notes = NotePlanner.Plan(hits, Options);
 
-        Assert.Equal(new[] { 1, 3, 1 }, Sizes(notes));
-        Assert.Equal((2, 3), (notes[1].TileIndex, notes[1].LastTileIndex));
+        Assert.Equal(new[] { 1, 2, 1, 1 }, Sizes(notes));
+        Assert.Equal((2, 2), (notes[1].TileIndex, notes[1].LastTileIndex));
     }
 
     [Fact]
-    public void MoreThanFourPressesSplitByTile()
+    public void NativeMultitapSeparatesNeighbouringGroups()
     {
-        // 四块连着的砖再加一块双押砖是五下，4K 按不了，照旧按砖拆开；双押砖自己还是双押，每块砖正好一个提示
         var hits = new List<TileHit>
         {
             new(1, 1.0, 0, 180),
@@ -112,9 +111,9 @@ public class MultitapTests
         };
         var notes = NotePlanner.Plan(hits, Options);
 
-        Assert.Equal(new[] { 1, 1, 2, 1, 1, 1 }, Sizes(notes));
-        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, notes.Select(n => n.TileIndex));
-        Assert.All(notes, n => Assert.Equal(n.TileIndex, n.LastTileIndex));
+        Assert.Equal(new[] { 1, 1, 2, 2, 1 }, Sizes(notes));
+        Assert.Equal(new[] { 1, 2, 3, 4, 6 }, notes.Select(n => n.TileIndex));
+        Assert.Equal(new[] { 1, 2, 3, 5, 6 }, notes.Select(n => n.LastTileIndex));
     }
 
     /// <summary>专属手序：按「只按一下」做的（双押砖上单押）拿到要按两下的游戏里，补上同一只手的另一根手指。</summary>

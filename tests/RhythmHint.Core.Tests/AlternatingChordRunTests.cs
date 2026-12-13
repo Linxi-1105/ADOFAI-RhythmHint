@@ -39,8 +39,8 @@ public sealed class AlternatingChordRunTests
                 new TileHit(2 * i + 1, i * step, Angle: 320),
                 new TileHit(2 * i + 2, i * step + .01, Angle: 15),
             }).ToArray();
-        var rhythm = new FingeringRhythm(0, new[] { (0.0, .46) });
-        var options = new FingeringOptions { Style = FingeringStyle.SteadyHands };
+        var rhythm = new FingeringRhythm(new Dictionary<int, TrackAxis>());
+        var options = new FingeringOptions { Accent = AccentStrength.High };
 
         var notes = NotePlanner.Plan(hits, options, rhythm);
         Assert.Equal(12, notes.Count);
@@ -52,7 +52,7 @@ public sealed class AlternatingChordRunTests
     public void DoubleAfterRollStartsOnFreeHandAndKeepsItsPhaseThroughDeceleration()
     {
         const double rollGap = .044;
-        const double recovery = .15;
+        const double recovery = .13 * 1.2; // 逐渐减速时保留交替，直到超过分界的 1.2 倍。
         var hits = Enumerable.Range(0, 4)
             .Select(i => new TileHit(i + 1, i * rollGap, Angle: 90)).ToList();
         var time = 4 * rollGap;
@@ -70,8 +70,8 @@ public sealed class AlternatingChordRunTests
             step *= 1.035;
         }
 
-        var rhythm = new FingeringRhythm(0, new[] { (0.0, .36) }, Beats: beats);
-        var notes = NotePlanner.Plan(hits, new FingeringOptions { Style = FingeringStyle.SteadyHands }, rhythm);
+        var rhythm = new FingeringRhythm(new Dictionary<int, TrackAxis>());
+        var notes = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.High }, rhythm);
         Assert.Equal("RRLL", Hands(notes.Take(4)));
         Assert.Equal(2, notes[4].Lanes.Count);
         Assert.Equal(string.Concat(Enumerable.Range(0, alternates + 1).Select(i => i % 2 == 0 ? 'R' : 'L')),
@@ -93,8 +93,8 @@ public sealed class AlternatingChordRunTests
             hits.Add(new TileHit(2 * i + 1, time, Angle: i % 3 == 1 ? 210 : 240));
             if (i % 3 == 0) hits.Add(new TileHit(2 * i + 2, time + .01, Angle: 15));
         }
-        var rhythm = new FingeringRhythm(0, new[] { (0.0, beat) });
+        var rhythm = new FingeringRhythm(new Dictionary<int, TrackAxis>());
         return NotePlanner.Plan(hits, new FingeringOptions
-        { Style = FingeringStyle.SteadyHands, LeftHanded = mirror, ChordsOnOtherHand = otherChordHand }, rhythm);
+        { Accent = AccentStrength.High, LeftHanded = mirror, ChordsOnOtherHand = otherChordHand }, rhythm);
     }
 }

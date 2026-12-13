@@ -103,8 +103,11 @@ test('Preview CLI and both browser entry points agree on synthetic timing, angle
       assertHits(session.fingering.hits, hits, 1, 1e-6, 'session hits');
       assertHits(exported.tiles, hits, 1000, .1, 'lab export tiles');
       assert.deepEqual(session.fingering.notes, noteRows(planner.plan(hits)), 'default plan');
-      assert.deepEqual(session.references.standard, noteRows(planner.plan(hits, { Style: 'TimeReset' })), 'standard plan');
-      assert.deepEqual(session.references.alternate, noteRows(planner.plan(hits, { Style: 'ReviewPreferenceV1' })), 'alternate plan');
+      assert.deepEqual(session.references.standard, session.fingering.notes, 'standard timed groups');
+      assert.deepEqual(Object.keys(session.references).sort(), ['accentHigh', 'accentRegular', 'standard']);
+      const moments = plan => plan.map(([first, last, lanes]) => [first, last, lanes.length]);
+      for (const variant of [session.references.accentRegular, session.references.accentHigh])
+        assert.deepEqual(moments(variant), moments(session.references.standard), 'same grouping for every intensity');
       const lab = readLabChart(text);
       const labHits = Array.from(lab.tiles, ({ i, t, hold, ang }) => ({
         tileIndex: i, time: t, holdSeconds: hold, ...(Number.isNaN(ang) ? {} : { angle: ang }),
@@ -190,17 +193,23 @@ test('Preview CLI and both browser entry points agree on synthetic timing, angle
       assert.equal(fs.readFileSync(reference, 'utf8'), 'reference must remain intact');
     }
   });
-  await t.test('--alternate switches the CLI plan to the same alternate style as the JS planner', () => {
-    // A 5-note run at 62.5 ms (90° at 480 BPM, inside the default 65 ms roll line): the standard style rolls, the alternate style trades index fingers.
-    const text = JSON.stringify({ settings: { bpm: 480 }, angleData: [0, 180, 270, 0, 90, 180, 0], actions: [] });
-    const result = run(text, 'alternate-style', ['--alternate']);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const { session } = result.read();
-    const { hits } = importer.parseTiming(text);
-    const alternate = noteRows(planner.plan(hits, { Style: 'ReviewPreferenceV1' }));
-    assert.notDeepEqual(alternate, noteRows(planner.plan(hits)), 'the sample must tell the two styles apart');
-    assert.deepEqual(session.fingering.notes, alternate);
-    assert.deepEqual(session.references.alternate, alternate);
+  await t.test('4K CLI strengths match the corresponding reference without changing other layouts', () => {
+    const angleData = Array.from({ length: 13 }, (_, i) => (i % 4) * 90);
+    const text = JSON.stringify({ settings: { bpm: 180 }, angleData, actions: [] });
+    for (const [mode, id] of [['off', 'standard'], ['regular', 'accentRegular'], ['high', 'accentHigh']]) {
+      const result = run(text, 'accent-' + mode, ['--accent', mode]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const { session } = result.read();
+      const lanes = plan => plan.map(n => n[2][0][0]);
+      assert.deepEqual(lanes(session.references.standard), angleData.map(() => 2));
+      assert.deepEqual(lanes(session.references.accentRegular), angleData.map(() => 2));
+      assert.deepEqual(lanes(session.references.accentHigh), angleData.map((_, i) => i % 2 ? 1 : 2));
+      assert.deepEqual(session.fingering.notes, session.references[id]);
+      for (const variant of session.variants) assert.deepEqual(Object.keys(variant.references), ['standard']);
+    }
+    const retired = run(text, 'retired', ['--alternate']);
+    assert.equal(retired.status, 2);
+    assert.equal(fs.existsSync(retired.script), false);
   });
   await t.test('unsupported timing is rejected instead of exporting guessed notes', () => {
     const text = JSON.stringify({ settings: { bpm: 120 }, angleData: [0, 0, 0], actions: [{ floor: 1, eventType: 'Hold', duration: 1 }] });

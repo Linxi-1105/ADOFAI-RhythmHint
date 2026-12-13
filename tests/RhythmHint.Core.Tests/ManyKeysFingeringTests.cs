@@ -9,8 +9,8 @@ namespace RhythmHint.Core.Tests;
 /// </summary>
 public class ManyKeysFingeringTests
 {
-    /// <summary>慢、中、快（R/4 以内，6K、8K 会多指轮）混着的一张谱，带一个双押、一块要按 6 下的双押砖。</summary>
-    private static List<TileHit> Chart()
+    /// <summary>慢、中、快（R/4 以内，6K、8K 会多指轮）混着的一张谱，带一个双押、一块要按多下的双押砖。</summary>
+    private static List<TileHit> Chart(int taps = 6)
     {
         var hits = new List<TileHit>();
         var t = 1.0;
@@ -30,7 +30,7 @@ public class ManyKeysFingeringTests
         hits.Add(new TileHit(hits.Count + 1, t, Angle: 180));
         hits.Add(new TileHit(hits.Count + 1, t + 0.01, Angle: 15));
         t += 0.6;
-        hits.Add(new TileHit(hits.Count + 1, t, Angle: 180, Taps: 6, Multitap: true));
+        hits.Add(new TileHit(hits.Count + 1, t, Angle: 180, Taps: taps, Multitap: true));
         t += 0.6;
         Add(0.25, 6);
         return hits;
@@ -50,7 +50,7 @@ public class ManyKeysFingeringTests
     public void SixAndEightKeyFilesRoundTrip(int keys)
     {
         // 复现：From 没设键数，6K 的轨道 4、5 在 4 键文件里不合法，「编辑本关手序」导出时就抛异常
-        var hits = Chart();
+        var hits = Chart(taps: keys);
         var file = File(hits, keys);
 
         Assert.Equal(keys, file.Keys);

@@ -263,18 +263,6 @@ public sealed partial class Settings
     public bool UseWorkbench4K;
     public bool UseGroupedTime;
 
-    [System.Xml.Serialization.XmlIgnore]
-    public FingeringStyle ActiveStyle
-    {
-        get => UseReviewedTime ? FingeringStyle.ReviewedTime : UseSteadyHands ? FingeringStyle.SteadyHands : Style;
-        set
-        {
-            UseSteadyHands = value == FingeringStyle.SteadyHands;
-            UseReviewedTime = value == FingeringStyle.ReviewedTime;
-            if (!UseSteadyHands && !UseReviewedTime) Style = value;
-        }
-    }
-
     /// <summary>
     /// 默认值改过几次（见 <see cref="MigrateDefaults"/>）。0 = 老设置文件或新装；新装时本来就是新默认，迁移不改什么。
     /// </summary>

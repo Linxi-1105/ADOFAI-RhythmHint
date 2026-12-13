@@ -13,39 +13,21 @@ public sealed class FingeringOptions
 {
     public AccentStrength Accent { get; set; } = AccentStrength.Off;
 
-    /// <summary>默认使用时间重置法；审核偏好方式不替换默认排法。</summary>
-    public FingeringStyle Style { get; set; } = FingeringStyle.TimeReset;
-
     /// <summary>
     /// 键数：4（D F J K）、6（S D F J K L）、8（A S D F J K L ;）。6K、8K 先按 4K 排，放到中间四个键上，
     /// 只有快到一根手指隔不到 ResetWindow 就得再按的连打才用上外侧的无名指、小指（2026-11-22 用户：越快用的手指越多）。
     /// </summary>
     public int Keys { get; set; } = 4;
 
-    /// <summary>审核偏好短串改为食指交互的最小间隔（秒）。更快的串保留轮指。</summary>
-    public double ReviewShortMinGap { get; set; } = 0.060;
-
-    /// <summary>审核偏好短串交互的最大间隔（秒），同时不超过 ResetWindow / 2。</summary>
-    public double ReviewShortMaxGap { get; set; } = 0.0825;
-
-    /// <summary>可转换的完整短串最少音符数，不对长串切滑动窗口。</summary>
-    public int ReviewShortMinNotes { get; set; } = 4;
-
-    /// <summary>可转换的完整短串最多音符数。</summary>
-    public int ReviewShortMaxNotes { get; set; } = 5;
-
-    /// <summary>短串相邻间隔相对首个间隔的容差（秒）。这些边界是待审核的工程参数。</summary>
-    public double ReviewTimingTolerance { get; set; } = 0.001;
-
     /// <summary>
-    /// 读不到转角时（TileHit.Angle 是 NaN）才用：和这一组第一块相隔小于它算同时按。包括伪双押：官方关卡常用两块相隔约 25–31 ms 的砖表示双押。
+    /// 读不到转角时（TileHit.Angle 是 NaN）才用：相邻两块相隔小于它才可能算同时按。包括伪双押：官方关卡常用两块相隔约 25–31 ms 的砖表示双押。
     /// 只看时间分不清多押和极快的连打（玩家反馈旧版把快速轮指段识别成双押），所以有转角时改看 ChordAngle。
     /// </summary>
     public double ChordWindow { get; set; } = 0.035;
 
     /// <summary>
     /// 多押转角上限（度）：相邻两块要按的砖之间星球转过的角度不超过它、而且相隔不超过 ChordMaxGap，就算同时按，
-    /// 一块接一块连成双押、三押、四押。谱师画多押用的是很小的转角（常见 15°、30°），极快的连打转角正常、只是 BPM 高。
+    /// 只合并孤立的一对，连续三块及以上按连打处理。谱师画多押用的是很小的转角（常见 15°、30°），极快的连打转角正常、只是 BPM 高。
     /// 默认 30°：本机 37 张关卡上，均匀连打被误合成多押从 4220 处降到 7 处，小角度多押漏合从 92 处降到 3 处；
     /// 放宽到 45° 误合涨到 29 处，收紧到 20° 大多数 30° 的伪双押就合不上了。
     /// </summary>
@@ -81,19 +63,13 @@ public sealed class FingeringOptions
     /// </summary>
     public double ResetWindow { get; set; } = 0.13;
 
-    /// <summary>
-    /// 紧挨着双押（前一下或后一下就是双押）、隔得不超过它的单押放另一只手（双押在右手时放左手，在左手时放右手），让按双押的手专心按双押。
-    /// 用户：右手单押接右手双押，食指、中指配合不过来。默认 450 ms：本机关卡里单押和双押共用一个键的地方多在 167–375 ms。
-    /// </summary>
-    public double ChordFocusWindow { get; set; } = 0.45;
-
-    /// <summary>同一条轨道连续按两下（中间没有别的音符）至少隔这么久。</summary>
+    /// <summary>强弱拍避免新增同键短回指，多键展开时也用来检查轮指前后。</summary>
     public double JackWindow { get; set; } = 0.15;
 
-    /// <summary>快到 R/2 以内时同一只手两根手指轮指（四个键都用上）；关掉就只用两根食指交替。</summary>
+    /// <summary>快到 R/2 以内时允许同手轮指。关闭时用两只手的一号键交替。</summary>
     public bool UseRoll { get; set; } = true;
 
-    /// <summary>轮指时外侧手指先落（K J D F，用户习惯的 4312）；关掉是食指先落（J K F D）。</summary>
+    /// <summary>兼容旧版离线调用的轮指方向。游戏中使用默认的二号起、一号收，再由 Roles 分配键位。</summary>
     public bool OuterRoll { get; set; } = true;
 
     /// <summary>选定惯用手后，各手区的一号主力和二号辅助分别落在哪一轨。</summary>

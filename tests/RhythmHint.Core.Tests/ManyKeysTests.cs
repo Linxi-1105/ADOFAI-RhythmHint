@@ -21,10 +21,10 @@ public class ManyKeysTests
 
     private static int[] LanesOf(IEnumerable<PlannedNote> notes) => notes.Select(n => n.Lanes.Keys.First()).ToArray();
 
-    private static FingeringOptions Options(int keys, int mask = 0, FingeringStyle style = FingeringStyle.TimeReset) => new()
+    private static FingeringOptions Options(int keys, int mask = 0, AccentStrength style = AccentStrength.Off) => new()
     {
         Keys = keys,
-        Style = style,
+        Accent = style,
         LeftHanded = (mask & 1) != 0,
         ChordsOnOtherHand = (mask & 2) != 0,
         UseRoll = (mask & 4) == 0,
@@ -49,19 +49,18 @@ public class ManyKeysTests
     }
 
     /// <summary>
-    /// 慢（隔得超过 R）右手食指；中速（R/2–R）左右食指轮流；R/2（65 ms）以内的长连打两只手轮流、每只手从外往内滚满：
-    /// 6K L K J S D F，8K ; L K J A S D F。
+    /// 多键布局保留时间分组的左右手顺序，均匀轮指按两音一组交替。
     /// </summary>
     [Theory]
     [InlineData(6, 0.2, new[] { 3 })]
     [InlineData(8, 0.2, new[] { 4 })]
     [InlineData(6, 0.1, new[] { 3, 2 })]
     [InlineData(8, 0.1, new[] { 4, 3 })]
-    [InlineData(6, 0.06, new[] { 5, 4, 3, 0, 1, 2 })]
-    [InlineData(6, 0.02, new[] { 5, 4, 3, 0, 1, 2 })]
-    [InlineData(8, 0.06, new[] { 7, 6, 5, 4, 0, 1, 2, 3 })]
-    [InlineData(8, 0.02, new[] { 7, 6, 5, 4, 0, 1, 2, 3 })]
-    public void LongRunsRollWholeHands(int keys, double gap, int[] cycle)
+    [InlineData(6, 0.06, new[] { 4, 3, 1, 2 })]
+    [InlineData(6, 0.02, new[] { 4, 3, 1, 2 })]
+    [InlineData(8, 0.06, new[] { 5, 4, 2, 3 })]
+    [InlineData(8, 0.02, new[] { 5, 4, 2, 3 })]
+    public void LongRunsPreserveGroupedHandOrder(int keys, double gap, int[] cycle)
     {
         var lanes = LanesOf(NotePlanner.Plan(Run(24, gap), Options(keys)));
 
@@ -69,22 +68,21 @@ public class ManyKeysTests
     }
 
     /// <summary>
-    /// 短的快连打在一只手上轮完，不跨中间（2026-11-25 用户：轮指少换手、尽量在一边轮完）：一只手的手指够就整串放在右手，从外往内滚到食指；
-    /// 不够的这只手用满了才换另一只手，剩下的同样从外往内、不够一只手的从食指往外数。原来两下是 J F、四下是 K J D F，都跨中间。
+    /// 不足一组的尾音回到下一只手的主指。
     /// </summary>
     [Theory]
     [InlineData(6, 2, new[] { 4, 3 })]
-    [InlineData(6, 3, new[] { 5, 4, 3 })]
-    [InlineData(6, 4, new[] { 5, 4, 3, 2 })]
-    [InlineData(6, 5, new[] { 5, 4, 3, 1, 2 })]
-    [InlineData(6, 7, new[] { 5, 4, 3, 0, 1, 2, 3 })]
+    [InlineData(6, 3, new[] { 4, 3, 2 })]
+    [InlineData(6, 4, new[] { 4, 3, 1, 2 })]
+    [InlineData(6, 5, new[] { 4, 3, 1, 2, 3 })]
+    [InlineData(6, 7, new[] { 4, 3, 1, 2, 4, 3, 2 })]
     [InlineData(8, 2, new[] { 5, 4 })]
-    [InlineData(8, 3, new[] { 6, 5, 4 })]
-    [InlineData(8, 4, new[] { 7, 6, 5, 4 })]
-    [InlineData(8, 5, new[] { 7, 6, 5, 4, 3 })]
-    [InlineData(8, 6, new[] { 7, 6, 5, 4, 2, 3 })]
-    [InlineData(8, 7, new[] { 7, 6, 5, 4, 1, 2, 3 })]
-    public void ShortRunsStayOnOneHand(int keys, int count, int[] expected)
+    [InlineData(8, 3, new[] { 5, 4, 3 })]
+    [InlineData(8, 4, new[] { 5, 4, 2, 3 })]
+    [InlineData(8, 5, new[] { 5, 4, 2, 3, 4 })]
+    [InlineData(8, 6, new[] { 5, 4, 2, 3, 5, 4 })]
+    [InlineData(8, 7, new[] { 5, 4, 2, 3, 5, 4, 3 })]
+    public void ShortRunsKeepPairsTogether(int keys, int count, int[] expected)
     {
         Assert.Equal(expected, LanesOf(NotePlanner.Plan(Run(count, 0.04), Options(keys))));
     }
@@ -92,10 +90,10 @@ public class ManyKeysTests
     [Fact]
     public void RunStartsOnTheOtherHandAfterARecentNote()
     {
-        // 右手食指刚按过（R 以内）：快连打从左手起，左手用满了才换右手
+        // 右手食指刚按过（R 以内）：快连打从左手起，两下后交给右手
         var tiles = Run(1, 0.1).Concat(Run(4, 0.04, start: 1.1, firstTile: 2)).ToList();
 
-        Assert.Equal(new[] { 3, 0, 1, 2, 3 }, LanesOf(NotePlanner.Plan(tiles, Options(6))));
+        Assert.Equal(new[] { 3, 1, 2, 4, 3 }, LanesOf(NotePlanner.Plan(tiles, Options(6))));
     }
 
     [Fact]
@@ -103,7 +101,7 @@ public class ManyKeysTests
     {
         var lanes = LanesOf(NotePlanner.Plan(Run(12, 0.03), Options(6, mask: 8)));
 
-        Assert.Equal(Enumerable.Range(0, 12).Select(i => new[] { 3, 4, 5, 2, 1, 0 }[i % 6]), lanes);
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => new[] { 3, 4, 2, 1 }[i % 4]), lanes);
     }
 
     [Fact]
@@ -116,28 +114,27 @@ public class ManyKeysTests
     }
 
     [Fact]
-    public void AlternateStyleKeepsShortRunsOnIndexFingers()
+    public void AccentsNeverChangeTheSixKeyShortRun()
     {
-        // 交替优先：长度、间隔落在它的短串参数里（默认 4–5 下、60–65 ms）的快连打只用两根食指
         var tiles = Run(4, 0.062);
-
-        Assert.Equal(new[] { 3, 2, 3, 2 }, LanesOf(NotePlanner.Plan(tiles, Options(6, style: FingeringStyle.ReviewPreferenceV1))));
-        Assert.Equal(new[] { 5, 4, 3, 2 }, LanesOf(NotePlanner.Plan(tiles, Options(6))));
+        var baseline = LanesOf(NotePlanner.Plan(tiles, Options(6)));
+        foreach (var mode in Enum.GetValues<AccentStrength>())
+            Assert.Equal(baseline, LanesOf(NotePlanner.Plan(tiles, Options(6, style: mode))));
     }
 
-    /// <summary>多押手指够就放在一只手上，从食指往外；不够的从另一只手的食指补。多押用手选另一只手时放左手。</summary>
+    /// <summary>原生多押先用时间分组确定两只手各按几键，再映射到多键布局。</summary>
     [Theory]
     [InlineData(6, 2, 0, new[] { 3, 4 })]
-    [InlineData(6, 3, 0, new[] { 3, 4, 5 })]
-    [InlineData(6, 4, 0, new[] { 2, 3, 4, 5 })]
-    [InlineData(8, 3, 0, new[] { 4, 5, 6 })]
-    [InlineData(8, 4, 0, new[] { 4, 5, 6, 7 })]
+    [InlineData(6, 3, 0, new[] { 2, 3, 4 })]
+    [InlineData(6, 4, 0, new[] { 1, 2, 3, 4 })]
+    [InlineData(8, 3, 0, new[] { 3, 4, 5 })]
+    [InlineData(8, 4, 0, new[] { 2, 3, 4, 5 })]
     [InlineData(6, 2, 2, new[] { 1, 2 })]
-    [InlineData(6, 3, 2, new[] { 0, 1, 2 })]
-    [InlineData(8, 4, 2, new[] { 0, 1, 2, 3 })]
-    public void ChordsStayOnOneHandWhenFingersAllow(int keys, int count, int mask, int[] expected)
+    [InlineData(6, 3, 2, new[] { 1, 2, 3 })]
+    [InlineData(8, 4, 2, new[] { 2, 3, 4, 5 })]
+    public void NativeChordsUseTheMappedPairs(int keys, int count, int mask, int[] expected)
     {
-        var notes = NotePlanner.Plan(Chord(count, 1, 1), Options(keys, mask));
+        var notes = NotePlanner.Plan(new[] { new TileHit(1, 1, Taps: count, Multitap: true) }, Options(keys, mask));
 
         Assert.Equal(expected, Assert.Single(notes).Lanes.Keys);
     }
@@ -146,21 +143,21 @@ public class ManyKeysTests
     public void NotesNextToAChordUseTheOtherHand()
     {
         // 紧挨着多押的单押放另一只手的食指，让按多押的手专心按多押
-        var tiles = Run(1, 0, start: 0.95).Concat(Chord(3, 1, 2)).Concat(Run(1, 0, start: 1.08, firstTile: 5)).ToList();
+        var tiles = Run(1, 0, start: 0.95).Concat(Chord(2, 1, 2)).Concat(Run(1, 0, start: 1.08, firstTile: 4)).ToList();
         var notes = NotePlanner.Plan(tiles, Options(6));
 
         Assert.Equal(new[] { 2 }, notes[0].Lanes.Keys);
-        Assert.Equal(new[] { 3, 4, 5 }, notes[1].Lanes.Keys);
+        Assert.Equal(new[] { 3, 4 }, notes[1].Lanes.Keys);
         Assert.Equal(new[] { 2 }, notes[2].Lanes.Keys);
     }
 
     /// <summary>
     /// 复现（2026-11-22 用户截图，Hello (BPM) 2023 第 34–53 秒）：双押后 15、15、30、30、30 ms 各一下再接双押，
-    /// 原来右手刚按完 J+K，隔一下（30 ms）又要按 J。每根手指都要歇得比 R/2 久，也不出现孤立音符。
+    /// 时间分组下检查每根手指的最短休息时间，避免隔一下（30 ms）又要按 J。
     /// </summary>
     [Theory]
     [InlineData(6, 0.045)]
-    [InlineData(8, 0.065)]
+    [InlineData(8, 0.060)]
     public void FingersRestBetweenChordsAndShortRuns(int keys, double minRest)
     {
         var tiles = new List<TileHit>();
@@ -194,12 +191,12 @@ public class ManyKeysTests
     [Fact]
     public void MultitapTileGetsAllItsKeys()
     {
-        // 一块要按 6 下的双押砖：4K 只有四个键按不过；6K 六个键全按，8K 右手四指加左手食指、中指
+        // 一块要按 6 下的双押砖：4K 只有四个键按不过；6K 六个键全按，8K 左右手各三指
         var tiles = new List<TileHit> { new(1, 1, Angle: 180), new(2, 2, Angle: 180, Taps: 6, Multitap: true), new(3, 3, Angle: 180, Taps: 8, Multitap: true) };
 
         Assert.Equal(new[] { 0, 1, 2, 3 }, NotePlanner.Plan(tiles, Options(4))[1].Lanes.Keys);
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, NotePlanner.Plan(tiles, Options(6))[1].Lanes.Keys);
-        Assert.Equal(new[] { 2, 3, 4, 5, 6, 7 }, NotePlanner.Plan(tiles, Options(8))[1].Lanes.Keys);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, NotePlanner.Plan(tiles, Options(8))[1].Lanes.Keys);
         Assert.Equal(Enumerable.Range(0, 8), NotePlanner.Plan(tiles, Options(8))[2].Lanes.Keys);
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, NotePlanner.Plan(tiles, Options(6))[2].Lanes.Keys);
     }
@@ -236,7 +233,7 @@ public class ManyKeysTests
         var total = new Tally();
         foreach (var hits in RandomCharts(40))
         {
-            foreach (var style in Enum.GetValues<FingeringStyle>())
+            foreach (var style in Enum.GetValues<AccentStrength>())
             {
                 for (var mask = 0; mask < 16; mask++)
                 {

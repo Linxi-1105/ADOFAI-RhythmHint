@@ -44,7 +44,7 @@ internal sealed class LevelSnapshot
 }
 
 /// <summary>
-/// 「编辑本关手序」一条龙：把本关的砖块、正在用的手序、两种自动排法、节拍线、轨道形状、音乐和波形写进编辑器目录，
+/// 「编辑本关手序」一条龙：把本关的砖块、正在用的手序、各参考手序、节拍线、轨道形状、音乐和波形写进编辑器目录，
 /// 再用浏览器打开编辑器（Mods/RhythmHint/Editor/index.html），编辑器自动载入。保存后的文件放进手序文件夹，关卡里马上换上。
 /// </summary>
 internal static class EditorLauncher
@@ -82,33 +82,16 @@ internal static class EditorLauncher
         var watch = Stopwatch.StartNew();
         var settings = Main.Settings;
         // 编辑器按这一关显示的键数打开（6K、8K 的轨道写进 4 键文件会被拒绝）；另外两种键数一起带上，编辑器里能切换（2026-11-22 用户）
-        // 双手稳拍（试验性）参考拍线和进砖方向：游戏里用的是它时 snapshot.Beats 就是它的拍线，否则另推一份给编辑器的参考栏
         var path = GameReader.ReadPath(level, snapshot.Hits);
-        var start = level.Floors[0].entryTime;
-        var tempo = snapshot.Tempo.ConvertAll(t => (t.Time, 60 / t.Bpm));
-        var steadyBeats = snapshot.Beats;
-        if (settings.ActiveStyle != FingeringStyle.SteadyHands && snapshot.Hits.Count > 0)
-        {
-            try
-            {
-                steadyBeats = BeatGrid.InferForSteadyHands(snapshot.Hits, GameReader.ReadSpeeds(level),
-                    GameReader.Crotchet(level), start, snapshot.Hits[snapshot.Hits.Count - 1].Time + 2).Lines;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ArithmeticException or IndexOutOfRangeException)
-            {
-                Main.Mod.Logger.Warning("编辑器：双手稳拍推算拍线失败，沿用当前拍线。" + ex.Message);
-            }
-        }
-
-        var rhythm = new FingeringRhythm(start, tempo, FingeringRhythm.IncomingDirections(path), steadyBeats);
-        var main = Keyed(snapshot, source, snapshot.Fingering, rhythm);
-        List<PlannedNote> AutoFor(int keys) => NotePlanner.Plan(snapshot.Hits, settings.ToFingering(keys, snapshot.LevelBeat), rhythm);
+        var plans = new LevelPlans(snapshot.Hits, settings.ToFingering(levelBeat: snapshot.LevelBeat), path);
+        var files = source.EditorFiles();
+        var main = Keyed(snapshot, source, snapshot.Fingering, plans, files);
         var variants = new List<SessionVariant>();
         foreach (var keys in KeyLayout.Modes)
         {
             if (keys != main.Fingering.Keys)
             {
-                variants.Add(Keyed(snapshot, source, source.ChooseFor(snapshot.Hits, AutoFor, settings, keys), rhythm));
+                variants.Add(Keyed(snapshot, source, source.ChooseFor(snapshot.Hits, plans.Automatic, settings, keys), plans, files));
             }
         }
 
@@ -127,8 +110,7 @@ internal static class EditorLauncher
             RoundNotes = settings.RoundNotes,
             KeyLabels = main.KeyLabels,
             Standard = main.Standard,
-            Alternate = main.Alternate,
-            Steady = main.Steady,
+            AdditionalReferences = main.AdditionalReferences,
             Variants = variants,
             Beats = snapshot.Beats,
             Tempo = snapshot.Tempo,
@@ -154,10 +136,11 @@ internal static class EditorLauncher
     }
 
     /// <summary>
-    /// 一种键数要交给编辑器的：这个键数的手序（专属手序或自动排键）、文件名、键位、几种自动排法。
+    /// 一种键数要交给编辑器的：这个键数的手序（专属手序或自动排键）、文件名、键位、标准手序和 4K 强弱拍参考。
     /// 用上的手序键数和这一关显示的不一样（4K 手序放进 6K 里显示）时，编辑器另存一份这个键数的，不覆盖原来那份。
     /// </summary>
-    private static SessionVariant Keyed(LevelSnapshot snapshot, FingeringSource source, FingeringResult result, FingeringRhythm rhythm)
+    private static SessionVariant Keyed(LevelSnapshot snapshot, FingeringSource source, FingeringResult result,
+        LevelPlans plans, IReadOnlyList<FingeringCandidate> files)
     {
         var settings = Main.Settings;
         var info = snapshot.Info;
@@ -175,7 +158,7 @@ internal static class EditorLauncher
 
         var labels = settings.KeyLabelsFor(keys).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
         var usedFile = used != null && used.Keys == keys ? result.UsedFile : string.Empty;
-        return new SessionVariant
+        var variant = new SessionVariant
         {
             Id = SessionLibrary.IdOf(fingering),
             Fingering = fingering,
@@ -183,10 +166,9 @@ internal static class EditorLauncher
             UsedFile = usedFile,
             FileName = usedFile.Length > 0 ? usedFile : fingering.SuggestedFileName(),
             KeyLabels = labels.Length == keys ? labels : KeyBindings.Split(new Settings().KeyLabelsFor(keys), keys),
-            Standard = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.TimeReset, keys, snapshot.LevelBeat)),
-            Alternate = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.ReviewPreferenceV1, keys, snapshot.LevelBeat)),
-            Steady = NotePlanner.Plan(snapshot.Hits, WithStyle(FingeringStyle.SteadyHands, keys, snapshot.LevelBeat), rhythm),
         };
+        plans.AddReferences(variant, files);
+        return variant;
     }
 
     /// <summary>让轨道和镜头动起来的关卡事件（轨道预览按时间重放）；读不出来为 null，预览就是静止的轨道。</summary>
@@ -246,14 +228,6 @@ internal static class EditorLauncher
     {
         Directory.CreateDirectory(FingeringSource.Folder);
         OpenPage(FingeringSource.Folder);
-    }
-
-    /// <summary>玩家现在的排键设置，只换排法（编辑器里两种排法对照）。</summary>
-    private static FingeringOptions WithStyle(FingeringStyle style, int keys, double levelBeat)
-    {
-        var options = Main.Settings.ToFingering(keys, levelBeat);
-        options.Style = style;
-        return options;
     }
 
     /// <summary>

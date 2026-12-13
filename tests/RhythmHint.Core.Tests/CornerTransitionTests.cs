@@ -7,7 +7,7 @@ public sealed class CornerTransitionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DiagonalApproachHandsOffOnTheVerticalLanding(bool mirrored)
+    public void SlowDiagonalApproachDoesNotForceASwitchAtASingleCorner(bool mirrored)
     {
         const double beat = .375;
         int[] turns = { 180, 180, 180, 135, 135, 180, 135, 135, 135, 135, 90, 180 };
@@ -21,7 +21,7 @@ public sealed class CornerTransitionTests
         var lanes = Plan(hits, axes, beat, mirrored);
         // The diagonal at 3/4 of a beat leaves the main hand on the approach
         // and the other index on the vertical landing before the quicker turn.
-        Assert.Equal(mirrored ? new[] { 1, 2, 1 } : new[] { 2, 1, 2 }, lanes.Skip(8).Take(3));
+        Assert.Equal(Enumerable.Repeat(mirrored ? 1 : 2, 3), lanes.Skip(8).Take(3));
     }
 
     [Theory]
@@ -58,8 +58,8 @@ public sealed class CornerTransitionTests
             'V' => TrackAxis.Vertical,
             _ => TrackAxis.None
         });
-        var options = new FingeringOptions { Style = FingeringStyle.SteadyHands, LeftHanded = mirrored };
-        var rhythm = new FingeringRhythm(0, new[] { (0.0, beat) }, directions);
+        var options = new FingeringOptions { Accent = AccentStrength.High, LeftHanded = mirrored };
+        var rhythm = new FingeringRhythm(directions, directions.ToDictionary(p => p.Key, _ => 1.0));
         return NotePlanner.Plan(hits, options, rhythm).Select(n => Assert.Single(n.Lanes.Keys)).ToArray();
     }
 }

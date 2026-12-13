@@ -486,27 +486,22 @@ internal sealed class Overlay : MonoBehaviour
         return true;
     }
 
-    /// <summary>只按这一关自己的砖块排键，不读任何外部谱面。</summary>
     /// <summary>读这一关：砖块、节拍线、BPM，以及要用的音符（文件夹里有这首歌的专属手序就用，对不上的地方用自动排键）。</summary>
     private LevelSnapshot ReadLevel(LevelState level)
     {
         var hits = GameReader.ReadHits(level);
         var end = hits.Count > 0 ? hits[hits.Count - 1].Time : 0;
 
-        // 节拍线从起点砖（第 0 块）开始算，双手稳拍也用这份拍线。
+        // 节拍线从起点砖（第 0 块）开始算，独立于自动排键。
         // 拍子和小节从关卡变速和砖块推（BeatGrid.Infer）；交给编辑器的 tempo 仍是关卡的速度（编辑器按它算轨道预览的星球转向）
         var speeds = GameReader.ReadSpeeds(level);
         var crotchet = GameReader.Crotchet(level);
         var tempo = BeatGrid.MusicalTempo(speeds, crotchet);
         var settings = Main.Settings;
-        var options = settings.ToFingering();
+        var options = settings.ToFingering(levelBeat: crotchet);
         var start = level.Floors[0].entryTime;
-        var steady = options.Style == FingeringStyle.SteadyHands;
-        var beats = InferBeats(hits, speeds, crotchet, tempo, start, end + 2, steady);
-        // 双手稳拍（试验性）参考拍线和进砖方向；别的排法只看砖块间隔
-        var rhythm = steady
-            ? new FingeringRhythm(start, tempo, FingeringRhythm.IncomingDirections(GameReader.ReadPath(level, hits)), beats)
-            : null;
+        var beats = InferBeats(hits, speeds, crotchet, tempo, start, end + 2);
+        var plans = new LevelPlans(hits, options, GameReader.ReadPath(level, hits));
 
         // 先估难度（只看这一关的砖块，按关卡设定的音高换算成实际播放的时间，不算练习时临时调的速度：TUF 按原速评级），
         // 再定几键（自动选键数按它），最后按这个键数排键、套专属手序（用上的手序是 4、6、8 键时自动模式听它的）
@@ -514,26 +509,15 @@ internal sealed class Overlay : MonoBehaviour
         var pitch = data != null && data.pitch > 0 ? data.pitch / 100.0 : 1;
         var tier = EstimateTier(hits, pitch);
         var keyChoice = settings.KeyCountFor(tier);
-        var plans = new Dictionary<int, List<PlannedNote>>();
-        List<PlannedNote> AutoFor(int keys)
-        {
-            if (!plans.TryGetValue(keys, out var notes))
-            {
-                notes = NotePlanner.Plan(hits, settings.ToFingering(keys, crotchet), rhythm);
-                plans[keys] = notes;
-            }
-
-            return notes;
-        }
-
         var info = GameReader.ReadInfo(level);
         var chosen = hits.Count > 0
-            ? _fingerings.Choose(hits, AutoFor, settings, info, keyChoice)
-            : new FingeringResult(AutoFor(keyChoice.Keys), new List<bool>(), string.Empty, null, Message.Empty, Message.Empty)
+            ? _fingerings.Choose(hits, plans.Automatic, settings, info, keyChoice)
+            : new FingeringResult(plans.Automatic(keyChoice.Keys), new List<bool>(), string.Empty, null, Message.Empty, Message.Empty)
             {
                 KeyChoice = keyChoice,
                 Keys = keyChoice.Keys,
             };
+
         var bpm = tempo.ConvertAll(t => (t.Time, 60 / t.SecondsPerBeat));
         return new LevelSnapshot(hits, chosen, info, beats, bpm, tier, crotchet);
     }
@@ -543,12 +527,11 @@ internal sealed class Overlay : MonoBehaviour
     /// 不让它停用整个 Mod；只在第一次出错时记日志，免得每次重排都刷一遍。
     /// </summary>
     private List<BeatLine> InferBeats(List<TileHit> hits, List<(double Time, double Speed)> speeds, double crotchet,
-        List<(double Time, double SecondsPerBeat)> tempo, double start, double end, bool steady)
+        List<(double Time, double SecondsPerBeat)> tempo, double start, double end)
     {
         try
         {
-            var grid = steady ? BeatGrid.InferForSteadyHands(hits, speeds, crotchet, start, end)
-                : BeatGrid.Infer(hits, speeds, crotchet, start, end);
+            var grid = BeatGrid.Infer(hits, speeds, crotchet, start, end);
             Main.Mod.Logger.Log($"节拍线：{grid.Summary()}");
             return grid.Lines;
         }

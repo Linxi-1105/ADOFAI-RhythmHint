@@ -6,11 +6,19 @@ namespace RhythmHint.Core;
 
 public enum TrackAxis { None, Horizontal, Vertical }
 
-/// <summary>Musical tempo in chart seconds and the incoming segment of each tile.</summary>
-public sealed record FingeringRhythm(double Origin, IReadOnlyList<(double Time, double SecondsPerBeat)> Tempo,
-    IReadOnlyDictionary<int, TrackAxis>? IncomingAxes = null, IReadOnlyList<BeatLine>? Beats = null,
+/// <summary>按砖号查原谱的进砖方向和速度，不受镜头、练习降速和显示用拍线影响。</summary>
+public sealed record FingeringRhythm(IReadOnlyDictionary<int, TrackAxis> IncomingAxes,
     IReadOnlyDictionary<int, double>? IncomingSpeeds = null)
 {
+    public static FingeringRhythm FromPath(IReadOnlyList<PathPoint> path)
+    {
+        var speeds = new Dictionary<int, double>();
+        foreach (var p in path)
+            if (p.Hit && p.IncomingSpeed > 0 && !double.IsInfinity(p.IncomingSpeed))
+                speeds[p.Tile] = p.IncomingSpeed;
+        return new FingeringRhythm(IncomingDirections(path), speeds);
+    }
+
     public static Dictionary<int, TrackAxis> IncomingDirections(IReadOnlyList<PathPoint> path)
     {
         var axes = new Dictionary<int, TrackAxis>();

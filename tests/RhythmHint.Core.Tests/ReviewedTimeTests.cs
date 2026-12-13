@@ -6,8 +6,7 @@ public sealed class ReviewedTimeTests
 {
     private static FingeringOptions Timing(bool mirror = false) => new()
     {
-        Style = FingeringStyle.ReviewedTime,
-        ResetWindow = .1,
+        Accent = AccentStrength.Regular,
         LeftHanded = mirror,
     };
 
@@ -26,13 +25,13 @@ public sealed class ReviewedTimeTests
     }
 
     [Fact]
-    public void DottedDurationsAdvanceAnAlternatingClockAtTwoDifferentTempos()
+    public void SlowDottedDurationsDoNotForceHandChanges()
     {
         int[] ticks = { 0, 2, 3, 6, 8, 9, 12, 14, 15, 18, 20 };
         foreach (var unit in new[] { .14, .17 })
         {
             var hits = ticks.Select((t, i) => new TileHit(i, t * unit, Angle: 180)).ToArray();
-            Assert.Equal("JJFJJFJJFJJ", Keys(NotePlanner.Plan(hits, Timing())));
+            Assert.Equal(new string('J', ticks.Length), Keys(NotePlanner.Plan(hits, Timing())));
         }
     }
 
@@ -41,7 +40,7 @@ public sealed class ReviewedTimeTests
     {
         var hits = Enumerable.Range(0, 24).Select(i => new TileHit(i, i * .179,
             Angle: 90, Taps: i == 12 ? 2 : 1, Multitap: i == 12)).ToArray();
-        var rhythm = new FingeringRhythm(.07, new[] { (0.0, .31) },
+        var rhythm = new FingeringRhythm(
             hits.ToDictionary(h => h.TileIndex, h => h.TileIndex % 2 == 0 ? TrackAxis.Horizontal : TrackAxis.Vertical));
         var plan = NotePlanner.Plan(hits, Timing(), rhythm);
         Assert.Equal(new[] { 2, 3 }, plan[12].Lanes.Keys);

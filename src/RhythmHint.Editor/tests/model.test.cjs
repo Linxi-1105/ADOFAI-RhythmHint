@@ -19,7 +19,9 @@ test('reads the session the mod writes', () => {
   assert.ok(doc.notes.length > 0 && doc.notes.length < 16, 'chords group several tiles');
   assert.equal(doc.notes.at(-1).auto, true);
   assert.equal(doc.notes[0].auto, false);
-  assert.ok(doc.refs.standard.size > 0 && doc.refs.alternate.size > 0);
+  assert.deepEqual(Object.keys(doc.refs), ['standard', 'accentRegular', 'accentHigh']);
+  for (const ref of Object.values(doc.refs)) assert.equal(ref.size, doc.notes.length);
+  assert.deepEqual(Object.keys(M.fromSession(session(), 6).refs), ['standard']);
   assert.equal(doc.beats.length, 5);
   assert.equal(doc.path.length, 16);
   assert.equal(doc.path[0].tile, 1);
@@ -52,7 +54,7 @@ test('a session carries the other key counts and opens any of them', () => {
 test('file references and additional styles stay with their key variant on open and import', () => {
   const data = session(), six = data.variants.find(v => v.fingering.keys === 6);
   data.references.grouped = data.references.standard;
-  data.references['file:four.json'] = data.references.alternate;
+  data.references['file:four.json'] = data.references.accentRegular;
   six.references.groupedWide = six.references.standard;
   six.references['file:six.json'] = six.references.standard;
   six.references['file:bad.json'] = [[six.fingering.hits[0][0], six.fingering.hits[0][0], [[6, 0]]]];
@@ -123,10 +125,10 @@ test('a different edit after saving and undoing still counts as unsaved', () => 
 
 test('references apply only where the grouping matches', () => {
   const doc = M.fromSession(session());
-  const change = M.ops.reference(doc, doc.notes, 'alternate');
+  const change = M.ops.reference(doc, doc.notes, 'accentRegular');
   assert.ok(change instanceof Map);
   for (const [id, lanes] of change) {
-    const ref = M.refLanes(doc, doc.notes[id], 'alternate');
+    const ref = M.refLanes(doc, doc.notes[id], 'accentRegular');
     assert.deepEqual(lanes.map(l => l[0]), ref.map(l => l[0]));
   }
 });

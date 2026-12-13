@@ -78,8 +78,7 @@ test('every text, title and placeholder on the page is filled in and follows the
 /** 参考排法「强弱拍 · 常规」把单押都排在第 0 轨（和当前手序不一样）的会话。 */
 function withAccent() {
   const s = session();
-  s.references.accentHigh = s.references.standard;
-  s.references.accentRegular = s.references.alternate.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
+  s.references.accentRegular = s.references.accentRegular.map(n => (n[2].length === 1 ? [n[0], n[1], [[0, n[2][0][1]]]] : n));
   return s;
 }
 
@@ -129,14 +128,14 @@ test('a legacy steady reference can still be shown and applied to a selected not
 
 test('the reference columns can be hidden, and that is remembered', () => {
   const storage = new Map();
-  let h = boot({ session: withAccent(), storage });
+  let h = boot({ session: session(), storage });
   h.frames(2);
   const box = h.document.querySelector('[data-show-ref="accentRegular"]');
   assert.equal(box.checked, true);
   box.checked = false;
   box.dispatch('change');
   assert.equal(h.t.state.show.accentRegular, false);
-  h = boot({ session: withAccent(), storage });
+  h = boot({ session: session(), storage });
   h.frames(2);
   assert.equal(h.t.state.show.accentRegular, false);
   assert.equal(h.document.querySelector('[data-show-ref="accentRegular"]').checked, false);
