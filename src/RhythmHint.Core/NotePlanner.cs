@@ -646,4 +646,16 @@ public static partial class NotePlanner
 
         return best;
     }
+
+    private static PlannedNote BuildChord(List<TileHit> moment, int hand, int extraLane)
+    {
+        var first = moment[0];
+        var note = new PlannedNote(first.TileIndex, first.Time) { LastTileIndex = moment[moment.Count - 1].TileIndex };
+        for (var k = 0; k < moment.Count; k++)
+        {
+            var index = k < 2 ? Lanes.IndexLane(hand) : extraLane;
+            note.Lanes[k % 2 == 0 ? index : Lanes.Partner(index)] = moment[k].HoldSeconds;
+        }
+        return note;
+    }
 }
