@@ -720,7 +720,7 @@ internal static class SettingsArt
             Stroke(g, With(Accent, 0.4f * main), 1, 12);
             for (var i = 0; i < 2; i++)
             {
-                var lane = (side * 2) + i;
+                var lane = Math.Max(0, (keys.Length / 2) - 2) + (side * 2) + i;
                 var c = new Rect(g.x + 14 + (i * (cap + 8)), g.y + 12, cap, cap);
                 Glow(new Rect(c.x - 16, c.y - 12, c.width + 32, c.height + 30), With(Blue, 0.35f * chord));
                 Fill(new Rect(c.x, c.y + 3, c.width, c.height - 3), new Color(0.09f, 0.1f, 0.11f), 8);

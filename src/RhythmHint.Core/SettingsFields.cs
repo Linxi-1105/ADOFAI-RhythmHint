@@ -210,6 +210,51 @@ public sealed partial class Settings
     /// <summary>轮指时外侧手指先落（K J D F）；关掉是食指先落（J K F D）。</summary>
     public bool OuterRoll = true;
 
+    // 按 4K / 6K / 8K 分开保存，与同一套 KeyLabels 共用键位。互换角色不移动已有的键位。
+    public bool SwapLeft4;
+    public bool SwapRight4;
+    public bool SwapLeft6;
+    public bool SwapRight6;
+    public bool SwapLeft8;
+    public bool SwapRight8;
+
+    [System.Xml.Serialization.XmlIgnore]
+    public HandRoles Roles => new(SwapLeft4, SwapRight4, SwapLeft6, SwapRight6, SwapLeft8, SwapRight8);
+
+    /// <summary>只互换这套键位中指定手区的一号、二号。0 左手，1 右手。</summary>
+    public void SwapRoles(int keys, int hand)
+    {
+        if (!KeyLayout.IsMode(keys)) throw new ArgumentOutOfRangeException(nameof(keys));
+        switch (keys, hand)
+        {
+            case (4, 0): SwapLeft4 = !SwapLeft4; break;
+            case (4, 1): SwapRight4 = !SwapRight4; break;
+            case (6, 0): SwapLeft6 = !SwapLeft6; break;
+            case (6, 1): SwapRight6 = !SwapRight6; break;
+            case (8, 0): SwapLeft8 = !SwapLeft8; break;
+            case (8, 1): SwapRight8 = !SwapRight8; break;
+            default: throw new ArgumentOutOfRangeException(nameof(hand));
+        }
+    }
+
+    /// <summary>手区录键时，按下搭档键等同于互换角色，其他按键沿用键位页的去重逻辑。</summary>
+    public void AssignZoneKey(int count, int lane, string key)
+    {
+        if (!KeyLayout.IsMode(count)) throw new ArgumentOutOfRangeException(nameof(count));
+        var layout = KeyLayout.Of(count);
+        if (lane < 0 || lane >= count || layout.Finger(lane) > 1) throw new ArgumentOutOfRangeException(nameof(lane));
+        var hand = layout.HandOf(lane);
+        var labels = KeyLabelsFor(count);
+        var partner = layout.Lane(hand, 1 - layout.Finger(lane));
+        if (KeyBindings.Same(KeyBindings.Split(labels, count)[partner], key))
+        {
+            SwapRoles(count, hand);
+            return;
+        }
+
+        SetKeyLabels(count, KeyBindings.Assign(labels, lane, key, count));
+    }
+
     /// <summary>排法：标准（时间重置法，默认）或交替优先（试验性）。</summary>
     public FingeringStyle Style = FingeringStyle.TimeReset;
 
