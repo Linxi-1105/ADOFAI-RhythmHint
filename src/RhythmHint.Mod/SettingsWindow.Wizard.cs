@@ -314,53 +314,54 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
+    /// <summary>
+    /// 按键（2026-12-13 用户：直接设置 4K、6K、8K 键位，不选键数，默认自动）：三套键位各一排按键框，键数不在这里选；
+    /// 说明里写清现在是自动还是固定，固定的可在设置窗口改回自动。
+    /// </summary>
     private void KeysStep(Settings s)
     {
-        StepTitle(Lang.T("选择键数并录入按键"), Lang.T("自动时按本关的估算难度选择 4K、6K 或 8K。点击按键框后直接按键即可录入，Esc 取消。"));
-        var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
-        var picked = Options("wkeyn", new (string, string?, string, Action<Rect>?, bool)[]
-        {
-            (Lang.T("自动"), Lang.T("试验性"), Lang.T("根据估算难度自动选择 4K、6K 或 8K。"), null, selected == 0),
-            ("4K", null, Lang.T("四个按键，适合大多数关卡。"), null, selected == 1),
-            ("6K", null, Lang.T("六个按键，适合高难度关卡。"), null, selected == 2),
-            ("8K", null, Lang.T("八个按键，适合极高难度关卡。"), null, selected == 3),
-        }, 0, 0);
-        if (picked >= 0 && picked != selected)
-        {
-            SetKeyCount(s, picked);
-            _keyPicker.Close();
-        }
-
-        _ui.Gap(14);
+        var count = s.AutoKeyCount
+            ? Lang.T("每一关使用的键数按估算难度自动选择（试验性），可在设置窗口的按键页中修改。")
+            : Lang.T("当前固定使用 {0}，可在设置窗口的按键页中改为自动选择。", s.KeyCount + "K");
+        StepTitle(Lang.T("设置按键"), Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入，Esc 取消。{0}", count));
         _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));
         _ui.Point = OverlayPart.Keys;
-        _keyPicker.Draw(_ui, s, "wcaps");
+        _keyPicker.DrawAll(_ui, s, "wcaps");
         _ui.Point = OverlayPart.None;
         _ui.EndCard();
     }
 
+    /// <summary>
+    /// 惯用手（2026-12-13 用户：按现在的排法重做）：两张选项卡片选惯用手（插图是 4K 两只手的手区，一号、二号标在键上），
+    /// 下面选一号键用哪根手指、多押用哪只手，最后按玩家现在的设置写出 4K 三档速度和双押各按哪几个键。
+    /// </summary>
     private void HandStep(Settings s)
     {
-        StepTitle(Lang.T("选择惯用手"), Lang.T("惯用手负责慢速单点和停顿后起手。切换惯用手会对调分手，各手区的键位保持不变。"));
-        var count = _keyPicker.SelectedCount(s, 0);
-        var keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
+        StepTitle(Lang.T("选择惯用手"), Lang.T("按相邻两下的间隔分为三档：较慢时惯用手的一号键连点，较快时两只手的一号键交替，极快时每只手先按二号、再按一号。"));
+        var keys = KeyBindings.Split(s.KeyLabelsFor(4), 4);
         var (right, left) = (Lang.T("右手"), Lang.T("左手"));
-        var main = Lang.T("主手");
+        var (main, first, second) = (Lang.T("惯用手"), Lang.T("一号"), Lang.T("二号"));
         var picked = Options("whand", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (right, Lang.T("默认"), Lang.T("右手一号键负责慢速单点，左手配合交替。"), r => SettingsArt.HandMap(r, keys, false, s.ChordsOnOtherHand, left, right, main), !s.LeftHanded),
-            (left, null, Lang.T("左手一号键负责慢速单点，右手配合交替。"), r => SettingsArt.HandMap(r, keys, true, !s.ChordsOnOtherHand, left, right, main), s.LeftHanded),
-        }, 104, 0);
+            (right, Lang.T("默认"), Lang.T("右手的一号键负责慢速单点和停顿后起手。"),
+                r => SettingsArt.ZoneMap("wiz:zone:r", r, keys, s.Roles, false, left, right, main, first, second), !s.LeftHanded),
+            (left, null, Lang.T("左手的一号键负责慢速单点和停顿后起手。"),
+                r => SettingsArt.ZoneMap("wiz:zone:l", r, keys, s.Roles, true, left, right, main, first, second), s.LeftHanded),
+        }, 120, 0);
         if (picked >= 0)
         {
             s.LeftHanded = picked == 1;
         }
 
         _ui.Gap(12);
-        _ui.BeginCard("wchord");
-        s.ChordsOnOtherHand = _ui.Choice("wchordhand", "chord", Lang.T("多押用手"), Lang.T("多押优先使用"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
+        _ui.BeginCard("wzone");
+        FirstKeyChoice(s, "wfirst");
+        s.ChordsOnOtherHand = _ui.Choice("wchordhand", "chord", Lang.T("多押用手"), Lang.T("双押由同一只手的一号、二号一起按"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
         _ui.EndCard();
-        Callout("bulb", Lang.T("双押由同一只手的一号和二号一起按。三押时，另一只手用一号键补上第三个。"), Purple);
+
+        _ui.BeginCard("wtiers", "gauge", Lang.T("按当前设置的 4K 示例"));
+        TiersRow(s, 4);
+        _ui.EndCard();
     }
 
     /// <summary>

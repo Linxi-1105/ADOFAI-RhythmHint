@@ -218,9 +218,76 @@ internal sealed class KeyPicker
             }
         }
 
-        var labels = s.KeyLabelsFor(count);
+        var keys = Poll(s, count, zones);
+        var slot = _slot;
+        if (zones) ZoneRows(ui, s, keys, slot);
+        else Caps(ui, id, keys, slot);
+
         var defaults = Defaults.KeyLabelsFor(count);
-        var keys = KeyBindings.Split(labels, count);
+        var reset = !zones && s.KeyLabelsFor(count) != defaults ? Lang.T("恢复默认键位") : null;
+        var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
+        var r2 = ui.Row(null, HintText(slot, zones), null, resetW, 34);
+        if (reset != null && ui.Button(id + "reset", r2, reset, "reset", ButtonKind.Ghost))
+        {
+            s.SetKeyLabels(count, defaults);
+            Close();
+        }
+
+        ScreenKeyboard(ui, s, id, count, keys, slot, zones);
+    }
+
+    /// <summary>
+    /// 向导的「按键」（2026-12-13 用户：直接设置 4K、6K、8K 三套键位，不选键数）：三套各一排按键框，点哪一套的框就录哪一套，
+    /// 每套右边一个恢复默认；键数自动时演示换成正在录的这一套。
+    /// </summary>
+    public void DrawAll(Ui ui, Settings s, string id)
+    {
+        var active = _slot >= 0 ? _keys : 0; // 正在录的是哪一套，0 = 没在录
+        string[]? activeKeys = null;
+        foreach (var count in KeyLayout.Modes)
+        {
+            var keys = count == active ? Poll(s, count, false) : KeyBindings.Split(s.KeyLabelsFor(count), count);
+            if (count == active)
+            {
+                activeKeys = keys;
+            }
+
+            var defaults = Defaults.KeyLabelsFor(count);
+            var reset = s.KeyLabelsFor(count) != defaults ? Lang.T("恢复默认键位") : null;
+            var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
+            var r = ui.Row(null, count + "K", CountDescription(count), resetW, 34, id: id + count);
+            if (reset != null && ui.Button(id + "reset" + count, r, reset, "reset", ButtonKind.Ghost))
+            {
+                s.SetKeyLabels(count, defaults);
+                Close();
+            }
+
+            Caps(ui, id + count + ":", keys, count == active ? _slot : -1);
+        }
+
+        if (_slot >= 0 && s.AutoKeyCount && DemoPlayer.PreviewKeys != _keys)
+        {
+            DemoPlayer.PreviewKeys = _keys; // 演示换成正在录的这一套，看得到它画在面板上的样子
+        }
+
+        ui.Hint(HintText(active > 0 ? _slot : -1, false), 10);
+        if (activeKeys != null)
+        {
+            ScreenKeyboard(ui, s, id, active, activeKeys, _slot, false);
+        }
+    }
+
+    private static string CountDescription(int count) => count switch
+    {
+        6 => Lang.T("六个按键，适合高难度关卡。"),
+        8 => Lang.T("八个按键，适合极高难度关卡。"),
+        _ => Lang.T("四个按键，适合大多数关卡。"),
+    };
+
+    /// <summary>正在录这一套时读这一帧按下的键（Esc 取消，快捷键不收），返回录完以后的这一套按键。</summary>
+    private string[] Poll(Settings s, int count, bool zones)
+    {
+        var keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
         if (_slot >= keys.Length)
         {
             _slot = -1;
@@ -240,38 +307,30 @@ internal sealed class KeyPicker
             else
             {
                 Assign(s, count, pressed, zones);
-                labels = s.KeyLabelsFor(count);
-                keys = KeyBindings.Split(labels, count);
+                keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
             }
         }
 
-        var slot = _slot;
-        if (zones) ZoneRows(ui, s, keys, slot);
-        else Caps(ui, id, keys, slot);
+        return keys;
+    }
 
-        var hint = Time.unscaledTime < _refusedUntil
-            ? Lang.T("{0} 已用作快捷键，请换一个键。", KeyBindings.Display(_refused))
-            : zones && slot >= 0 && GameInputBlock.Ready ? Lang.T("请为高亮位置按下新键，Esc 取消。")
-            : zones && slot >= 0 ? Lang.T("请在下方键盘为高亮位置选键。")
-            : slot >= 0 && GameInputBlock.Ready ? Lang.T("请按下第 {0} 个按键框的键，Esc 取消。", slot + 1)
-            : slot >= 0 ? Lang.T("为第 {0} 个按键框选择按键；已被占用的键会互换。", slot + 1)
-            : GameInputBlock.Ready ? Lang.T("点击按键框后直接按键即可录入；已被占用的键会互换。")
-            : Lang.T("点击按键框可重新指定按键。");
-        var reset = !zones && labels != defaults ? Lang.T("恢复默认键位") : null;
-        var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
-        var r2 = ui.Row(null, hint, null, resetW, 34);
-        if (reset != null && ui.Button(id + "reset", r2, reset, "reset", ButtonKind.Ghost))
-        {
-            s.SetKeyLabels(count, defaults);
-            Close();
-        }
+    private string HintText(int slot, bool zones) =>
+        Time.unscaledTime < _refusedUntil ? Lang.T("{0} 已用作快捷键，请换一个键。", KeyBindings.Display(_refused))
+        : zones && slot >= 0 && GameInputBlock.Ready ? Lang.T("请为高亮位置按下新键，Esc 取消。")
+        : zones && slot >= 0 ? Lang.T("请在下方键盘为高亮位置选键。")
+        : slot >= 0 && GameInputBlock.Ready ? Lang.T("请按下第 {0} 个按键框的键，Esc 取消。", slot + 1)
+        : slot >= 0 ? Lang.T("为第 {0} 个按键框选择按键；已被占用的键会互换。", slot + 1)
+        : GameInputBlock.Ready ? Lang.T("点击按键框后直接按键即可录入；已被占用的键会互换。")
+        : Lang.T("点击按键框可重新指定按键。");
 
-        if (slot < 0 || GameInputBlock.Ready)
+    /// <summary>挡游戏按键的补丁没装上时：照旧用屏幕键盘点选。</summary>
+    private void ScreenKeyboard(Ui ui, Settings s, string id, int count, string[] keys, int slot, bool zones)
+    {
+        if (slot < 0 || slot >= keys.Length || GameInputBlock.Ready)
         {
             return;
         }
 
-        // 挡游戏按键的补丁没装上：照旧用屏幕键盘点选
         ui.Gap(6);
         var hotkey = s.SettingsHotkey;
         var picked = _keyboard.Draw(ui, id + "kb", key =>
@@ -365,7 +424,7 @@ internal sealed class KeyPicker
         {
             var id = hand == 0 ? "leftZone" : "rightZone";
             var title = hand == 0 ? Lang.T("左手区") : Lang.T("右手区");
-            var sub = Lang.T("单点 {0}  ·  双押 {0} + {1}", Show(hand, 0), Show(hand, 1));
+            var sub = Lang.T("单点 {0}，双押 {0} + {1}", Show(hand, 0), Show(hand, 1));
             var r = ui.Row("hand", title, sub, width, 66, id: id);
             for (var role = 0; role < 2; role++)
             {
@@ -382,11 +441,6 @@ internal sealed class KeyPicker
             }
         }
 
-        var main = s.LeftHanded ? 0 : 1;
-        var preview = s.UseRoll
-            ? Lang.T("两指轮指示例  [{0} → {1}]  [{2} → {3}]", Show(main, 1), Show(main, 0), Show(1 - main, 1), Show(1 - main, 0))
-            : Lang.T("左右交替用各自的一号键  {0} ↔ {1}", Show(main, 0), Show(1 - main, 0));
-        s.UseRoll = ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), preview, s.UseRoll);
     }
 }
 

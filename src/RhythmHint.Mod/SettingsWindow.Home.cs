@@ -480,6 +480,7 @@ internal sealed partial class SettingsWindow
         new Entry("rstyle", Category.Rules, Lang.T("强弱拍"), Lang.T("排法 标准 时间分组 强弱拍 中 高力度 4K"), Value: StyleName),
         new Entry("reset", Category.Rules, Lang.T("换手间隔"), Lang.T("连打 跟不上 换手 交替 单点"), Value: s => Ms(s.ResetWindowMs)),
         new Entry("hand", Category.Rules, Lang.T("惯用手"), Lang.T("左手 右手 左撇子"), Value: s => s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
+        new Entry("first", Category.Rules, Lang.T("一号键"), Lang.T("一号 二号 食指 中指 主力 手指 单点"), Value: FirstKeyName),
         new Entry("chordhand", Category.Rules, Lang.T("多押用手"), Lang.T("双押 多押 用手"), Value: s => s.ChordsOnOtherHand ? Lang.T("另一只手") : Lang.T("同惯用手")),
         new Entry("roll", Category.Rules, Lang.T("极快时同手轮指"), Lang.T("轮指 快 手指"), s => s.UseRoll, (s, v) => s.UseRoll = v),
         new Entry("leftZone", Category.Rules, Lang.T("左手区"), Lang.T("一号 二号 主力 辅助 键位 轮指 内轮 外轮 顺轮 逆轮")),

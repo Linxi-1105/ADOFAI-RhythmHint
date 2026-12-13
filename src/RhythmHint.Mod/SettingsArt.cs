@@ -7,7 +7,7 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 设置窗口里的小插图：音符样式预览、屏幕位置示意、手序编辑器示意、键位图、节奏分界尺。
+/// 设置窗口里的小插图：音符样式预览、屏幕位置示意、手序编辑器示意、手区示意、三档速度、节奏分界尺。
 /// 四轨面板、太鼓条、BPM 框照游戏里的画法缩小（同样用 Painter、BallSkin，尺寸和颜色和 LaneView、TopBarView 一样；
 /// 2026-11-19 用户：插图和游戏里的不像），放一小段循环的演示谱；编辑器示意照编辑器的谱面（竖排轨道，两边两种自动排法压暗）。
 /// 跟着设置变化时带动画。只能在 OnGUI 里调用。
@@ -702,47 +702,107 @@ internal static class SettingsArt
     }
 
     /// <summary>
-    /// 键位图（排键页）：左手两个键、右手两个键；主手一组描橙框，多押优先用的两个键带蓝色光。键帽上写玩家自己的键位。
+    /// 手区示意（2026-12-13 用户：惯用手、排键页按现在的排法重做）：两只手的键各一组，从中间往外第一、二个键标一号、二号
+    /// （互换过的照互换后的标），6K、8K 更外侧的键压暗；一号橙边、二号蓝边；惯用手那一组橙色底框，名字后面写「惯用手」。
+    /// id 区分动画状态：向导的两张选项卡片同时画这张图，共用一份状态时两张会画成一样（原来键位图的毛病：左手那张也框着右手）。
     /// </summary>
-    public static void HandMap(Rect r, string[] keys, bool mainLeft, bool chordLeft, string leftLabel, string rightLabel, string mainLabel)
+    public static void ZoneMap(string id, Rect r, string[] keys, HandRoles roles, bool mainLeft, string leftLabel, string rightLabel, string mainLabel, string firstLabel, string secondLabel)
     {
-        const float cap = 52;
-        const float groupW = (cap * 2) + 8 + 28;
-        const float groupH = cap + 52;
-        var x = r.center.x - groupW - 18;
-        for (var side = 0; side < 2; side++)
+        var layout = KeyLayout.Of(keys.Length);
+        var per = layout.FingersPerHand;
+        const float gap = 8;
+        const float pad = 14;
+        const float handGap = 28;
+        var cap = Mathf.Min(52, (r.width - handGap - (4 * pad) - (2 * (per - 1) * gap)) / (2 * per), r.height - 64);
+        var groupW = (per * cap) + ((per - 1) * gap) + (2 * pad);
+        var groupH = 10 + cap + 4 + 16 + 4 + 20 + 6;
+        var x = r.center.x - groupW - (handGap / 2);
+        var y = r.y + Mathf.Max(0, (r.height - groupH) / 2);
+        var size = cap >= 44 ? 18 : 15;
+        var lightBlue = new Color(0.56f, 0.79f, 0.95f);
+        for (var hand = 0; hand < 2; hand++)
         {
-            var left = side == 0;
-            var g = new Rect(x, r.y, groupW, groupH);
-            var main = Motion.Ease("art:hand:main" + side, left == mainLeft ? 1 : 0, 0.3f);
-            var chord = Motion.Ease("art:hand:chord" + side, left == chordLeft ? 1 : 0, 0.3f);
+            var g = new Rect(x + (hand * (groupW + handGap)), y, groupW, groupH);
+            var main = Motion.Ease(id + ":main" + hand, (hand == 0) == mainLeft ? 1 : 0, 0.3f);
             Fill(g, With(Accent, 0.07f * main), 12);
             Stroke(g, With(Accent, 0.4f * main), 1, 12);
-            for (var i = 0; i < 2; i++)
+            for (var i = 0; i < per; i++)
             {
-                var lane = Math.Max(0, (keys.Length / 2) - 2) + (side * 2) + i;
-                var c = new Rect(g.x + 14 + (i * (cap + 8)), g.y + 12, cap, cap);
-                Glow(new Rect(c.x - 16, c.y - 12, c.width + 32, c.height + 30), With(Blue, 0.35f * chord));
+                var lane = (hand * per) + i;
+                var finger = layout.Finger(lane);
+                var role = finger < 2 && roles.Swapped(layout, hand) ? 1 - finger : finger;
+                var first = Motion.Ease(id + ":first" + lane, role == 0 ? 1 : 0, 0.25f);
+                var second = Motion.Ease(id + ":second" + lane, role == 1 ? 1 : 0, 0.25f);
+                var c = new Rect(g.x + pad + (i * (cap + gap)), g.y + 10, cap, cap);
+                var edge = first >= second ? Accent : Blue;
+                var strength = Mathf.Max(first, second);
                 Fill(new Rect(c.x, c.y + 3, c.width, c.height - 3), new Color(0.09f, 0.1f, 0.11f), 8);
                 var face = new Rect(c.x, c.y, c.width, c.height - 3);
                 Fill(face, Surface3, 8);
-                Stroke(face, Mix(With(Color.white, 0.06f), Blue, chord), 1 + (chord * 0.5f), 8);
+                Stroke(face, Mix(With(Color.white, 0.06f), edge, strength), 1 + (strength * 0.5f), 8);
                 var text = KeyBindings.Display(lane < keys.Length ? keys[lane] : string.Empty);
-                Label(face, text, text.Length > 3 ? 13 : 18, Mix(Text, new Color(0.56f, 0.79f, 0.95f), chord), Face.Mono, true, TextAnchor.MiddleCenter);
+                Label(face, text, text.Length > 3 ? 12 : size, Mix(Text3, Text, strength), Face.Mono, true, TextAnchor.MiddleCenter);
+                if (role < 2)
+                {
+                    Label(new Rect(c.x - 8, c.yMax + 4, c.width + 16, 16), role == 0 ? firstLabel : secondLabel, 12,
+                        role == 0 ? Accent2 : lightBlue, bold: true, anchor: TextAnchor.MiddleCenter);
+                }
             }
 
-            var label = left ? leftLabel : rightLabel;
+            var label = hand == 0 ? leftLabel : rightLabel;
             var lw = Measure(label, 13).x;
             var mw = Measure(mainLabel, 13, Face.Body, true).x;
             var total = lw + (main > 0.5f ? 10 + mw : 0);
             var lx = g.center.x - (total / 2);
-            Label(new Rect(lx, g.yMax - 32, lw + 2, 22), label, 13, Text3);
+            Label(new Rect(lx, g.yMax - 26, lw + 2, 20), label, 13, Text3);
             if (main > 0.01f)
             {
-                Label(new Rect(lx + lw + 10, g.yMax - 32, mw + 2, 22), mainLabel, 13, With(Accent2, main), bold: true);
+                Label(new Rect(lx + lw + 10, g.yMax - 26, mw + 2, 20), mainLabel, 13, With(Accent2, main), bold: true);
             }
+        }
+    }
 
-            x += groupW + 36;
+    /// <summary>
+    /// 三档速度和双押各按哪几个键（排键页、向导；键由调用方按玩家现在的设置算好）：每档一块浅色底，
+    /// 上面档名、下面一行间隔（等宽字），再下面一排小键帽；双押的键帽之间写加号。
+    /// </summary>
+    public static void Tiers(Rect r, (string Title, string Range, string[] Keys, Color Color, bool Chord)[] tiers)
+    {
+        const float gap = 10;
+        const float cap = 30;
+        var w = (r.width - (gap * (tiers.Length - 1))) / tiers.Length;
+        for (var i = 0; i < tiers.Length; i++)
+        {
+            var (title, range, keys, color, chord) = tiers[i];
+            var box = new Rect(r.x + (i * (w + gap)), r.y, w, r.height);
+            Fill(box, With(color, 0.08f), 10);
+            Stroke(box, With(color, 0.28f), 1, 10);
+            Label(new Rect(box.x + 12, box.y + 9, w - 24, 18), Ellipsize(title, 13, w - 24, Face.Body, true), 13, Mix(color, Color.white, 0.35f), bold: true);
+            Label(new Rect(box.x + 12, box.y + 28, w - 24, 16), Ellipsize(range, 11, w - 24, Face.Mono), 11, Text3, Face.Mono);
+            var step = chord ? 22f : 5f;
+            var cx = box.x + 12;
+            var cy = box.yMax - cap - 10;
+            for (var k = 0; k < keys.Length; k++)
+            {
+                var cw = Mathf.Max(cap, Measure(keys[k], 13, Face.Mono, true).x + 12);
+                if (cx + cw > box.xMax - 8)
+                {
+                    break;
+                }
+
+                var c = new Rect(cx, cy, cw, cap);
+                Fill(new Rect(c.x, c.y + 2, c.width, c.height - 2), new Color(0.09f, 0.1f, 0.11f), 6);
+                var face = new Rect(c.x, c.y, c.width, c.height - 2);
+                Fill(face, Surface3, 6);
+                Stroke(face, With(color, 0.45f), 1, 6);
+                Label(face, keys[k], 13, Text, Face.Mono, true, TextAnchor.MiddleCenter);
+                if (chord && k + 1 < keys.Length)
+                {
+                    Label(new Rect(c.xMax, cy, step, cap), "+", 14, Text3, anchor: TextAnchor.MiddleCenter);
+                }
+
+                cx += cw + step;
+            }
         }
     }
 
