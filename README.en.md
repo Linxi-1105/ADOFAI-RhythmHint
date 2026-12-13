@@ -88,7 +88,7 @@ On the Fingering page you can also:
 - **Put chords on the other hand**: for example, single notes on right J and doubles on left D F, with single notes next to a double moving to the right hand
 - Under **F8 → Fingering → Hand zones and rolls**, choose a layout, click a primary or secondary key, then press its replacement. With O and P on the right and W and E on the left, right-led rolls play `[PO][EW]` and alternation plays `O W`. **Swap** on the right changes the roll to `[OP][EW]` and right taps to P. Each layout saves separately. Swapping keeps lanes and custom fingering files in place
 
-## 6K / 8K (experimental)
+## 6K / 8K
 
 Besides 4K (D F J K) there are 6K (S D F J K L) and 8K (A S D F J K L ;). By default the key count is chosen from the estimated difficulty: P tiers stay 4K, 6K from G1, 8K from U6. When a custom fingering is in use, it is shown with its own key count.
 

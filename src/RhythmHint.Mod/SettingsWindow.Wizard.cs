@@ -321,7 +321,7 @@ internal sealed partial class SettingsWindow
     private void KeysStep(Settings s)
     {
         var count = s.AutoKeyCount
-            ? Lang.T("每一关使用的键数按估算难度自动选择（试验性），可在设置窗口的按键页中修改。")
+            ? Lang.T("每一关使用的键数按估算难度自动选择，可在设置窗口的按键页中修改。")
             : Lang.T("当前固定使用 {0}，可在设置窗口的按键页中改为自动选择。", s.KeyCount + "K");
         StepTitle(Lang.T("设置按键"), Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入，Esc 取消。{0}", count));
         _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));

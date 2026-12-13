@@ -51,7 +51,7 @@ internal sealed partial class SettingsWindow
     private void KeyCountRow(Settings s, string id)
     {
         var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
-        var picked = _ui.Choice(id, "keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("根据估算难度自动选择（试验性）") : null, selected,
+        var picked = _ui.Choice(id, "keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("根据估算难度自动选择") : null, selected,
             Lang.T("自动"), "4K", "6K", "8K");
         if (picked != selected)
         {
