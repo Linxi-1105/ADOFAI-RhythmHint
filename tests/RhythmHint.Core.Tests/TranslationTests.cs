@@ -185,14 +185,14 @@ public class TranslationTests
     [Fact]
     public void ModCodeHasNoUntranslatedChinese()
     {
-        // 界面代码里写死的中文都要经过 Lang.T / Lang.M；注释、日志（Logger.Log / Warning / Error）不算。
+        // 界面代码里写死的中文都要经过 Lang.T / Lang.M；注释、日志（Logger.Log / Warning / Error，BackgroundWork.Log / Warn）不算。
         // 中文的全角标点也算（2026-11-19 第二轮评审：文件名列表写死顿号，英、韩、日界面里也是「、」）
         var problems = new List<string>();
         foreach (var file in ModSources())
         {
             var text = File.ReadAllText(file);
             text = Regex.Replace(text, @"//[^\n]*", string.Empty); // 注释（含 ///）
-            text = Regex.Replace(text, @"Logger\.(?:Log|LogException|Warning|Error)\((?:[^;]|;(?!\s*\n))*?\);", string.Empty, RegexOptions.Singleline); // 日志语句
+            text = Regex.Replace(text, @"(?:Logger\.(?:Log|LogException|Warning|Error)|BackgroundWork\.(?:Log|Warn))\((?:[^;]|;(?!\s*\n))*?\);", string.Empty, RegexOptions.Singleline); // 日志语句（后台队列的日志同样只写日志）
             foreach (Match m in Regex.Matches(text, @"(Lang\.[TM]\(\s*)?\$?""((?:[^""\\]|\\.)*)"""))
             {
                 if (m.Groups[1].Success || NotSentences.Contains(m.Groups[2].Value)

@@ -203,7 +203,11 @@ internal sealed class Overlay : MonoBehaviour
 
     private void OnDisable() => NativePacing.Stop();
 
-    private void OnApplicationQuit() => FrameLog.Flush(sync: true); // 打到一半直接关游戏：帧记录也写出去
+    private void OnApplicationQuit()
+    {
+        FrameLog.Flush(sync: true); // 打到一半直接关游戏：帧记录也写出去
+        BackgroundWork.Finish(); // 刚存的回放、帧记录还在后台写的，等它写完
+    }
 
     private void OnDestroy()
     {
@@ -220,6 +224,7 @@ internal sealed class Overlay : MonoBehaviour
         var slow = FrameLog.Start();
         try
         {
+            BackgroundWork.Drain(); // 后台写文件的日志在主线程写出（叠加层停用了也照写）
             UpdateBody();
         }
         finally

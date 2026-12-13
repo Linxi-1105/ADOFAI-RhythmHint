@@ -184,20 +184,30 @@ internal static class ReplayRecorder
             return;
         }
 
+        // 写文件、清理旧回放放到后台（2026-12-13 用户：打完歌时卡一下）。这一局已经记成 Last，
+        // 结算画面的「观看这一局」和快捷键直接用内存里的，不等文件写完；结束后没人再改它，后台读是安全的
+        var folder = ReplayFolder;
+        var path = Path.Combine(folder, ReplayLibrary.FileName(recording));
+        var keepPerLevel = Main.Settings.ReplaysPerLevel;
+        BackgroundWork.Run(() => Save(recording, folder, path, keepPerLevel));
+    }
+
+    /// <summary>在后台队列上保存一局并清理这一关更早的回放。</summary>
+    private static void Save(ReplayRecording recording, string folder, string path, int keepPerLevel)
+    {
         try
         {
-            var path = Path.Combine(ReplayFolder, ReplayLibrary.FileName(recording));
             recording.Save(path);
-            Main.Mod.Logger.Log($"回放：已保存 {path}（{recording.Keys.Count} 个按键事件，{recording.Hits.Count} 次判定，{recording.Result}，第 {recording.StartFloor}–{endFloor} 块）");
-            var pruned = ReplayLibrary.Prune(ReplayFolder, recording.LevelPath, Main.Settings.ReplaysPerLevel);
+            BackgroundWork.Log($"回放：已保存 {path}（{recording.Keys.Count} 个按键事件，{recording.Hits.Count} 次判定，{recording.Result}，第 {recording.StartFloor}–{recording.EndFloor} 块）");
+            var pruned = ReplayLibrary.Prune(folder, recording.LevelPath, keepPerLevel);
             if (pruned > 0)
             {
-                Main.Mod.Logger.Log($"回放：这一关只留最近 {Main.Settings.ReplaysPerLevel} 局（保留的另算），删掉了 {pruned} 个更早的回放");
+                BackgroundWork.Log($"回放：这一关只留最近 {keepPerLevel} 局（保留的另算），删掉了 {pruned} 个更早的回放");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Main.Mod.Logger.Warning($"回放：保存失败（{ex.Message}），这一局只留在内存里");
+            BackgroundWork.Warn($"回放：保存失败（{ex.Message}），这一局只留在内存里");
         }
     }
 

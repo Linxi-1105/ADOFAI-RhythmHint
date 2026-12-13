@@ -30,7 +30,8 @@ internal static class FrameLog
         public bool Pacing;
     }
 
-    private static readonly Row[] Rows = new Row[Capacity];
+    private static Row[]? _rows;  // 正在记的这一份：第一次记时才建（正式版不占这几 MB）
+    private static Row[]? _spare; // 后台写完还回来的那一份，下次接着用
     private static int _count;
     private static bool? _enabled;
     private static bool _noPlanet;
@@ -99,9 +100,10 @@ internal static class FrameLog
             Flush(sync: false);
         }
 
+        _rows ??= Interlocked.Exchange(ref _spare, null) ?? new Row[Capacity];
         var modAlloc = Allocated(_updateHeap);
         var planet = _noPlanet ? new Vector2(float.NaN, float.NaN) : Planet(controller);
-        Rows[_count++] = new Row
+        _rows[_count++] = new Row
         {
             Frame = Time.frameCount,
             Real = Time.unscaledTimeAsDouble,
@@ -132,17 +134,20 @@ internal static class FrameLog
     /// <summary>OnGUI 画完面板时调用：同一帧 Update 里记的那一行补上画面板花的时间。</summary>
     public static void EndDraw()
     {
-        if (!Enabled || _count == 0 || Rows[_count - 1].Frame != Time.frameCount)
+        if (!Enabled || _count == 0 || _rows![_count - 1].Frame != Time.frameCount)
         {
             return;
         }
 
-        ref var row = ref Rows[_count - 1];
+        ref var row = ref _rows[_count - 1];
         row.Draw = (Stopwatch.GetTimestamp() - _drawStart) * 1000.0 / Stopwatch.Frequency;
         row.ModAlloc += Allocated(_drawHeap); // 有一边算不出就整格 NaN
     }
 
-    /// <summary>写出记下的帧。退出游戏时同步写，平时放到后台线程写，不卡游戏。</summary>
+    /// <summary>
+    /// 写出记下的帧。平时把这一份交给后台队列，拼 CSV、写文件都在后台做，记录换另一份接着记
+    /// （2026-12-13：原来在主线程上拼几万行，打完歌那一帧卡 90–300 毫秒）；退出游戏时同步写。
+    /// </summary>
     public static void Flush(bool sync)
     {
         if (_count < MinRows)
@@ -151,55 +156,67 @@ internal static class FrameLog
             return;
         }
 
-        var text = new StringBuilder(_count * 96);
-        text.AppendLine("frame,real,dt_ms,song,smooth,now,wait_ms,cost_ms,pacing,draw_ms,gc0,mod_alloc_kb,heap_kb,planet_x,planet_y");
-        for (var i = 0; i < _count; i++)
-        {
-            var r = Rows[i];
-            text.Append(r.Frame).Append(',')
-                .Append(F(r.Real, 6)).Append(',')
-                .Append(F(r.Dt * 1000, 3)).Append(',')
-                .Append(F(r.Song, 6)).Append(',')
-                .Append(F(r.Smooth, 6)).Append(',')
-                .Append(F(r.Now, 6)).Append(',')
-                .Append(F(r.Wait * 1000, 3)).Append(',')
-                .Append(F(r.Cost * 1000, 3)).Append(',')
-                .Append(r.Pacing ? 1 : 0).Append(',')
-                .Append(F(r.Draw, 3)).Append(',')
-                .Append(r.Gc).Append(',')
-                .Append(F(r.ModAlloc / 1024, 2)).Append(',')
-                .Append(F(r.Heap / 1024, 0)).Append(',')
-                .Append(F(r.PlanetX, 2)).Append(',')
-                .Append(F(r.PlanetY, 2)).AppendLine();
-        }
-
-        var rows = _count;
+        var rows = _rows!;
+        var count = _count;
         _count = 0;
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RhythmHint", "FrameLogs");
         var path = Path.Combine(folder, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv");
-        var csv = text.ToString();
-        void Write()
-        {
-            try
-            {
-                Directory.CreateDirectory(folder);
-                File.WriteAllText(path, csv, new UTF8Encoding(false));
-                Main.Mod.Logger.Log($"帧记录：{rows} 帧写到 {path}");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Main.Mod.Logger.Warning($"帧记录：写不了 {path}（{ex.Message}）");
-            }
-        }
-
         if (sync)
         {
-            Write();
+            Write(rows, count, folder, path);
+            return;
         }
-        else
+
+        _rows = null; // 下一帧换一份（后台写完的那份，或者新建）
+        BackgroundWork.Run(() =>
         {
-            ThreadPool.QueueUserWorkItem(_ => Write());
+            Write(rows, count, folder, path);
+            Interlocked.Exchange(ref _spare, rows);
+        });
+    }
+
+    private static void Write(Row[] rows, int count, string folder, string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            using (var writer = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16))
+            {
+                writer.WriteLine("frame,real,dt_ms,song,smooth,now,wait_ms,cost_ms,pacing,draw_ms,gc0,mod_alloc_kb,heap_kb,planet_x,planet_y");
+                for (var i = 0; i < count; i++)
+                {
+                    var r = rows[i];
+                    writer.Write(r.Frame.ToString(CultureInfo.InvariantCulture));
+                    Cell(writer, F(r.Real, 6));
+                    Cell(writer, F(r.Dt * 1000, 3));
+                    Cell(writer, F(r.Song, 6));
+                    Cell(writer, F(r.Smooth, 6));
+                    Cell(writer, F(r.Now, 6));
+                    Cell(writer, F(r.Wait * 1000, 3));
+                    Cell(writer, F(r.Cost * 1000, 3));
+                    Cell(writer, r.Pacing ? "1" : "0");
+                    Cell(writer, F(r.Draw, 3));
+                    Cell(writer, r.Gc.ToString(CultureInfo.InvariantCulture));
+                    Cell(writer, F(r.ModAlloc / 1024, 2));
+                    Cell(writer, F(r.Heap / 1024, 0));
+                    Cell(writer, F(r.PlanetX, 2));
+                    Cell(writer, F(r.PlanetY, 2));
+                    writer.WriteLine();
+                }
+            }
+
+            BackgroundWork.Log($"帧记录：{count} 帧写到 {path}");
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            BackgroundWork.Warn($"帧记录：写不了 {path}（{ex.Message}）");
+        }
+    }
+
+    private static void Cell(StreamWriter writer, string text)
+    {
+        writer.Write(',');
+        writer.Write(text);
     }
 
     private static string F(double v, int digits) =>
