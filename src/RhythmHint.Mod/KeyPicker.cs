@@ -187,14 +187,27 @@ internal sealed class KeyPicker
     /// <summary>正在录键（游戏这时收不到按键）。</summary>
     public bool Recording => _slot >= 0 && GameInputBlock.Ready;
 
-    public void Close() => _slot = -1;
+    public void Close()
+    {
+        _slot = -1;
+        _refusedUntil = 0;
+    }
+
+    public int SelectedCount(Settings s, int activeKeys) =>
+        _keys > 0 ? _keys : KeyLayout.IsMode(activeKeys) ? activeKeys : DemoPlayer.DemoKeys(s);
 
     /// <summary>「要修改的键位」4K / 6K / 8K，加上这一套的按键框。</summary>
-    public void Draw(Ui ui, Settings s, string id)
+    public void Draw(Ui ui, Settings s, string id) => DrawSet(ui, s, id, SelectedCount(s, 0), false);
+
+    /// <summary>手区与键位页共用录键、占用检查和屏幕键盘。</summary>
+    public void DrawZones(Ui ui, Settings s, int count) => DrawSet(ui, s, "zones", count, true);
+
+    private void DrawSet(Ui ui, Settings s, string id, int count, bool zones)
     {
         // 这一帧画什么在开头定好：点击改的是字段，下一帧才生效，同一帧里控件数量不变
-        var count = _keys > 0 ? _keys : DemoPlayer.DemoKeys(s);
-        var tab = ui.Choice(id + "set", "keyboard", Lang.T("要修改的键位"), null, Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
+        var tab = ui.Choice(id + "set", "keyboard", Lang.T("要修改的键位"),
+            zones ? Lang.T("每套键位单独保存。互换只改变本手区的一号和二号，轨道位置不动。") : null,
+            Mathf.Max(0, Array.IndexOf(KeyLayout.Modes, count)), "4K", "6K", "8K");
         if (KeyLayout.Modes[tab] != count)
         {
             Close();
@@ -205,12 +218,6 @@ internal sealed class KeyPicker
             }
         }
 
-        Caps(ui, s, id, count);
-    }
-
-    /// <summary>一排按键框（设置窗口、向导共用）：正在录的那个用主色、一闪一闪；两只手中间多空一点。</summary>
-    public void Caps(Ui ui, Settings s, string id, int count)
-    {
         var labels = s.KeyLabelsFor(count);
         var defaults = Defaults.KeyLabelsFor(count);
         var keys = KeyBindings.Split(labels, count);
@@ -225,55 +232,32 @@ internal sealed class KeyPicker
             {
                 _slot = -1;
             }
-            else if (KeyBindings.Same(pressed, s.SettingsHotkey))
+            else if (KeyBindings.Same(pressed, s.SettingsHotkey) || KeyBindings.Same(pressed, s.ReplayHotkey.Trim()))
             {
                 _refused = pressed;
                 _refusedUntil = Time.unscaledTime + 3f;
             }
             else
             {
-                Assign(s, count, labels, pressed);
+                Assign(s, count, pressed, zones);
                 labels = s.KeyLabelsFor(count);
                 keys = KeyBindings.Split(labels, count);
             }
         }
 
         var slot = _slot;
-        var row = ui.Take(84);
-        const float gap = 12;
-        const float handGap = 30;
-        var slotW = Mathf.Min(96, (row.width - (Ui.Pad * 2) - ((keys.Length - 2) * gap) - handGap) / keys.Length);
-        var left = row.center.x - (((keys.Length * slotW) + ((keys.Length - 2) * gap) + handGap) / 2);
-        for (var i = 0; i < keys.Length; i++)
-        {
-            var r = new Rect(left + (i * (slotW + gap)) + (i >= keys.Length / 2 ? handGap - gap : 0), row.y + 10, slotW, 62);
-            if (i == slot)
-            {
-                var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 5f));
-                WindowSkin.Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 5), WindowSkin.With(ui.Hue, 0.12f + (0.18f * pulse)), 4, 11);
-            }
-
-            var shown = KeyBindings.Display(keys[i]);
-            if (ui.Keycap(id + i, r, shown.Length > 0 ? shown : "—", i == slot ? KeyState.Selected : KeyState.Normal, shown.Length > 4 ? 13 : 18))
-            {
-                _slot = i == slot ? -1 : i;
-                _recorder.Arm();
-                if (_slot >= 0)
-                {
-                    _keyboard.ShowPageOf(keys[i]);
-                }
-            }
-        }
-
-        ui.Mark(id, row);
+        if (zones) ZoneRows(ui, s, keys, slot);
+        else Caps(ui, id, keys, slot);
 
         var hint = Time.unscaledTime < _refusedUntil
-            ? Lang.T("{0} 是打开设置窗口的快捷键，不能用作按键框。", KeyBindings.Display(_refused))
+            ? Lang.T("{0} 已用作快捷键，请换一个键。", KeyBindings.Display(_refused))
+            : zones && slot >= 0 && GameInputBlock.Ready ? Lang.T("请为高亮位置按下新键，Esc 取消。")
+            : zones && slot >= 0 ? Lang.T("请在下方键盘为高亮位置选键。")
             : slot >= 0 && GameInputBlock.Ready ? Lang.T("请按下第 {0} 个按键框的键，Esc 取消。", slot + 1)
             : slot >= 0 ? Lang.T("为第 {0} 个按键框选择按键；已被占用的键会互换。", slot + 1)
             : GameInputBlock.Ready ? Lang.T("点击按键框后直接按键即可录入；已被占用的键会互换。")
             : Lang.T("点击按键框可重新指定按键。");
-        var reset = labels != defaults ? Lang.T("恢复默认键位") : null;
+        var reset = !zones && labels != defaults ? Lang.T("恢复默认键位") : null;
         var resetW = reset == null ? 0 : Ui.ButtonWidth(reset, "reset");
         var r2 = ui.Row(null, hint, null, resetW, 34);
         if (reset != null && ui.Button(id + "reset", r2, reset, "reset", ButtonKind.Ghost))
@@ -292,13 +276,13 @@ internal sealed class KeyPicker
         var hotkey = s.SettingsHotkey;
         var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, keys[slot]) ? KeyState.Selected
-            : KeyBindings.Same(key, hotkey) ? KeyState.Blocked
+            : KeyBindings.Same(key, hotkey) || KeyBindings.Same(key, s.ReplayHotkey.Trim()) ? KeyState.Blocked
             : Array.Exists(keys, k => KeyBindings.Same(k, key)) ? KeyState.InUse
             : KeyState.Normal);
-        ui.Hint(Lang.T("橙色字的键已分给其他按键框；灰色的键是打开设置窗口的快捷键，不能选。"));
+        ui.Hint(Lang.T("橙色键已分配给其他位置，灰色键已用作快捷键。"));
         if (picked != null)
         {
-            Assign(s, count, labels, picked);
+            Assign(s, count, picked, zones);
             if (_slot >= 0)
             {
                 _keyboard.ShowPageOf(KeyBindings.Split(s.KeyLabelsFor(count), count)[_slot]);
@@ -306,11 +290,103 @@ internal sealed class KeyPicker
         }
     }
 
-    private void Assign(Settings s, int count, string labels, string key)
+    private void Assign(Settings s, int count, string key, bool zones)
     {
-        s.SetKeyLabels(count, KeyBindings.Assign(labels, _slot, key, count));
-        _slot = _slot + 1 < count ? _slot + 1 : -1; // 都录完就停
+        if (zones)
+        {
+            s.AssignZoneKey(count, _slot, key);
+            Close();
+        }
+        else
+        {
+            s.SetKeyLabels(count, KeyBindings.Assign(s.KeyLabelsFor(count), _slot, key, count));
+            _slot = _slot + 1 < count ? _slot + 1 : -1; // 都录完就停
+        }
+
         _recorder.Arm();
+    }
+
+    private void Cap(Ui ui, string id, Rect r, string[] keys, int lane, int slot)
+    {
+        if (lane == slot)
+        {
+            var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 5f));
+            Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 5), With(ui.Hue, 0.12f + (0.18f * pulse)), 4, 11);
+        }
+
+        var shown = KeyBindings.Display(keys[lane]);
+        if (!ui.Keycap(id, r, shown.Length > 0 ? shown : "—", lane == slot ? KeyState.Selected : KeyState.Normal, shown.Length > 4 ? 13 : 18))
+            return;
+
+        _slot = lane == slot ? -1 : lane;
+        _refusedUntil = 0;
+        _recorder.Arm();
+        if (_slot >= 0)
+        {
+            _keys = keys.Length;
+            _keyboard.ShowPageOf(keys[lane]);
+        }
+    }
+
+    private void Caps(Ui ui, string id, string[] keys, int slot)
+    {
+        var row = ui.Take(84);
+        const float gap = 12;
+        const float handGap = 30;
+        var slotW = Mathf.Min(96, (row.width - (Ui.Pad * 2) - ((keys.Length - 2) * gap) - handGap) / keys.Length);
+        var left = row.center.x - (((keys.Length * slotW) + ((keys.Length - 2) * gap) + handGap) / 2);
+        for (var i = 0; i < keys.Length; i++)
+        {
+            var r = new Rect(left + (i * (slotW + gap)) + (i >= keys.Length / 2 ? handGap - gap : 0), row.y + 10, slotW, 62);
+            Cap(ui, id + i, r, keys, i, slot);
+        }
+
+        ui.Mark(id, row);
+    }
+
+    private void ZoneRows(Ui ui, Settings s, string[] keys, int slot)
+    {
+        var layout = KeyLayout.Of(keys.Length);
+        var roles = s.Roles;
+        var first = Lang.T("一号（主力）");
+        var second = Lang.T("二号（辅助）");
+        var swap = Lang.T("互换");
+        var buttonWidth = Ui.ButtonWidth(swap, "swap");
+        var capWidth = Mathf.Max(104, Mathf.Max(Measure(first, 13).x, Measure(second, 13).x) + 18);
+        var width = 2 * capWidth + buttonWidth + 32;
+
+        string Show(int hand, int role)
+        {
+            var key = KeyBindings.Display(keys[roles.Lane(layout, hand, role)]);
+            return key.Length == 0 ? "—" : key;
+        }
+
+        for (var hand = 0; hand < 2; hand++)
+        {
+            var id = hand == 0 ? "leftZone" : "rightZone";
+            var title = hand == 0 ? Lang.T("左手区") : Lang.T("右手区");
+            var sub = Lang.T("单点 {0}  ·  双押 {0} + {1}", Show(hand, 0), Show(hand, 1));
+            var r = ui.Row("hand", title, sub, width, 66, id: id);
+            for (var role = 0; role < 2; role++)
+            {
+                var x = role == 0 ? r.x : r.xMax - capWidth;
+                Label(new Rect(x, r.y, capWidth, 20), role == 0 ? first : second, 13, role == 0 ? ui.Hue : Text2,
+                    anchor: TextAnchor.MiddleCenter);
+                Cap(ui, id + role, new Rect(x, r.y + 24, capWidth, 42), keys, roles.Lane(layout, hand, role), slot);
+            }
+
+            if (ui.Button(id + "swap", new Rect(r.center.x - buttonWidth / 2, r.y + 26, buttonWidth, 36), swap, "swap"))
+            {
+                Close();
+                s.SwapRoles(keys.Length, hand);
+            }
+        }
+
+        var main = s.LeftHanded ? 0 : 1;
+        var preview = s.UseRoll
+            ? Lang.T("两指轮指示例  [{0} → {1}]  [{2} → {3}]", Show(main, 1), Show(main, 0), Show(1 - main, 1), Show(1 - main, 0))
+            : Lang.T("左右交替用各自的一号键  {0} ↔ {1}", Show(main, 0), Show(1 - main, 0));
+        s.UseRoll = ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), preview, s.UseRoll);
     }
 }
 

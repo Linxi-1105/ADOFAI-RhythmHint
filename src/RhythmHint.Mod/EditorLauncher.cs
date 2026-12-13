@@ -57,6 +57,10 @@ internal static class EditorLauncher
 
     public static string Folder => Path.Combine(Main.Mod.Path, "Editor");
 
+    private static string WorkbenchLink => Path.Combine(Folder, "RhythmHint 4K 整谱审核工作台.lnk");
+    public static bool HasWorkbench => File.Exists(WorkbenchLink);
+    public static void OpenWorkbench() => OpenPage(WorkbenchLink);
+
     /// <summary>
     /// AudioClip.GetData(float[], int)。Unity 6 另有 Span&lt;float&gt; 重载，直接调用时编译器要解析 Span，
     /// 而 Mod 编译用的 .NET Framework 4.8 参考程序集里没有它（CS7069）；按参数类型取出 float[] 版本做成委托，不经过重载解析。

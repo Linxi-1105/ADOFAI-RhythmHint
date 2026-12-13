@@ -1,14 +1,5 @@
 namespace RhythmHint.Core;
 
-/// <summary>排键方式。时间重置法（界面上叫「标准」）是默认，审核偏好方式（「交替优先」）是可独立选择的候选规则。</summary>
-public enum FingeringStyle
-{
-    TimeReset,
-    ReviewPreferenceV1,
-    SteadyHands,
-    ReviewedTime,
-}
-
 /// <summary>强弱拍只调整 4K 时间分组中的局部手序。关闭时完全跳过。</summary>
 public enum AccentStrength
 {

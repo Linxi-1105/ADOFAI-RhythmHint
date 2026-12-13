@@ -16,7 +16,7 @@ internal sealed partial class SettingsWindow
         _ui.BeginCard("count", "keyboard", Lang.T("键数"), stretch: true);
         _ui.Point = OverlayPart.Lanes;
         KeyCountRow(s, "keyn");
-        _ui.Hint(Lang.T("6K、8K 采用独立的排键方式：慢速段以食指为主，快速连打由双手交替轮指，并尽量避免同一手指未经休息连续按键。"));
+        _ui.Hint(Lang.T("6K、8K 慢速段以一号键为主，快速连打可用更多手指。各手区的一号、二号可在「排键」页设置。"));
         _ui.EndCard();
 
         _ui.NextColumn();

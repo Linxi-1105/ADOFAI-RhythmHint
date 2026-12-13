@@ -16,8 +16,6 @@ namespace RhythmHint;
 /// </summary>
 public sealed partial class Settings
 {
-    private static readonly FingeringOptions ReviewDefaults = new();
-
     /// <summary>设置页打开时播放演示。</summary>
     public bool ShowPreview = true;
 
@@ -204,10 +202,10 @@ public sealed partial class Settings
     /// <summary>同一条轨道连续按两下至少隔这么久。</summary>
     public int JackWindowMs = 150;
 
-    /// <summary>很快的地方同一只手两根手指轮指（四个键都用上）；关掉只用两根食指。</summary>
+    /// <summary>很快的地方同一只手轮指。关闭时用两只手的一号键交替。</summary>
     public bool UseRoll = true;
 
-    /// <summary>轮指时外侧手指先落（K J D F）；关掉是食指先落（J K F D）。</summary>
+    /// <summary>兼容旧设置。原来选了内侧先按的玩家迁移为左右手区都互换。</summary>
     public bool OuterRoll = true;
 
     // 按 4K / 6K / 8K 分开保存，与同一套 KeyLabels 共用键位。互换角色不移动已有的键位。
@@ -255,12 +253,15 @@ public sealed partial class Settings
         SetKeyLabels(count, KeyBindings.Assign(labels, lane, key, count));
     }
 
-    /// <summary>排法：标准（时间重置法，默认）或交替优先（试验性）。</summary>
-    public FingeringStyle Style = FingeringStyle.TimeReset;
+    /// <summary>4K 的强弱拍插件。新装和旧配置均从纯时间分组开始。</summary>
+    public AccentStrength Accent = AccentStrength.Off;
 
-    // A separate field lets older versions continue reading their Style values.
+    // 仅供历史 XML 往返、旧版回退和一次性键数迁移。排键入口不再读取这些开关。
+    public FingeringStyle Style = FingeringStyle.TimeReset;
     public bool UseSteadyHands;
     public bool UseReviewedTime;
+    public bool UseWorkbench4K;
+    public bool UseGroupedTime;
 
     [System.Xml.Serialization.XmlIgnore]
     public FingeringStyle ActiveStyle
@@ -279,12 +280,12 @@ public sealed partial class Settings
     /// </summary>
     public int DefaultsRevision;
 
-    /// <summary>交替优先排法的短串参数（毫秒、音符数），只有这个排法用。</summary>
-    public int ReviewShortMinGapMs = (int)Math.Round(ReviewDefaults.ReviewShortMinGap * 1000);
-    public float ReviewShortMaxGapMs = (float)(ReviewDefaults.ReviewShortMaxGap * 1000);
-    public int ReviewShortMinNotes = ReviewDefaults.ReviewShortMinNotes;
-    public int ReviewShortMaxNotes = ReviewDefaults.ReviewShortMaxNotes;
-    public float ReviewTimingToleranceMs = (float)(ReviewDefaults.ReviewTimingTolerance * 1000);
+    // 同样只用于旧设置往返。
+    public int ReviewShortMinGapMs = 60;
+    public float ReviewShortMaxGapMs = 82.5f;
+    public int ReviewShortMinNotes = 4;
+    public int ReviewShortMaxNotes = 5;
+    public float ReviewTimingToleranceMs = 1;
 
     /// <summary>进到有专属手序的歌时自动使用（Mods/RhythmHint/Fingerings 里的文件）。</summary>
     public bool UseCustomFingering = true;
@@ -336,17 +337,7 @@ public sealed partial class Settings
         [nameof(VisualOffsetMs)] = (-200, 200),
         [nameof(ChordAngleDeg)] = (0, 60),
         [nameof(ResetWindowMs)] = (100, 300),
-        [nameof(ChordFocusMs)] = (0, 800),
         [nameof(JackWindowMs)] = (50, 300),
-
-        // 短串最短间隔的上限是主手重置间隔的一半（最大 300 → 150），最长间隔在最短间隔和这个上限之间
-        [nameof(ReviewShortMinGapMs)] = (35, 150),
-        [nameof(ReviewShortMaxGapMs)] = (35, 150),
-        [nameof(ReviewShortMinNotes)] = (2, 8),
-
-        // 短串最多音符数的下限是最少音符数
-        [nameof(ReviewShortMaxNotes)] = (2, 16),
-        [nameof(ReviewTimingToleranceMs)] = (0, 10),
 
         // 自动选键数的两条分界（档位 1–60，61 是不用）；8K 的下限是 6K 的分界
         [nameof(SixKeysFromTier)] = (1, KeyCountChooser.Never),
@@ -364,14 +355,27 @@ public sealed partial class Settings
     /// </summary>
     public bool MigrateDefaults()
     {
+        var migratedRoll = !OuterRoll;
+        if (migratedRoll)
+        {
+            SwapLeft4 = SwapRight4 = SwapLeft6 = SwapRight6 = SwapLeft8 = SwapRight8 = true;
+            OuterRoll = true;
+        }
+
         if (DefaultsRevision >= 3)
         {
-            return false;
+            return migratedRoll;
         }
 
         if (DefaultsRevision < 2 && ResetWindowMs == 165)
         {
             ResetWindowMs = 130;
+        }
+
+        // 升级本地 1.3.x 的四键排法时保留键数。迁移一次，之后玩家仍可开启自动选键。
+        if (DefaultsRevision == 2 && KeyCount == Lanes.Count && (UseGroupedTime || UseWorkbench4K))
+        {
+            AutoKeyCount = false;
         }
 
         ShowPerfectJudgments = true;
@@ -436,16 +440,6 @@ public sealed partial class Settings
 
             return _key;
         }
-    }
-
-    /// <summary>
-    /// 交替优先的最短间隔、最少音符数调到超过最长、最多时，把最长、最多推到一样大（设置窗口每帧调用）。
-    /// 滑块没被拖动时原样返回、不夹范围，所以下限跟着另一个滑块变时要在这里补上。
-    /// </summary>
-    public void KeepReviewRangesOrdered()
-    {
-        ReviewShortMaxGapMs = Math.Max(ReviewShortMaxGapMs, ReviewShortMinGapMs);
-        ReviewShortMaxNotes = Math.Max(ReviewShortMaxNotes, ReviewShortMinNotes);
     }
 
     /// <summary>
@@ -519,9 +513,20 @@ public sealed partial class Settings
         return changed;
     }
 
+    // 兼容回退用的旧值仍做范围检查，不再作为设置窗口的可调项。
+    private static (double Min, double Max) RangeOf(string name) => name switch
+    {
+        nameof(ChordFocusMs) => (0, 800),
+        nameof(ReviewShortMinGapMs) or nameof(ReviewShortMaxGapMs) => (35, 150),
+        nameof(ReviewShortMinNotes) => (2, 8),
+        nameof(ReviewShortMaxNotes) => (2, 16),
+        nameof(ReviewTimingToleranceMs) => (0, 10),
+        _ => SliderRanges[name],
+    };
+
     private static float Fix(string name, float value, float fallback, List<string> changed)
     {
-        var (min, max) = SliderRanges[name];
+        var (min, max) = RangeOf(name);
         var result = float.IsNaN(value) || float.IsInfinity(value) ? fallback : (float)Math.Max(min, Math.Min(max, value));
         if (!result.Equals(value))
         {
@@ -533,7 +538,7 @@ public sealed partial class Settings
 
     private static int Fix(string name, int value, List<string> changed)
     {
-        var (min, max) = SliderRanges[name];
+        var (min, max) = RangeOf(name);
         var result = (int)Math.Max(min, Math.Min(max, value));
         if (result != value)
         {
@@ -617,7 +622,10 @@ public sealed partial class Settings
         JackWindowMs = d.JackWindowMs;
         UseRoll = d.UseRoll;
         OuterRoll = d.OuterRoll;
-        ActiveStyle = d.ActiveStyle;
+        SwapLeft4 = SwapRight4 = SwapLeft6 = SwapRight6 = SwapLeft8 = SwapRight8 = false;
+        Accent = d.Accent;
+        Style = d.Style;
+        UseSteadyHands = UseReviewedTime = UseWorkbench4K = UseGroupedTime = false;
         ReviewShortMinGapMs = d.ReviewShortMinGapMs;
         ReviewShortMaxGapMs = d.ReviewShortMaxGapMs;
         ReviewShortMinNotes = d.ReviewShortMinNotes;
@@ -651,14 +659,12 @@ public sealed partial class Settings
     /// 变了才拼成 <see cref="FingeringKey"/>。
     /// </summary>
     private readonly record struct PlanInputs(
-        int ChordAngleDeg, int ResetWindowMs, int ChordFocusMs, int JackWindowMs, bool UseRoll, bool OuterRoll, FingeringStyle Style,
-        int ReviewShortMinGapMs, float ReviewShortMaxGapMs, int ReviewShortMinNotes, int ReviewShortMaxNotes, float ReviewTimingToleranceMs,
+        int ChordAngleDeg, int ResetWindowMs, int JackWindowMs, bool UseRoll, HandRoles Roles, AccentStrength Accent,
         bool LeftHanded, bool ChordsOnOtherHand, bool UseCustomFingering,
         bool AutoKeyCount, int KeyCount, int SixKeysFromTier, int EightKeysFromTier)
     {
         public static PlanInputs Of(Settings s) => new(
-            s.ChordAngleDeg, s.ResetWindowMs, s.ChordFocusMs, s.JackWindowMs, s.UseRoll, s.OuterRoll, s.ActiveStyle,
-            s.ReviewShortMinGapMs, s.ReviewShortMaxGapMs, s.ReviewShortMinNotes, s.ReviewShortMaxNotes, s.ReviewTimingToleranceMs,
+            s.ChordAngleDeg, s.ResetWindowMs, s.JackWindowMs, s.UseRoll, s.Roles, s.Accent,
             s.LeftHanded, s.ChordsOnOtherHand, s.UseCustomFingering,
             s.AutoKeyCount, s.KeyCount, s.SixKeysFromTier, s.EightKeysFromTier);
 
@@ -666,17 +672,10 @@ public sealed partial class Settings
         {
             ChordAngle = ChordAngleDeg,
             ResetWindow = ResetWindowMs / 1000.0,
-            ChordFocusWindow = ChordFocusMs / 1000.0,
             JackWindow = JackWindowMs / 1000.0,
             UseRoll = UseRoll,
-            OuterRoll = OuterRoll,
-            Style = Style,
-            ReviewShortMinGap = ReviewShortMinGapMs / 1000.0,
-            // 最长不小于最短：设置窗口调参数的那几帧里两者可能交叉，交叉时排键会抛异常、整个 Mod 停用（1.3.5 玩家截图）
-            ReviewShortMaxGap = Math.Max(ReviewShortMinGapMs, ReviewShortMaxGapMs) / 1000.0,
-            ReviewShortMinNotes = ReviewShortMinNotes,
-            ReviewShortMaxNotes = Math.Max(ReviewShortMinNotes, ReviewShortMaxNotes),
-            ReviewTimingTolerance = ReviewTimingToleranceMs / 1000.0,
+            Roles = Roles,
+            Accent = Accent,
             LeftHanded = LeftHanded,
             ChordsOnOtherHand = ChordsOnOtherHand,
         };

@@ -97,7 +97,7 @@ internal sealed class Overlay : MonoBehaviour
 
     /// <summary>「编辑本关手序」的说明（按下后的结果见 <see cref="Feedback"/>）。</summary>
     internal string EditorMessage => Current.Snapshot == null ? Lang.T("进入关卡或在编辑器中试玩时，可以编辑这一关的手序（可以先暂停）。")
-        : Lang.T("在浏览器中打开手序编辑器，自动带上这一关的砖块、音乐和两种自动排法做参考；保存后马上生效。");
+        : Lang.T("在浏览器中打开手序编辑器，带上本关的音乐、轨道、各排法和匹配的同键数手序。可在参考面板逐项开关。");
 
     /// <summary>「编辑本关手序」：把这一关交给编辑器并打开。</summary>
     internal void OpenEditor()
@@ -115,7 +115,7 @@ internal sealed class Overlay : MonoBehaviour
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
         {
-            // 写不了编辑器目录（权限、磁盘满），这一关的数据凑不成一份手序，或者排键参数不合法（编辑器两种排法都排一遍，
+            // 写不了编辑器目录（权限、磁盘满），这一关的数据凑不成一份手序，或者排键参数不合法（编辑器各排法都排一遍，
             // 读设置时已修正过，这里兜底）、路径里有非法字符：告诉玩家，提示面板照常工作
             Report(EditorArea, (Lang.M("打开手序编辑器失败：{0}", ex.Message), false));
             Main.Mod.Logger.LogException(ex);
@@ -147,6 +147,21 @@ internal sealed class Overlay : MonoBehaviour
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Report(EditorArea, (Lang.M("无法创建桌面快捷方式：{0}", ex.Message), false));
+            Main.Mod.Logger.LogException(ex);
+        }
+    }
+
+    /// <summary>启动已安装的本地整谱审核工作台。</summary>
+    internal void OpenWorkbench()
+    {
+        try
+        {
+            EditorLauncher.OpenWorkbench();
+            Report(EditorArea, (Lang.M("已启动整谱审核工作台。"), true));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Report(EditorArea, (Lang.M("无法启动整谱审核工作台：{0}", ex.Message), false));
             Main.Mod.Logger.LogException(ex);
         }
     }
