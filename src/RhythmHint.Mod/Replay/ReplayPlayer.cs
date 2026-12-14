@@ -386,8 +386,14 @@ internal static class ReplayPlayer
     /// </summary>
     private static int? _exitWait;
 
-    /// <summary>退出时游戏的状态（读不到等待计数时，状态变了才算重开好）。</summary>
-    private static string _exitFrom = string.Empty;
+    /// <summary>记下 <see cref="_exitWait"/> 时的关卡控制器（scrController.instance）：场景整个重载后换成新的、计数从 0 重新数，比不出变化，换了就算重开好。</summary>
+    private static object? _exitController;
+
+    /// <summary>
+    /// 记下 <see cref="_exitWait"/> 以后见过游戏在擦黑（读不到等待计数时的退路：擦黑完了、新一局到了开局状态才算重开好）。
+    /// 原来的退路是「状态和退出时不同」，排队的退出是在开局前（Start）执行的，新一局也停在 Start，永远比不出来。
+    /// </summary>
+    private static bool _exitSawWipe;
 
     /// <summary>
     /// 原地退出回放后游戏还在擦黑、重置这一关，新的一局还没停到「按任意键开始」：这段时间补丁照回放中一样不判死、
@@ -469,7 +475,6 @@ internal static class ReplayPlayer
         // 练习模式下下一局的速度不看 nextSpeedRun，按回放前的练习速度重开（见 ReplayApi.Restart）
         var speed = ReplayApi.PracticeMode() ? _savedSpeed : _savedNextSpeed;
         var floor = _exitFloor;
-        var from = _state;
         ExitWatch.Restart();
         if (_exitLeaves && Origin is { } origin)
         {
@@ -495,10 +500,21 @@ internal static class ReplayPlayer
 
         Stop();
         // 回放已经结束，但重开完成之前旧的一局还在走：照回放中一样不判死、不写成绩和进度、不收玩家的按键（见 ExitRestarting）
-        _exitWait = ReplayApi.WaitForStartCount();
-        _exitFrom = from;
+        GuardUntilNewRun(ReplayApi.WaitForStartCount());
         Main.Mod.Logger.Log($"回放：退出后从第 {floor} 块重开，停在「按任意键开始」");
         ReplayApi.Restart(floor, speed, rebuild: true);
+    }
+
+    /// <summary>
+    /// 回放已经结束、旧的一局还在等游戏重置时，照回放中一样护住它（见 <see cref="ExitRestarting"/>）：before 是游戏这次重置之前的等待计数。
+    /// 新一局到了开局状态、离开关卡（Stop）或过了 <see cref="RestartTimeout"/> 秒撤掉。
+    /// </summary>
+    private static void GuardUntilNewRun(int before)
+    {
+        _exitWait = before;
+        _exitController = ReplayApi.Controller();
+        _exitSawWipe = false;
+        ExitWatch.Restart();
     }
 
     /// <summary>原地退出后的重开（见 <see cref="ExitRestarting"/>）：新的一局到了开局状态就算完成；超时也不再等。</summary>
@@ -510,15 +526,22 @@ internal static class ReplayPlayer
         }
 
         var count = ReplayApi.WaitForStartCount();
-        var reset = count >= 0 ? count > before : state != _exitFrom;
-        if (reset && state is "Start" or "Countdown" or "Checkpoint")
+        var wiping = ReplayApi.Wiping();
+        _exitSawWipe |= wiping;
+        // 控制器换了：场景整个重载，新控制器的计数从 0 重新数，比不出变化，旧的一局已经没了
+        var replaced = !ReferenceEquals(ReplayApi.Controller(), _exitController);
+        // 读得到计数时看计数涨了没有；读不到时看擦黑：见过擦黑、现在擦完了（游戏擦黑后马上重置关卡）
+        var reset = count >= 0 ? count > before : _exitSawWipe && !wiping;
+        if (replaced || (reset && state is "Start" or "Countdown" or "Checkpoint"))
         {
             _exitWait = null;
-            Main.Mod.Logger.Log($"回放：退出后的重开完成（{ExitWatch.ElapsedMilliseconds} 毫秒）");
+            _exitController = null;
+            Main.Mod.Logger.Log($"回放：退出后的重开完成（{ExitWatch.ElapsedMilliseconds} 毫秒{(replaced ? "，关卡控制器已换成新的" : string.Empty)}）");
         }
         else if (ExitWatch.Elapsed.TotalSeconds > RestartTimeout)
         {
             _exitWait = null;
+            _exitController = null;
             Main.Mod.Logger.Warning($"回放：退出后的重开 {RestartTimeout} 秒还没完成（游戏状态 {state}，等待计数 {count} / 退出前 {before}），不再挡住游戏");
         }
     }
@@ -892,6 +915,7 @@ internal static class ReplayPlayer
     {
         // 离开关卡、关掉 Mod 时退出后的重开也不再等（不在回放中时也清，免得在别的关卡里继续挡住判死、成绩）
         _exitWait = null;
+        _exitController = null;
         _exitQueued = false;
         _backToWindow = false; // 正常退出在 Exit 里已经先取走；其余停下的路（超时、出错、离开关卡）都不回回放库
         if (!Active)

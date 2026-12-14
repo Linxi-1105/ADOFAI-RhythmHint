@@ -32,6 +32,18 @@ internal static class ReplayApi
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Paused() => scrController.instance.paused;
 
+    /// <summary>现在的关卡控制器（scrController.instance），只用来比是不是同一个：场景整个重载时换成新的。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static object? Controller() => scrController.instance;
+
+    /// <summary>游戏正在擦黑（scrUIController.isWipingToBlack）：重开关卡时先擦黑，黑了马上重置关卡。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool Wiping()
+    {
+        var ui = scrUIController.instance;
+        return ui != null && ui.isWipingToBlack;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool AsyncInputActive() => AsyncInputManager.isActive && Persistence.GetChosenAsynchronousInput();
 
