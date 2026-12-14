@@ -331,10 +331,14 @@ internal sealed class ReplayController : MonoBehaviour
     /// <summary>为播 <see cref="_pending"/> 载入关卡的这一局是从设置窗口的回放库打开的（开始播时交给 ReplayPlayer.Start，见 ReplayPlayer 的 _backToWindow）。</summary>
     private static bool _pendingFromWindow;
 
-    /// <summary>等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。</summary>
+    /// <summary>
+    /// 等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。刚原地退出回放、游戏还在重开这一关时
+    /// （<see cref="ReplayPlayer.ExitRestarting"/>）一律排队，由 Step 等它完成：原来已经盖满（上一次过渡还没揭开就又开始一局）时当场执行，
+    /// 绕过了这个等待，两次重开叠在一起。
+    /// </summary>
     private static void Launch(bool covered, Action launch)
     {
-        if (covered)
+        if (covered && !ReplayPlayer.ExitRestarting)
         {
             _launch = null;
             launch();
