@@ -21,6 +21,9 @@ internal sealed partial class EditorLayer
 
     private TrialState? _trial;
 
+    // 试玩前游戏的检查点和下一局速度：试玩会改它们（从检查点重开），结束时还原（同回放的做法；2026-12-14 主会话审查）
+    private (int Checkpoint, float NextSpeed)? _trialSaved;
+
     private sealed class TrialState
     {
         public TrialState(int floor, string chart, int keys)
@@ -95,6 +98,7 @@ internal sealed partial class EditorLayer
         Close();
         _blockUntil = 0; // 试玩马上开始，按键要交给游戏
         _trial = new TrialState(floor, s.Chart, s.Doc.Keys);
+        _trialSaved ??= (GCS.checkpointNum, GCS.nextSpeedRun);
         ReplayApi.EnsureUnpaused();
         ReplayApi.Restart(floor, 1f);
         Main.Mod.Logger.Log($"手序编辑器：从第 {floor} 块试玩（{s.Doc.Keys} 键，未保存的修改 {s.Doc.Stats().Changed} 处）");
@@ -177,10 +181,17 @@ internal sealed partial class EditorLayer
             return;
         }
 
+        // 和从此处试玩一样盖上统一的加载界面，盖满后才重开（2026-12-14 主会话审查：再次试玩原来没盖）
         var floor = _trial.Floor;
-        _trial = new TrialState(floor, _trial.Chart, _trial.Keys);
-        ReplayApi.EnsureUnpaused();
-        ReplayApi.Restart(floor, 1f);
+        var chart = _trial.Chart;
+        var keys = _trial.Keys;
+        Cover(CustomFingering.PlainText(_session?.Doc.Song ?? string.Empty), Lang.T("从第 {0} 块开始试玩", floor), () =>
+            {
+                _trial = new TrialState(floor, chart, keys);
+                ReplayApi.EnsureUnpaused();
+                ReplayApi.Restart(floor, 1f);
+            },
+            () => _trial == null || (ReplayApi.LevelReady() && Time.unscaledTime - _trial.StartedAt > 0.2f), () => _trial != null && ReplayApi.LevelReady() ? 1 : 0.5f);
     }
 
     /// <summary>结束试玩：提示面板换回平常的手序；要回编辑时打开编辑器、选中失误的那个音符。</summary>
@@ -191,6 +202,13 @@ internal sealed partial class EditorLayer
         if (Main.Overlay != null)
         {
             Main.Overlay.Trial = null;
+        }
+
+        if (_trialSaved is { } saved)
+        {
+            GCS.checkpointNum = saved.Checkpoint;
+            GCS.nextSpeedRun = saved.NextSpeed;
+            _trialSaved = null;
         }
 
         if (!returnToEditor || trial == null || _session == null || _session.Chart != trial.Chart)

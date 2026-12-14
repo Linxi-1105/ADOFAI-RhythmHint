@@ -91,6 +91,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
     {
         _player.Stop();
         _session?.WriteDrafts(force: true);
+        // 在 UMM 里关掉 Mod 时也不留东西：轨道预览的贴图、命令缓冲区、材质，贴图砖和星球的网格，试听的声音（2026-12-14 主会话审查）
+        _track?.Dispose();
+        _track = null;
+        TrackScene.ReleaseMeshes();
+        _preview.Dispose();
+        _estimator.Cancel();
         GameInputBlock.EditorOpen = false;
         if (Instance == this)
         {
@@ -174,6 +180,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
                 if (_saving && _session != null && GUI.GetNameOfFocusedControl() == SaveAuthorField)
                 {
                     ConfirmSave(_session); // 保存对话框的作者框里按 Enter 直接保存
+                }
+                else if (_browsing && GUI.GetNameOfFocusedControl() == PathField)
+                {
+                    // 打开文件的地址栏：交给界面那边跳转（这里先清焦点的话，界面里就认不出是在地址栏里按的；2026-12-14 主会话审查）
+                    _browseSubmit = true;
+                    GUIUtility.keyboardControl = 0;
                 }
                 else
                 {
@@ -323,7 +335,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _session?.WriteDrafts(force: true);
         _modal = null;
         _drawer = false;
-        _refMenu = false;
         _loadingPath = null;
         GUIUtility.keyboardControl = 0;
         GameInputBlock.EditorOpen = TrialBlocking;
@@ -338,10 +349,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
         else if (_saving)
         {
             CancelSave();
-        }
-        else if (_refMenu)
-        {
-            _refMenu = false;
         }
         else if (_drawer)
         {
@@ -408,6 +415,13 @@ internal sealed partial class EditorLayer : MonoBehaviour
             }
         }
 
+        else
+        {
+            // 同一张谱接着用原来的会话：歌也重新接上（离开期间播放器可能换过歌，2026-12-14 主会话审查：再进来没声音）
+            _player.Load(SongClip(level), HitClip(level), _session.MusicOffset);
+        }
+
+        ResetFieldState();
         if (_page != Page.Edit)
         {
             // 换到编辑页：封面从曲库的大封面（或载入时屏幕中间的封面）飞到顶栏，编辑页分批搭起来

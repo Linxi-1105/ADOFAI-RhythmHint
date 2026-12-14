@@ -32,6 +32,20 @@ internal sealed partial class EditorLayer
     private Vector2 _pressAt;
 
     private float _fieldAt = -10;                       // 换键数的时间（音符区重新淡入）
+
+    /// <summary>
+    /// 清掉音符区的拖动、框选、平滑滚动目标和换键动画：换页、换关卡、换键数时调用，留着的话按旧文档的音符号去取新文档会越界
+    /// （2026-12-14 主会话审查）。
+    /// </summary>
+    private void ResetFieldState()
+    {
+        _dragNote = -1;
+        _dragFrom = -1;
+        _dragTo = -1;
+        _boxing = false;
+        _viewTarget = double.NaN;
+        _laneMoves.Clear();
+    }
     private readonly float[] _laneFlash = new float[8]; // 每条轨道最近一次改到这条轨道的时间（接收器闪一下）
     private readonly Dictionary<string, float> _refSince = new(); // 每列对照开始显示的时间（新显示的一列淡入）
     private readonly List<string> _refGone = new();

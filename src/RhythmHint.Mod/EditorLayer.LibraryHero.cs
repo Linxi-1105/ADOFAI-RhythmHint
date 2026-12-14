@@ -473,7 +473,7 @@ internal sealed partial class EditorLayer
 
             var note = entry.Current ? Lang.T("编辑当前关卡，无需重新载入。")
                 : ADOBase.isLevelEditor ? Lang.T("关卡编辑器中只能编辑当前关卡。")
-                : Lang.T("将在游戏中载入此关卡，载入完成后进入编辑。");
+                : Lang.T("先载入此关卡，再进入编辑。");
             Label(new Rect(cta.xMax + 26, r.y, 250, r.height), note, 13, Text3, wrap: true);
 
             // 次要操作：靠右排；同示意页 .ghost，平时只有图标和字，悬停时出浅底、字变亮

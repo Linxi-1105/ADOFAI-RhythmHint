@@ -170,6 +170,20 @@ internal sealed class TrackScene
 
     private static readonly Dictionary<Sprite, Mesh> SpriteMeshes = new();
 
+    /// <summary>放掉贴图做成的网格（编辑器销毁、关掉 Mod 时）。</summary>
+    public static void ReleaseMeshes()
+    {
+        foreach (var mesh in SpriteMeshes.Values)
+        {
+            if (mesh != null)
+            {
+                UnityEngine.Object.Destroy(mesh);
+            }
+        }
+
+        SpriteMeshes.Clear();
+    }
+
     /// <summary>贴图做成网格（同一张贴图共用一份）：顶点、UV、三角形照贴图本身的（裁掉透明边的那种也对）。</summary>
     internal static Mesh SpriteMesh(Sprite sprite)
     {
