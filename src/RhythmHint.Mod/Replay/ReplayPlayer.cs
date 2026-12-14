@@ -197,7 +197,8 @@ internal static class ReplayPlayer
     /// 就在这一关里开始时为 null。
     /// </summary>
     /// <param name="startAt">从这个歌曲时间开始、直接播放（死亡画面上看刚才这一局时从死亡前几秒开始，见 ReplayPlan.StartNearEnd）；null 从头开始。</param>
-    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null)
+    /// <param name="backToWindow">从设置窗口的回放库打开：正常退出回放后回到回放库（见 <see cref="Exit"/>）。</param>
+    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null, bool backToWindow = false)
     {
         if (!Active)
         {
@@ -219,6 +220,7 @@ internal static class ReplayPlayer
         Recording = recording;
         Analysis = new ReplayAnalysis(recording);
         Active = true;
+        _backToWindow = backToWindow; // 换看另一局时按这一局是从哪里打开的
         _exitQueued = false; // 换看另一局：之前排着的退出作废
         _realignFloor = -1;
         ReplayApi.LockOtherInputs(true);
@@ -419,9 +421,20 @@ internal static class ReplayPlayer
         }
 
         _exitQueued = false;
+        var back = _backToWindow; // ExitHere 里的 Stop 会清掉它
         ExitHere();
-        ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
+        if (back)
+        {
+            ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
+        }
     }
+
+    /// <summary>
+    /// 这一局是从设置窗口的回放库打开的：正常退出（<see cref="Exit"/>）后回到回放库（2026-12-14 用户：从 F8 进的回放，退出时应回到 F8）。
+    /// 跟着这一次回放走：开始时设，<see cref="Stop"/> 时清。原来记在 ReplayController 里，跳转超时、载入超时、没开异步输入这些失败路径不清，
+    /// 之后用快捷键看任意一局、退出时都会弹出回放库。
+    /// </summary>
+    private static bool _backToWindow;
 
     private static void ExitHere()
     {
@@ -849,6 +862,7 @@ internal static class ReplayPlayer
         // 离开关卡、关掉 Mod 时退出后的重开也不再等（不在回放中时也清，免得在别的关卡里继续挡住判死、成绩）
         _exitWait = null;
         _exitQueued = false;
+        _backToWindow = false; // 正常退出在 Exit 里已经先取走；其余停下的路（超时、出错、离开关卡）都不回回放库
         if (!Active)
         {
             return;

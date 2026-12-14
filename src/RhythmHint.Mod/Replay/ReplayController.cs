@@ -309,8 +309,8 @@ internal sealed class ReplayController : MonoBehaviour
     /// </summary>
     internal static bool Launching => _launch != null;
 
-    /// <summary>这一局是从设置窗口的回放库打开的：退出回放后回到回放库（2026-12-14 用户：从 F8 进的回放，退出时应回到 F8）。</summary>
-    private static bool _backToWindow;
+    /// <summary>为播 <see cref="_pending"/> 载入关卡的这一局是从设置窗口的回放库打开的（开始播时交给 ReplayPlayer.Start，见 ReplayPlayer 的 _backToWindow）。</summary>
+    private static bool _pendingFromWindow;
 
     /// <summary>等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。</summary>
     private static void Launch(bool covered, Action launch)
@@ -326,17 +326,8 @@ internal sealed class ReplayController : MonoBehaviour
         _launchAt = Time.unscaledTime;
     }
 
-    /// <summary>退出回放后（<see cref="ReplayPlayer.Exit"/>）：从回放库打开的这一局，重新打开设置窗口的回放页，选中的还是这一局。</summary>
-    internal static void AfterExit()
-    {
-        if (!_backToWindow)
-        {
-            return;
-        }
-
-        _backToWindow = false;
-        Main.Overlay?.OpenReplayPage();
-    }
+    /// <summary>从回放库打开的这一局正常退出后（<see cref="ReplayPlayer.Exit"/>）：重新打开设置窗口的回放页，选中的还是这一局。</summary>
+    internal static void AfterExit() => Main.Overlay?.OpenReplayPage();
 
     /// <summary>加载过渡上写的从哪里开始：从死亡前几秒开始时写明，从头时为 null（过渡按这一局写从头或从第几块开始）。</summary>
     private static string? StartNote(double? startAt) => startAt != null ? Lang.T("从死亡前 {0} 秒开始", NearDeathSeconds) : null;
@@ -439,12 +430,11 @@ internal sealed class ReplayController : MonoBehaviour
 
             _pending = null;
             var startAt = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
-            _backToWindow = fromWindow;
             // 先让加载过渡盖满再重开：游戏自己的擦黑、星球跳回起点都在幕布后面
             Launch(ReplayHud.Opening(recording, StartNote(startAt)), () =>
             {
                 ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-                ReplayPlayer.Start(recording, null, startAt);
+                ReplayPlayer.Start(recording, null, startAt, fromWindow);
             });
             return;
         }
@@ -462,7 +452,6 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         var pendingStart = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
-        _backToWindow = fromWindow;
         // 先让加载过渡盖满再载入：换场景的擦黑、面板滑进来都在幕布后面（幕布上写着在载入哪一关，不再另弹「正在载入关卡」的提示：
         // 那行提示淡出时幕布跟着一闪一闪，2026-12-14 用户录屏）
         Launch(ReplayHud.Opening(recording, StartNote(pendingStart)), () =>
@@ -477,6 +466,7 @@ internal sealed class ReplayController : MonoBehaviour
             ReplayPlayer.Stop();
             _pending = recording;
             _pendingStart = pendingStart;
+            _pendingFromWindow = fromWindow;
             _pendingSince = Time.unscaledTime;
             Main.Mod.Logger.Log($"回放：正在载入关卡：{ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath)}");
             Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
@@ -518,7 +508,7 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace(), _pendingStart);
+        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace(), _pendingStart, _pendingFromWindow);
     }
 
     /// <summary>
