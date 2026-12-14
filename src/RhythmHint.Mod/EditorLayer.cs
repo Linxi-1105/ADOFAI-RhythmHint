@@ -190,7 +190,8 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
         try
         {
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Typing && !ReplayPlayer.Active)
+            // 引导动画播放时不开（编辑器是 GUI.Window，会盖在动画上面）
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Typing && !ReplayPlayer.Active && !Intro.Blocking)
             {
                 if (_visible)
                 {
