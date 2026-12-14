@@ -292,7 +292,7 @@ Say ("引导动画版本 IntroVersion：{0} → {1}；设置向导版本 GuideVe
 $status = Read-Status
 if ($status) {
     $checks = $status.checks
-    $names = @('muted', 'volumeResets', 'settingsSaveBlocked', 'focusTakenFrames', 'focusReturned', 'focusReturnFailed', 'windowOffscreen', 'fullscreenFixes', 'screenPrefsRestored', 'screenPrefsChangedDuringRun', 'screenPrefsSameAsLastRestore')
+    $names = @('muted', 'volumeResets', 'settingsSaveBlocked', 'gameSavesBlocked', 'focusTakenFrames', 'focusReturned', 'focusReturnFailed', 'windowOffscreen', 'fullscreenFixes', 'screenPrefsRestored', 'screenPrefsChangedDuringRun', 'screenPrefsSameAsLastRestore')
     foreach ($name in $names) {
         if ($checks.PSObject.Properties.Name -contains $name) { Say ("  {0} = {1}" -f $name, (@($checks.$name) -join '; ')) }
     }

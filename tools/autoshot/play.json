@@ -1,0 +1,42 @@
+{
+  "timeout": 300,
+  "output": "",
+  "steps": [
+    { "do": "waitReady", "timeout": 150 },
+    {
+      "do": "set",
+      "values": {
+        "AutoKeyCount": false,
+        "KeyCount": 4,
+        "NoteShape": 0,
+        "RoundNotes": false,
+        "LanesInCenter": false,
+        "LanesOnRight": false,
+        "NotesUpward": false,
+        "ShowLanes": true
+      }
+    },
+    {
+      "do": "playLevel",
+      "path": "{Documents}\\A Dance of Fire and Ice\\Worlds\\CE-TX(无双押)\\main.adofai",
+      "autoplay": true,
+      "stop": false,
+      "shots": [ { "at": 8, "name": "play-4k" } ]
+    },
+    { "do": "set", "field": "KeyCount", "value": 6, "settle": 2 },
+    { "do": "shot", "name": "play-6k" },
+    { "do": "set", "field": "KeyCount", "value": 8, "settle": 2 },
+    { "do": "shot", "name": "play-8k" },
+    { "do": "set", "values": { "KeyCount": 4, "NoteShape": 1 }, "settle": 2 },
+    { "do": "shot", "name": "play-arrow" },
+    { "do": "set", "values": { "NoteShape": 0, "RoundNotes": true }, "settle": 2 },
+    { "do": "shot", "name": "play-round" },
+    { "do": "set", "values": { "RoundNotes": false, "LanesInCenter": true }, "settle": 2 },
+    { "do": "shot", "name": "play-center" },
+    { "do": "set", "values": { "LanesInCenter": false, "NotesUpward": true }, "settle": 2 },
+    { "do": "shot", "name": "play-upward" },
+    { "do": "stopLevel" },
+    { "do": "openReplay", "shots": [ { "at": 6, "name": "replay" } ] },
+    { "do": "quit" }
+  ]
+}
