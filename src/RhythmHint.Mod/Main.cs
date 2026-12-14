@@ -92,11 +92,13 @@ public static class Main
                 Overlay = _host.AddComponent<Overlay>();
                 _host.AddComponent<IntroLayer>();
                 _host.AddComponent<EditorLayer>(); // 游戏内手序编辑器（F9）
+                // 加载界面总要挂上：手序编辑器的打开、换关、试玩也用它，回放的补丁装不上时只关回放。
+                // 原来挂在回放后面，补丁装不上时编辑器盖上的幕布永远盖不满，整屏挡板挡住鼠标，F8、F9 都失效
+                _host.AddComponent<LoadingLayer>();
                 if (ApplyReplayPatches())
                 {
                     _host.AddComponent<ReplayController>();
                     _host.AddComponent<ReplayHud>();
-                    _host.AddComponent<LoadingLayer>();
                 }
             }
         }
