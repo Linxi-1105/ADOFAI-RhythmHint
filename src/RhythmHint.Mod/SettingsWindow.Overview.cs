@@ -19,38 +19,55 @@ internal sealed partial class SettingsWindow
 {
     private const float ZoneGap = 16;
     private const float HeroHeight = 164;
-    private const float FlyTime = 0.3f;
 
-    /// <summary>换页进场（页头淡入、各组错开出现）用多久（2026-12-14 用户：动效慢，界面切换应在 0.35 秒左右落定）。</summary>
-    private const float PageTime = 0.36f;
+    /// <summary>换页进场（页头淡入、各组错开出现）用多久：弹簧预设「换页」的时长（0.35 秒）。</summary>
+    private static float PageTime => Motion.Page.Duration;
 
     // 七个分区的悬停键（按 Category 的顺序，预先拼好）
     private static readonly string[] ZoneKeys = { "zoneLook", "zoneKeys", "zoneRules", "zoneCustom", "zoneReplay", "zoneCalib", "zoneGeneral" };
 
     // 标题飞行（共享元素）：总览分区标题和分类页大标题之间飞过去、飞回来。坐标都是窗口里的（Ui.ToWindow），不经屏幕坐标
     private string? _flyText;
-    private Vector2 _flyFrom;
     private Vector2 _flyTo;
     private bool _flyToKnown;
     private bool _flyBack;        // 从分类页飞回总览：40 号缩到 18 号
-    private float _flyStart = -1;
+    private bool _flying;
+    private Vector2 _flyAt;       // 现在画在哪（窗口坐标）和速度：两个方向各一个弹簧
+    private Vector2 _flyVelocity;
+    private float _flyScale = 1;  // 现在的缩放（40 号为 1）和速度：同一套弹簧参数，和位置一起到
+    private float _flyScaleVelocity;
+    private float _flyDistance;   // 这一段开始时离终点多远：算落地交叉淡变
+    private float _flyClock = -1; // 上一次推进时的界面时钟
+    private float _flyBegan;      // 这一段从什么时候开始（界面时钟）：终点一直没画出来时不老停在半空
     private Vector2 _heroTitleAt; // 分类页大标题上一帧画在哪（窗口坐标）：飞回总览时的起点
 
     // 下落速度变了时数字上下滚动：上一次显示的字、变的时刻、方向
     private readonly Dictionary<string, (string Text, float At, int Dir)> _rolls = new();
 
     /// <summary>标题正在飞：终点那里先不画标题，快落到时和飞行中的标题交叉淡变。</summary>
-    private bool Flying => _flyStart >= 0 && Motion.Now - _flyStart < FlyTime;
+    private bool Flying => _flying;
 
-    /// <summary>飞了多少（0–1，按界面动画时钟 <see cref="Motion.Now"/> 走：卡住的一帧不会让标题瞬移）。</summary>
-    private float FlyProgress => Mathf.Clamp01((Motion.Now - _flyStart) / FlyTime);
+    /// <summary>
+    /// 落地交叉淡变：剩下的路程不到这一段的四分之一时，飞行中的淡出、终点的淡入，两边字号排版的细小差别看不出跳。
+    /// 按剩下的路程算（不按时间）：中途换了方向也接得上。
+    /// </summary>
+    private float FlyLanding
+    {
+        get
+        {
+            if (!_flyToKnown || _flyDistance < 0.5f)
+            {
+                return _flyToKnown ? 1 : 0;
+            }
 
-    /// <summary>最后这一段两份标题交叉淡变：飞行中的淡出、终点的淡入，两边字号排版的细小差别看不出跳。</summary>
-    private float FlyLanding => Mathf.Clamp01((FlyProgress - 0.75f) / 0.25f);
+            var left = Vector2.Distance(_flyAt, _flyTo) / _flyDistance;
+            return Mathf.Clamp01((0.25f - left) / 0.25f);
+        }
+    }
 
     /// <summary>换页时内容所在的区域：往右边的标签页走时从右边滑进来，往左从左边（精简动效时不滑）。</summary>
     private Rect PageArea(Rect body, float appear) =>
-        new(body.x + Motion.Move(10 * _slideDir * (1 - Motion.OutCubic(appear))), body.y, body.width, body.height);
+        new(body.x + Motion.Move(10 * _slideDir * (1 - Motion.SpringEase(appear))), body.y, body.width, body.height);
 
     /// <param name="viewHeight">总览可见区的高度。</param>
     /// <param name="top">滚动区里内容从哪里排起（上面留白之后）。</param>
@@ -140,7 +157,7 @@ internal sealed partial class SettingsWindow
         RollNumber("speed", new Vector2(card.x + 16, card.y + 54), SpeedText(value), "×");
         var bar = new Rect(card.x + 18, card.yMax - 28, card.width - 36, 4);
         Fill(bar, With(Color.white, 0.08f), 2);
-        var t = Motion.Ease("dialbar:speed", Mathf.InverseLerp(0.3f, 3f, value), 0.3f);
+        var t = Motion.Animate("dialbar:speed", Mathf.InverseLerp(0.3f, 3f, value), Motion.Page);
         var fill = new Rect(bar.x, bar.y, Mathf.Max(4, bar.width * t), 4);
         Glow(new Rect(fill.x - 6, fill.y - 8, fill.width + 12, 20), With(Accent, 0.4f));
         Fill(fill, Accent, 2);
@@ -520,15 +537,29 @@ internal sealed partial class SettingsWindow
         }
     }
 
+    /// <summary>
+    /// 开始一段飞行。正在飞的时候又换了（刚点进分类马上返回）：不从头重播，从现在画的位置、缩放和速度接着飞向新的终点（苹果手感的关键：可以打断、保留速度）。
+    /// </summary>
     private void BeginFly(string title, Vector2 from, bool back)
     {
+        if (!_flying || _flyText != title)
+        {
+            _flyAt = from;
+            _flyVelocity = Vector2.zero;
+            _flyScale = back ? 1 : Small;
+            _flyScaleVelocity = 0;
+        }
+
         _flyText = title;
-        _flyFrom = from;
         _flyBack = back;
         _flyToKnown = false;
-        _flyStart = Motion.Now;
+        _flying = true;
+        _flyClock = Motion.Now;
+        _flyBegan = Motion.Now;
         _slideDir = 0; // 标题飞的时候内容不左右滑，免得终点跟着动
     }
+
+    private const float Small = 18f / 40f; // 总览分区标题（18 号）相对分类页大标题（40 号）的大小
 
     /// <summary>
     /// 这个标题要画在 titleRect：正在飞向这里时记下终点（窗口坐标）。返回终点这份标题这一帧显示多少（0–1）：
@@ -541,58 +572,70 @@ internal sealed partial class SettingsWindow
             return 1;
         }
 
-        _flyTo = _ui.ToWindow(titleRect.position);
+        var to = _ui.ToWindow(titleRect.position);
+        if (!_flyToKnown)
+        {
+            _flyDistance = Vector2.Distance(_flyAt, to);
+        }
+
+        _flyTo = to;
         _flyToKnown = true;
         return FlyLanding;
     }
 
     /// <summary>
-    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，字号在 18 号和 40 号之间缩放，0.3 秒，按界面动画时钟走。
-    /// 曲线 cubic-bezier(0.2, 0, 0, 1)：起步干脆、大部分路程在前一半走完，到位前慢慢收住；位置和缩放同一条曲线、同时到位。
-    /// 最后四分之一和终点的标题交叉淡变。2026-12-14 用户两次说不顺、慢：第一版 0.46 秒 1 − (1 − p)^4，
-    /// 第二版 0.5 秒 cubic-bezier(0.4, 0, 0.2, 1)（起步慢、整段长），落地时直接换成终点的字还会跳一下。
+    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，大小在 18 号和 40 号之间（2026-12-14 用户：要苹果那种动画曲线；定为 smooth，0.38 秒、弹性 0）。
+    /// 位置的两个方向和缩放各一个弹簧（<see cref="Motion.TitleFly"/>），参数相同、一起到位；按界面动画时钟推进（卡住的一帧不让标题瞬移），
+    /// 离终点不到 0.1 像素、速度接近 0 时停下。剩下四分之一路程时和终点的标题交叉淡变。
+    /// 以前试过的：0.46 秒 1 − (1 − p)^4、0.5 秒 cubic-bezier(0.4, 0, 0.2, 1)（Material 的，不是苹果的）、0.3 秒 cubic-bezier(0.2, 0, 0, 1)，用户都说不对。
     /// 字按 40 号排一次，用 GUI.matrix 以字的左上角为中心缩放（字号不随动画一档一档地跳），位置按小数像素走。
     /// GUI.matrix 作用在加上窗口位置以后的坐标上，缩放中心要加上窗口的位置（原来只用标题在窗口里的位置，飞行途中偏到窗口左上方，2026-12-14 用户截图）。
     /// </summary>
     private void DrawFly()
     {
-        if (!Flying || !_flyToKnown || _flyText == null || !Repaint)
+        if (!_flying || _flyText == null || !Repaint)
         {
             return;
         }
 
-        var e = Bezier(0.2f, 0f, 0f, 1f, FlyProgress);
-        var at = Vector2.Lerp(_flyFrom, _flyTo, e);
-        const float small = 18f / 40f;
-        var scale = _flyBack ? Mathf.Lerp(1f, small, e) : Mathf.Lerp(small, 1f, e);
-        var pivot = new Vector3(_rect.x + at.x, _rect.y + at.y, 0);
-        var saved = GUI.matrix;
-        var savedAlpha = Alpha;
-        GUI.matrix = saved * Matrix4x4.Translate(pivot) * Matrix4x4.Scale(new Vector3(scale, scale, 1)) * Matrix4x4.Translate(-pivot);
-        Alpha *= 1 - FlyLanding;
-        Label(new Rect(at.x, at.y, 900, 56), _flyText, 40, Text, Face.Display, true);
-        Alpha = savedAlpha;
-        GUI.matrix = saved;
-    }
-
-    /// <summary>CSS 那样的 cubic-bezier(x1, y1, x2, y2) 缓动：按时间 x 求进度 y（牛顿法解 x，几步就准）。</summary>
-    private static float Bezier(float x1, float y1, float x2, float y2, float x)
-    {
-        static float Curve(float a, float b, float t) => ((((1 - (3 * b) + (3 * a)) * t) + ((3 * b) - (6 * a))) * t + (3 * a)) * t;
-        static float Slope(float a, float b, float t) => (3 * (1 - (3 * b) + (3 * a)) * t * t) + (2 * ((3 * b) - (6 * a)) * t) + (3 * a);
-        var u = x;
-        for (var i = 0; i < 6; i++)
+        if (_flyToKnown)
         {
-            var d = Slope(x1, x2, u);
-            if (Mathf.Abs(d) < 1e-5f)
+            var now = Motion.Now;
+            var dt = Mathf.Max(0, now - _flyClock);
+            _flyClock = now;
+            if (dt > 0)
             {
-                break;
+                var spec = Motion.TitleFly;
+                Motion.Step(ref _flyAt.x, ref _flyVelocity.x, _flyTo.x, spec, dt);
+                Motion.Step(ref _flyAt.y, ref _flyVelocity.y, _flyTo.y, spec, dt);
+                Motion.Step(ref _flyScale, ref _flyScaleVelocity, _flyBack ? Small : 1, spec, dt);
             }
 
-            u = Mathf.Clamp01(u - ((Curve(x1, x2, u) - x) / d));
+            if (Vector2.Distance(_flyAt, _flyTo) < 0.1f && _flyVelocity.magnitude < 1f && Mathf.Abs(_flyScaleVelocity) < 0.01f)
+            {
+                _flying = false; // 到了：终点那份标题已经完全淡入
+                return;
+            }
+        }
+        else
+        {
+            // 终点还没量到（分类页下一帧才画大标题）：原地等，不推进；0.3 秒还没画出来（换到了搜索页这类）就不飞了
+            _flyClock = Motion.Now;
+            if (Motion.Now - _flyBegan > 0.3f)
+            {
+                _flying = false;
+                return;
+            }
         }
 
-        return Curve(y1, y2, u);
+        var pivot = new Vector3(_rect.x + _flyAt.x, _rect.y + _flyAt.y, 0);
+        var saved = GUI.matrix;
+        var savedAlpha = Alpha;
+        GUI.matrix = saved * Matrix4x4.Translate(pivot) * Matrix4x4.Scale(new Vector3(_flyScale, _flyScale, 1)) * Matrix4x4.Translate(-pivot);
+        Alpha *= 1 - FlyLanding;
+        Label(new Rect(_flyAt.x, _flyAt.y, 900, 56), _flyText, 40, Text, Face.Display, true);
+        Alpha = savedAlpha;
+        GUI.matrix = saved;
     }
 
     private static string Plain(string text) => Regex.Replace(text ?? string.Empty, "<[^>]*>", string.Empty).Trim();

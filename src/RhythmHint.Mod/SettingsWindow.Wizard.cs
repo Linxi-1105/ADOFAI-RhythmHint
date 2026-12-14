@@ -87,7 +87,7 @@ internal sealed partial class SettingsWindow
         Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir == 0 ? 1 : _slideDir); // 同设置窗口换页：一块一块错开出现，顺着上一步、下一步的方向滑进来
         _ui.Scope = "wiz" + _wizard + ":";
-        content.x += Motion.Move(10 * _slideDir * (1 - Motion.OutCubic(appear)));
+        content.x += Motion.Move(10 * _slideDir * (1 - Motion.SpringEase(appear)));
         _ui.BeginScroll("wiz" + _wizard, content, 110, 6, _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
@@ -135,7 +135,7 @@ internal sealed partial class SettingsWindow
         var names = new[] { Lang.T("语言"), Lang.T("提示"), Lang.T("外观"), Lang.T("按键"), Lang.T("惯用手"), Lang.T("速度"), Lang.T("偏移"), Lang.T("完成") };
         var track = new Rect(r.x, r.y + 8, r.width, 3);
         var step = r.width / names.Length;
-        var head = Motion.Spring("wiz:head", track.x + (step * (_wizard + 0.5f)), 4.4f, 0.88f);
+        var head = Motion.Animate("wiz:head", track.x + (step * (_wizard + 0.5f)), Motion.Page);
         Fill(track, With(Color.white, 0.08f), 1.5f);
         var done = new Rect(track.x, track.y, Mathf.Max(0, head - track.x), 3);
         Glow(new Rect(done.x - 6, done.y - 8, done.width + 12, 19), With(Accent, 0.45f));
@@ -506,7 +506,7 @@ internal sealed partial class SettingsWindow
                 }
 
                 var (_, label, value) = items[index];
-                var p = Motion.OutCubic((appear - Mathf.Min(index * 0.05f, 0.4f)) / 0.6f);
+                var p = Motion.SpringEase((appear - Mathf.Min(index * 0.05f, 0.4f)) / 0.6f);
                 var saved = Alpha;
                 Alpha = saved * p;
                 var cell = new Rect(row.x + (c * (colW + colGap)) + Motion.Move((1 - p) * -14), row.y, colW, rowH);

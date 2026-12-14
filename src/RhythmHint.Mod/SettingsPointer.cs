@@ -32,7 +32,7 @@ internal static class SettingsPointer
 
     public static void Draw(OverlayLayout l, Settings s)
     {
-        var shown = Motion.Ease("pointer:shown", Target != OverlayPart.None ? 1 : 0, 0.15f);
+        var shown = Motion.Animate("pointer:shown", Target != OverlayPart.None ? 1 : 0, Motion.Feedback);
         if (shown <= 0.01f || Target == OverlayPart.None || !Repaint)
         {
             return;

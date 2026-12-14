@@ -181,7 +181,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:levels:in", 0);
         }
 
-        var enter = Motion.Ease("replay:levels:in", 1, 0.45f);
+        var enter = Motion.Animate("replay:levels:in", 1, Motion.Page);
         var view = new Rect(r.x + 1, listTop, r.width - 2, r.yMax - listTop - 6);
         _ui.BeginScroll("replay:levels", view, 8, 2, false);
         if (levels.Count == 0)
@@ -204,8 +204,8 @@ internal sealed partial class SettingsWindow
             offset += LevelRowHeight + RowGap;
         }
 
-        var shownY = Motion.Spring("replay:lvSel", selectedY ?? 0, 4.8f, 0.88f);
-        SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, LevelRowHeight), Motion.Ease("replay:lvSel:a", selectedY != null ? 1 : 0, 0.15f));
+        var shownY = Motion.Animate("replay:lvSel", selectedY ?? 0, Motion.Page);
+        SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, LevelRowHeight), Motion.Animate("replay:lvSel:a", selectedY != null ? 1 : 0, Motion.Feedback));
 
         for (var i = 0; i < levels.Count; i++)
         {
@@ -231,7 +231,7 @@ internal sealed partial class SettingsWindow
     /// <summary>关卡搜索框：放大镜、输入框、有字时右边的清空按钮（清空按钮一直占着控件编号，同首页搜索框）。获得焦点时边框染上主色。</summary>
     private void ReplaySearchBox(Rect r)
     {
-        var focus = Motion.Ease("replay:search:focus", _replayQueryFocused ? 1 : 0, 0.15f);
+        var focus = Motion.Animate("replay:search:focus", _replayQueryFocused ? 1 : 0, Motion.Feedback);
         var hover = _ui.Hover("replay:search", r);
         if (focus > 0.01f)
         {
@@ -248,7 +248,7 @@ internal sealed partial class SettingsWindow
             _replayQuery = string.Empty;
         }
 
-        var clearShown = Motion.Ease("replay:search:clear", _replayQuery.Length > 0 ? 1 : 0, 0.12f);
+        var clearShown = Motion.Animate("replay:search:clear", _replayQuery.Length > 0 ? 1 : 0, Motion.Feedback);
         if (clearShown > 0.01f)
         {
             Icon(clear.center, 13 * clearShown, "close", With(Mix(Text3, Text, _ui.Hover("replay:clear", clear)), clearShown));
@@ -340,7 +340,7 @@ internal sealed partial class SettingsWindow
         var tools = r.y + 72;
         var sortLabel = _replaySort == ReplaySort.Accuracy ? Lang.T("准确率高在前") : Lang.T("最新在前");
         var sortW = Ui.ButtonWidth(sortLabel, "sort");
-        var sortX = Motion.Ease("replay:sort:x", r.xMax - 14 - sortW, 0.2f); // 换标签时按钮宽度变了，左边平滑挪过去
+        var sortX = Motion.Animate("replay:sort:x", r.xMax - 14 - sortW, Motion.Feedback); // 换标签时按钮宽度变了，左边平滑挪过去
         if (_ui.Button("replaySort", new Rect(sortX, tools, r.xMax - 14 - sortX, 34), sortLabel, "sort", ButtonKind.Ghost))
         {
             _replaySort = _replaySort == ReplaySort.Accuracy ? ReplaySort.Newest : ReplaySort.Accuracy;
@@ -369,7 +369,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:runs:in", 0);
         }
 
-        var enter = Motion.Ease("replay:runs:in", 1, 0.45f);
+        var enter = Motion.Animate("replay:runs:in", 1, Motion.Page);
         _ui.BeginScroll("replay:runs", view, 8, 6, reset);
         if (rows.Count == 0)
         {
@@ -395,8 +395,8 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:runSel", selectedY ?? 0);
         }
 
-        var shownY = Motion.Spring("replay:runSel", selectedY ?? 0, 4.8f, 0.88f);
-        SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, RunRowHeight), Motion.Ease("replay:runSel:a", selectedY != null ? 1 : 0, 0.15f));
+        var shownY = Motion.Animate("replay:runSel", selectedY ?? 0, Motion.Page);
+        SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, RunRowHeight), Motion.Animate("replay:runSel:a", selectedY != null ? 1 : 0, Motion.Feedback));
 
         for (var i = 0; i < rows.Count; i++)
         {
@@ -431,7 +431,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:head:in", 0);
         }
 
-        var a = Motion.Ease("replay:head:in", 1, 0.3f);
+        var a = Motion.Animate("replay:head:in", 1, Motion.Page);
         var saved = Alpha;
         Alpha *= a;
         var x = r.x + 16;
@@ -513,7 +513,7 @@ internal sealed partial class SettingsWindow
         var x = box.x + 12;
         var right = play.x - 10;
         // 保留的小旗子：标上时弹出来，结果文字跟着往右让
-        var pop = Motion.Spring("replay:flag:" + id, run.Keep ? 1 : 0, 4.6f, 0.5f);
+        var pop = Motion.Animate("replay:flag:" + id, run.Keep ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             Icon(new Vector2(x + 6, box.y + 19), 13 * Mathf.Max(0, pop), "flag", _ui.HueLight);

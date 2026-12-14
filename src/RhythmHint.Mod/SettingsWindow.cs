@@ -168,7 +168,7 @@ internal sealed partial class SettingsWindow
     public void Draw(Overlay overlay)
     {
         Ensure();
-        _open = Motion.Ease("win:open", Visible ? 1 : 0, Visible ? 0.22f : 0.12f);
+        _open = Motion.Animate("win:open", Visible ? 1 : 0, Motion.Window);
         if (!NeedsDraw)
         {
             return;
@@ -417,8 +417,8 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            _rect.width = Motion.Ease("win:w", size.x, 0.45f);
-            _rect.height = Motion.Ease("win:h", size.y, 0.45f);
+            _rect.width = Motion.Animate("win:w", size.x, Motion.Panel);
+            _rect.height = Motion.Animate("win:h", size.y, Motion.Panel);
         }
 
         if (!_placed)
@@ -440,8 +440,8 @@ internal sealed partial class SettingsWindow
             // 按住控件（拖滑块）时先不挪：拖「面板缩放」时面板变宽、窗口跟着居中，会把滑块从鼠标底下带走。松手后再平滑挪过去
             if (GUIUtility.hotControl == 0)
             {
-                _rect.x = Motion.Ease("win:x", target.x, 0.45f);
-                _rect.y = Motion.Ease("win:y", target.y, 0.45f);
+                _rect.x = Motion.Animate("win:x", target.x, Motion.Panel);
+                _rect.y = Motion.Animate("win:y", target.y, Motion.Panel);
             }
         }
         else
@@ -629,7 +629,7 @@ internal sealed partial class SettingsWindow
             }
 
             var hover = _ui.Hover(TabKeys[i], r);
-            var on = Motion.Ease(TabOnKeys[i], i == current ? 1 : 0, 0.2f);
+            var on = Motion.Animate(TabOnKeys[i], i == current ? 1 : 0, Motion.Feedback);
             if (i == current)
             {
                 selected = r;
@@ -647,8 +647,8 @@ internal sealed partial class SettingsWindow
 
         if (selected.width > 0)
         {
-            var ux = Motion.Spring("tab:x", selected.x + (pad / 2), 4.8f, 0.88f);
-            var uw = Motion.Spring("tab:w", selected.width - pad, 4.8f, 0.88f);
+            var ux = Motion.Animate("tab:x", selected.x + (pad / 2), Motion.Page);
+            var uw = Motion.Animate("tab:w", selected.width - pad, Motion.Page);
             var line = new Rect(ux, room.yMax - 7, uw, 3);
             Glow(new Rect(line.x - 8, line.y - 8, line.width + 16, 19), With(_ui.Hue, 0.55f));
             Fill(line, _ui.Hue, 1.5f);
@@ -676,7 +676,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>颜色按通道缓动（换标签页时色晕 0.5 秒渐变过去）。</summary>
     private static Color EaseColor(string id, Color target) =>
-        new(Motion.Ease(id + ":r", target.r, 0.5f), Motion.Ease(id + ":g", target.g, 0.5f), Motion.Ease(id + ":b", target.b, 0.5f), 1);
+        new(Motion.Animate(id + ":r", target.r, Motion.Page), Motion.Animate(id + ":g", target.g, Motion.Page), Motion.Animate(id + ":b", target.b, Motion.Page), 1);
 
     /// <summary>当前标签页的序号：总览 0，各类 1–7。</summary>
     private int TabIndex() => _view == View.Home ? 0 : Array.IndexOf(Categories, _category) + 1;

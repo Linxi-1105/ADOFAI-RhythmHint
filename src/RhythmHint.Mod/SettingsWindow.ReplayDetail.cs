@@ -79,8 +79,8 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:detail:grow", 0);
         }
 
-        var appear = Motion.Ease("replay:detail:in", 1, 0.35f);
-        var grow = Motion.Ease("replay:detail:grow", 1, 0.7f);
+        var appear = Motion.Animate("replay:detail:in", 1, Motion.Page);
+        var grow = Motion.Animate("replay:detail:grow", 1, Motion.Page);
         var x = r.x + 16;
         var w = r.width - 32;
         var buttons = DetailActions(new Rect(x, r.y, w, r.height - 14), run, overlay);
@@ -244,7 +244,7 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        var kept = Motion.Ease("replay:keep:" + run.Path, run.Keep ? 1 : 0, 0.18f);
+        var kept = Motion.Animate("replay:keep:" + run.Path, run.Keep ? 1 : 0, Motion.Feedback);
         if (kept > 0.01f)
         {
             Fill(keep, With(_ui.Hue, 0.1f * kept), 8);

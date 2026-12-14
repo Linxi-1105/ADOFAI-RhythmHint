@@ -230,10 +230,10 @@ internal static class LoadingScreen
             // 盖上：色带依次在前，幕布最后跟上；两者的右边从屏幕左边扫到右边
             for (var k = 0; k < Spectrum.Length; k++)
             {
-                Band(area, 0, InOutCubic((_clock - (k * Lag)) / Sweep), Spectrum[k]);
+                Band(area, 0, Motion.SpringEase((_clock - (k * Lag)) / Sweep), Spectrum[k]);
             }
 
-            Band(area, 0, InOutCubic((_clock - (Spectrum.Length * Lag)) / Sweep), Ink);
+            Band(area, 0, Motion.SpringEase((_clock - (Spectrum.Length * Lag)) / Sweep), Ink);
             contentAlpha = 1;
         }
         else
@@ -243,10 +243,10 @@ internal static class LoadingScreen
             var n = Spectrum.Length;
             for (var k = 0; k < n; k++)
             {
-                Band(area, InOutCubic((wipe - ((n - k) * Lag)) / Sweep), 1, Spectrum[k]);
+                Band(area, Motion.SpringEase((wipe - ((n - k) * Lag)) / Sweep), 1, Spectrum[k]);
             }
 
-            Band(area, InOutCubic(wipe / Sweep), 1, Ink);
+            Band(area, Motion.SpringEase(wipe / Sweep), 1, Ink);
             contentAlpha = 1 - Mathf.Clamp01(_outClock / ContentOut);
         }
 
@@ -301,7 +301,7 @@ internal static class LoadingScreen
             Logo(new Rect(cx - 26, top, 52, 46), t, fade);
 
             // 小标题：圆点 + 字，从左边滑进来
-            var k = Smooth(Seg(t, 0.12f, 0.5f));
+            var k = Motion.SpringEase(Seg(t, 0.12f, 0.5f));
             Alpha = fade * k;
             var kickerY = top + 76;
             var slide = reduced ? 0 : (1 - k) * -18;
@@ -318,7 +318,7 @@ internal static class LoadingScreen
                 titleSize = Mathf.Max(20, Mathf.FloorToInt(titleSize * width / titleW));
             }
 
-            var rise = reduced ? 1 : OutQuint(Seg(t, 0.2f, 0.75f));
+            var rise = reduced ? 1 : Motion.SpringEase(Seg(t, 0.2f, 0.75f));
             Alpha = fade * (reduced ? Seg(t, 0, 0.3f) : Mathf.Clamp01(rise * 2));
             var clip = new Rect(x - 20, kickerY + 18, width + 40, 58);
             GUI.BeginGroup(clip);
@@ -327,7 +327,7 @@ internal static class LoadingScreen
             GUI.EndGroup();
 
             // 说明：淡入；灰色补充跟在后面
-            var noteA = Smooth(Seg(t, 0.38f, 0.75f));
+            var noteA = Motion.SpringEase(Seg(t, 0.38f, 0.75f));
             Alpha = fade * noteA;
             var noteY = clip.yMax + 18;
             var noteW = _note.Length > 0 ? Measure(_note, 16).x : 0;
@@ -338,7 +338,7 @@ internal static class LoadingScreen
             Label(new Rect(nx + noteW + gap, noteY - 12, detailW + 4, 24), _detail, 16, Text3, Face.Mono);
 
             // 加载条：轨道从中间往两边画出来，填充平滑追着进度，填过的部分有一道光扫过，头上一个小亮点
-            var draw = reduced ? 1 : OutQuint(Seg(t, 0.35f, 0.95f));
+            var draw = reduced ? 1 : Motion.SpringEase(Seg(t, 0.35f, 0.95f));
             Alpha = fade;
             var barW = Mathf.Min(width, 360);
             var line = new Rect(cx - (barW * draw / 2), noteY + 34, barW * draw, 3);
@@ -377,10 +377,10 @@ internal static class LoadingScreen
     {
         var bar = r.width / 5.2f;
         var gap = (r.width - (bar * 4)) / 3;
-        var bounce = _outClock < 0 ? Smooth(Seg(t, 0.6f, 1f)) : 0;
+        var bounce = _outClock < 0 ? Motion.SpringEase(Seg(t, 0.6f, 1f)) : 0;
         for (var i = 0; i < 4; i++)
         {
-            var grow = Motion.Reduced ? Seg(t, 0, 0.3f) : OutBack(Seg(t, i * 0.05f, 0.4f + (i * 0.05f)));
+            var grow = Motion.Reduced ? Seg(t, 0, 0.3f) : Motion.SpringEase(Seg(t, i * 0.05f, 0.4f + (i * 0.05f)), Motion.Toggle);
             var wave = 1 - (bounce * 0.3f * (0.5f + (0.5f * Mathf.Sin((Time.unscaledTime * 6.2f) - (i * 1.4f)))));
             var h = r.height * LogoHeights[i] * grow * wave;
             if (h <= 0.2f)
@@ -398,39 +398,12 @@ internal static class LoadingScreen
     /// <summary>t 在 a–b 之间走了多少（0–1）。</summary>
     private static float Seg(float t, float a, float b) => Mathf.Clamp01((t - a) / (b - a));
 
-    private static float InOutCubic(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return x < 0.5f ? 4 * x * x * x : 1 - (Mathf.Pow((-2 * x) + 2, 3) / 2);
-    }
-
     private static float OutCubic(float x)
     {
         x = Mathf.Clamp01(x);
         return 1 - Mathf.Pow(1 - x, 3);
     }
 
-    private static float OutQuint(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return 1 - Mathf.Pow(1 - x, 5);
-    }
-
-    /// <summary>两头都平滑的 S 形（smootherstep）。</summary>
-    private static float Smooth(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return x * x * x * ((x * ((6 * x) - 15)) + 10);
-    }
-
-    /// <summary>略冲过头再回来（约 8%），用于长出来、弹出来的东西。</summary>
-    private static float OutBack(float x)
-    {
-        x = Mathf.Clamp01(x);
-        const float c1 = 1.2f;
-        const float c3 = c1 + 1;
-        return 1 + (c3 * Mathf.Pow(x - 1, 3)) + (c1 * Mathf.Pow(x - 1, 2));
-    }
 }
 
 /// <summary>

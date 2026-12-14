@@ -393,7 +393,7 @@ internal sealed partial class SettingsWindow
         var item = new Rect(r.x + Ui.Pad, r.y, r.width - (Ui.Pad * 2), 40);
         var clicked = _ui.Click(item);
         var hover = _ui.Hover(id, item);
-        var t = Motion.Ease("custom:" + id, selected ? 1 : 0, 0.18f);
+        var t = Motion.Animate("custom:" + id, selected ? 1 : 0, Motion.Feedback);
         Fill(item, Mix(Surface2, Surface3, hover), 9);
         Stroke(item, Mix(Border, With(_ui.Hue, 0.6f), t), 1, 9);
         var dot = new Vector2(item.x + 22, item.center.y);

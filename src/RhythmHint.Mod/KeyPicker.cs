@@ -280,7 +280,7 @@ internal sealed class KeyPicker
     /// <summary>面板标题后面的小标签（惯用手、双押优先）：出现、消失时淡入淡出，后面的标签跟着平滑挪位置。返回下一个标签的 x。</summary>
     private static float FadingTag(string key, bool shown, string text, Color color, float x, float y)
     {
-        var t = Motion.Ease(key, shown ? 1 : 0, 0.25f);
+        var t = Motion.Animate(key, shown ? 1 : 0, Motion.Page);
         if (t <= 0.01f)
         {
             return x;
@@ -343,7 +343,7 @@ internal sealed class KeyPicker
         {
             var id = hand == 0 ? "leftZone" : "rightZone";
             var p = new Rect(left + (hand * (panelW + panelGap)), well.y + 22, panelW, panelH);
-            var main = Motion.Ease("zone:main" + hand, hand == mainHand ? 1 : 0, 0.3f);
+            var main = Motion.Animate("zone:main" + hand, hand == mainHand ? 1 : 0, Motion.Page);
             Fill(p, Mix(With(Color.white, 0.02f), With(Accent, 0.07f), main), 16);
             Stroke(p, Mix(With(Color.white, 0.07f), With(Accent, 0.45f), main), 1, 16);
             var title = hand == 0 ? Lang.T("左手区") : Lang.T("右手区");
@@ -361,8 +361,8 @@ internal sealed class KeyPicker
             // 一号、二号的描边和标签跟着角色走：互换时从一个键滑到另一个键上（按面板里的位置缓动，拖动窗口时不跟着拖尾）
             var lane0 = roles.Lane(layout, hand, 0);
             var lane1 = roles.Lane(layout, hand, 1);
-            var x0 = p.x + Motion.Ease("zone:" + count + ":" + hand + ":first", CapX(lane0 - (hand * per)) - p.x, 0.28f);
-            var x1 = p.x + Motion.Ease("zone:" + count + ":" + hand + ":second", CapX(lane1 - (hand * per)) - p.x, 0.28f);
+            var x0 = p.x + Motion.Animate("zone:" + count + ":" + hand + ":first", CapX(lane0 - (hand * per)) - p.x, Motion.Page);
+            var x1 = p.x + Motion.Animate("zone:" + count + ":" + hand + ":second", CapX(lane1 - (hand * per)) - p.x, Motion.Page);
             if (lane0 != slot)
             {
                 Stroke(new Rect(x0 - 3, cy - 3, cap + 6, cap + 5), With(ui.Hue, 0.85f), 2, 11);

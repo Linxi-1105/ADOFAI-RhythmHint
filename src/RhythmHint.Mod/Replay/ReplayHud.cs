@@ -136,7 +136,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         // 鼠标不动 2.5 秒后控制栏和标题淡出；暂停、播完、正在拖进度条时一直显示。
         // 用平滑逼近（起步、到位都是慢的），不用匀速：按键面板跟着控制栏上下滑，匀速时一下动起来、一下停住，不自然（2026-12-14 用户）
         var wantShown = ReplayPlayer.Paused || ReplayPlayer.Ended || ReplayPlayer.Busy || _dragging || Time.unscaledTime - _lastActivity < 2.5f;
-        _shown = Motion.Ease("replay:shown", wantShown ? 1 : 0, 0.55f);
+        _shown = Motion.Animate("replay:shown", wantShown ? 1 : 0, Motion.Panel);
         ShowCursor(wantShown);
     }
 
@@ -532,9 +532,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var total = 0f;
         for (var i = 0; i < pills.Length; i++)
         {
-            shown[i] = Motion.Ease("replay:pill:" + pills[i].Key, pills[i].Show ? 1 : 0, 0.22f);
+            shown[i] = Motion.Animate("replay:pill:" + pills[i].Key, pills[i].Show ? 1 : 0, Motion.Feedback);
             var measured = MeasureText(pills[i].Text, size).x + S(pills[i].Spinner ? 40 : 22);
-            widths[i] = Motion.Ease("replay:pillw:" + pills[i].Key, measured, 0.22f);
+            widths[i] = Motion.Animate("replay:pillw:" + pills[i].Key, measured, Motion.Feedback);
             total += (widths[i] + S(6)) * shown[i];
         }
 
@@ -749,7 +749,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private bool ToggleButton(Rect r, string icon, bool on, string name)
     {
         var hover = Hover(r);
-        var t = Motion.Ease("replay:toggle:" + icon, on ? 1 : 0, 0.15f);
+        var t = Motion.Animate("replay:toggle:" + icon, on ? 1 : 0, Motion.Feedback);
         WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : Tint, new Color(Brand.r, Brand.g, Brand.b, 0.22f), t), S(10));
         WindowSkin.Icon(r.center, S(17), icon, Color.Lerp(hover ? Text1 : Text3, Brand2, t));
         if (hover)

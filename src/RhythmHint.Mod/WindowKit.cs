@@ -253,7 +253,7 @@ internal sealed class Ui
             _hoverKeys[(Scope, id)] = key;
         }
 
-        return Motion.Ease(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, 0.12f);
+        return Motion.Animate(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, Motion.Feedback);
     }
 
     private readonly Dictionary<(string Scope, string Id), string> _hoverKeys = new();
@@ -493,7 +493,7 @@ internal sealed class Ui
         }
 
         var delay = Mathf.Min(_staggerIndex++ * 0.08f, 0.4f);
-        var e = Motion.OutCubic((_staggerAppear - delay) / 0.6f);
+        var e = Motion.SpringEase((_staggerAppear - delay) / 0.6f);
         Alpha *= e;
         var dx = _staggerDir * StaggerDistance * (1 - e);
         if (Mathf.Abs(dx) > 0.01f)
@@ -707,7 +707,7 @@ internal sealed class Ui
     public bool BeginFold(string id, bool open)
     {
         var key = Key("fold:" + id);
-        var t = Motion.Ease(key + ":t", open ? 1 : 0, 0.26f);
+        var t = Motion.Animate(key + ":t", open ? 1 : 0, Motion.Page);
         _measured.TryGetValue(key, out var height);
         var visible = new Rect(X, Y, Width, Mathf.Round(height * t));
         _groups.Push(new Group(key, X, Y + visible.height, Clip, Alpha, visible.position, t) { OriginY = _originY });
@@ -802,7 +802,7 @@ internal sealed class Ui
             Motion.Set(key, 0);
         }
 
-        var shown = Motion.Ease(key, target, 0.14f);
+        var shown = Motion.Animate(key, target, Motion.Feedback);
         if (shown > max)
         {
             // 内容变短了（收起「更多设置」）：滚动位置马上跟到新的底，不慢慢追，免得底下先空出一大块再收回去
@@ -900,7 +900,7 @@ internal sealed class Ui
                 break;
         }
 
-        var active = GUIUtility.hotControl == id ? 1 : Motion.Ease(g.Key + ":hv", Over(track) ? 1 : 0, 0.12f);
+        var active = GUIUtility.hotControl == id ? 1 : Motion.Animate(g.Key + ":hv", Over(track) ? 1 : 0, Motion.Feedback);
         var w = Mathf.Lerp(4, 7, active);
         Fill(new Rect(thumb.xMax - w - 1, thumb.y, w, thumb.height), With(Color.white, Mathf.Lerp(0.14f, 0.28f, active)), w / 2);
     }
@@ -926,7 +926,7 @@ internal sealed class Ui
             }
         }
 
-        var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 5f, 0.82f);
+        var t = Motion.Animate(Key("sw:" + id), value ? 1 : 0, Motion.Toggle);
         var hover = Hover("sw:" + id, hit);
         var on = Mathf.Clamp01(t);
         if (on > 0.01f)
@@ -993,8 +993,8 @@ internal sealed class Ui
         if (selected >= 0 && selected < items.Length)
         {
             var target = items[selected];
-            var px = Motion.Spring(Key("seg:" + id + ":x"), target.x, 4.8f, 0.88f);
-            var pw = Motion.Spring(Key("seg:" + id + ":w"), target.width, 4.8f, 0.88f);
+            var px = Motion.Animate(Key("seg:" + id + ":x"), target.x, Motion.Page);
+            var pw = Motion.Animate(Key("seg:" + id + ":w"), target.width, Motion.Page);
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(pill, With(Color.white, 0.12f), 8);
             Stroke(pill, With(Hue, 0.45f), 1, 8);
@@ -1136,7 +1136,7 @@ internal sealed class Ui
             Motion.Set(key, t);
         }
 
-        var shown = Motion.Ease(key, t, 0.1f);
+        var shown = Motion.Animate(key, t, Motion.Feedback);
         var hover = dragging ? 1 : Hover("sl:" + id, track);
         var line = new Rect(track.x, cy - 2.5f, track.width, 5);
         Fill(line, With(Color.white, 0.1f), 2.5f);
@@ -1299,7 +1299,7 @@ internal sealed class Ui
     public void Feedback(ActionFeedback feedback, string area, float inset = Pad)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Ease(Key("fb:" + area), alpha > 0 ? 1 : 0, 0.2f);
+        var open = Motion.Animate(Key("fb:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return;
@@ -1320,7 +1320,7 @@ internal sealed class Ui
     public float FeedbackAt(ActionFeedback feedback, string area, Rect r)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Ease(Key("fbAt:" + area), alpha > 0 ? 1 : 0, 0.2f);
+        var open = Motion.Animate(Key("fbAt:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return 0;
@@ -1354,7 +1354,7 @@ internal sealed class Ui
     {
         var clicked = Click(r, out _);
         var hover = Hover("op:" + id, r);
-        var sel = Motion.Ease(Key("op:" + id), selected ? 1 : 0, 0.2f);
+        var sel = Motion.Animate(Key("op:" + id), selected ? 1 : 0, Motion.Feedback);
         var card = r; // 悬停不上浮，只变亮（同按钮）
         if (sel > 0)
         {
@@ -1380,7 +1380,7 @@ internal sealed class Ui
         var descH = WrappedHeight(desc, 13, card.width - 24);
         Label(new Rect(card.x + 12, y + 26, card.width - 24, descH), desc, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
 
-        var pop = Motion.Spring(Key("opc:" + id), selected ? 1 : 0, 4.4f, 0.48f);
+        var pop = Motion.Animate(Key("opc:" + id), selected ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             var c = new Vector2(card.xMax - 20, card.y + 20);
@@ -1418,7 +1418,7 @@ internal sealed class Ui
     {
         var clicked = Click(r, out var pressed);
         var hover = state == KeyState.Blocked ? 0 : Hover("kc:" + id, r);
-        var sel = Motion.Ease(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, 0.14f);
+        var sel = Motion.Animate(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, Motion.Feedback);
         var sink = pressed ? 2 : 0;
         Fill(new Rect(r.x, r.y + 3, r.width, r.height - 3), Mix(new Color(0.09f, 0.1f, 0.11f), Color.Lerp(Hue, Color.black, 0.55f), sel), 7);
         var face = new Rect(r.x, r.y + sink, r.width, r.height - 3);

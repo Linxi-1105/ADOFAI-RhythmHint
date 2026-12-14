@@ -390,7 +390,7 @@ internal sealed partial class SettingsWindow
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
-        var t = Motion.Ease("lang:" + id, on ? 1 : 0, 0.18f);
+        var t = Motion.Animate("lang:" + id, on ? 1 : 0, Motion.Feedback);
         Glass(r, 12, hover * (1 - t));
         Chosen(r, _ui.Hue, t, 12);
         var x = r.x + 14;
@@ -401,7 +401,7 @@ internal sealed partial class SettingsWindow
         }
 
         Label(new Rect(x, r.y, r.xMax - x - 34, r.height), Ellipsize(name, 14, r.xMax - x - 34), 14, Text);
-        var pop = Motion.Spring("lang:" + id + ":c", on ? 1 : 0, 4.4f, 0.5f);
+        var pop = Motion.Animate("lang:" + id + ":c", on ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             Icon(new Vector2(r.xMax - 20, r.center.y), 16 * pop, "check", _ui.HueLight);

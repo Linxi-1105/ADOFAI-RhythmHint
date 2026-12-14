@@ -46,7 +46,7 @@ internal sealed partial class ReplayHud
     /// </summary>
     private void DrawDrawer(Rect area, ReplayAnalysis analysis, double now)
     {
-        var open = Motion.Ease("replay:card", _cardOpen ? 1 : 0, 0.3f);
+        var open = Motion.Animate("replay:card", _cardOpen ? 1 : 0, Motion.Page);
         var full = CardRect(area, analysis);
         var card = new Rect(full.x + ((1 - open) * (area.xMax - full.x)), full.y, full.width, full.height);
         var size = HandleSize;
@@ -173,7 +173,7 @@ internal sealed partial class ReplayHud
     private float PressRowGap => S(6);
 
     /// <summary>「这一下」那几行占多高（没有时一行提示字）；行数变化时渐变，卡片不跳。</summary>
-    private float HitsHeight(int count) => Motion.Ease("replay:cardhits", count <= 0 ? S(30) : (count * PressRowHeight) + ((count - 1) * PressRowGap), 0.18f);
+    private float HitsHeight(int count) => Motion.Animate("replay:cardhits", count <= 0 ? S(30) : (count * PressRowHeight) + ((count - 1) * PressRowGap), Motion.Feedback);
 
     private float CardHeight(float hits) =>
         S(16) + S(22) + S(10) + hits + S(16) + S(22) + S(8) + S(64) + S(6) + S(14) + S(16) + (S(24) * 4) + S(10);

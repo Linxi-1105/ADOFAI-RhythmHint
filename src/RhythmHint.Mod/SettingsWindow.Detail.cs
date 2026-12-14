@@ -351,7 +351,7 @@ internal sealed partial class SettingsWindow
             _chevronKeys[(_category, id)] = key;
         }
 
-        var turn = Motion.Ease(key, open ? 180 : 0, 0.26f);
+        var turn = Motion.Animate(key, open ? 180 : 0, Motion.Page);
         var center = new Vector2(head.xMax - Ui.Pad - 8, head.center.y);
         Icon(center, 16, "chev", Mix(Text3, Text, hover), turn);
         return center.x - 8;

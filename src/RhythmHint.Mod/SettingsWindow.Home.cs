@@ -97,7 +97,7 @@ internal sealed partial class SettingsWindow
     private float SearchField(Rect r)
     {
         var hover = _ui.Hover("search", r);
-        var focus = Motion.Ease("search:focus", _searchFocused ? 1 : 0, 0.15f);
+        var focus = Motion.Animate("search:focus", _searchFocused ? 1 : 0, Motion.Feedback);
         if (focus > 0.01f)
         {
             Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), With(_ui.Hue, 0.14f * focus), 4, 16);
@@ -311,7 +311,7 @@ internal sealed partial class SettingsWindow
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
-        var t = Motion.Ease("tt:" + id, on ? 1 : 0, 0.18f);
+        var t = Motion.Animate("tt:" + id, on ? 1 : 0, Motion.Feedback);
         // 2026-12-14 外观升级：开着的胶囊底色染上这一类的颜色、描一道主色细边，圆点带光
         Fill(r, Mix(With(Color.white, 0.05f + (0.03f * hover)), With(_ui.Hue, 0.16f), t), 12);
         Stroke(r, With(_ui.Hue, 0.45f * t), 1, 12);
