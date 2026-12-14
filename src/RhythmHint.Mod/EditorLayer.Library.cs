@@ -53,7 +53,6 @@ internal sealed partial class EditorLayer
 
     // 换到编辑页时封面从哪飞、等载入的是哪一关
     private Rect? _flySource;
-    private LibEntry? _loadingEntry;
 
     // 现在所在的关卡（每帧只读一次）和它的谱面指纹（手序卡片看「谱面一致」用，换关时才算）
     private int _currentFrame = -1;
@@ -741,10 +740,22 @@ internal sealed partial class EditorLayer
 
         _player.Stop();
         _session?.WriteDrafts(force: true);
+
+        // 盖上统一的加载界面，盖满后才让游戏换关卡；载入好、进了编辑（或失败、超时回曲库）后揭开
+        Cover(CustomFingering.PlainText(entry.Song), Lang.T("正在载入关卡"), () => LoadLevel(entry, prefer, internalLevel), () => _loadingPath == null, LoadProgress);
+    }
+
+    /// <summary>加载条：等游戏读谱读歌时慢慢往前走，关卡就绪后跳到大半，进了编辑页填满。</summary>
+    private float LoadProgress() =>
+        _loadingPath == null ? 1 : ReplayApi.LevelReady() ? 0.8f : Mathf.Min(0.65f, 0.15f + ((Time.unscaledTime - _loadingSince) * 0.12f));
+
+    /// <summary>加载界面盖满以后让游戏载入关卡，载入好了再进编辑（见 TickLoading）；页面等揭开时再搭。</summary>
+    private void LoadLevel(LibEntry entry, string? prefer, bool internalLevel)
+    {
+        DeferPage();
         _loadingPath = entry.Path;
         _loadingPrefer = prefer;
         _loadingSince = Time.unscaledTime;
-        _loadingEntry = entry;
         try
         {
             if (internalLevel)
@@ -762,49 +773,9 @@ internal sealed partial class EditorLayer
         {
             // 游戏这时不能换关卡（场景正在切换）：回曲库说明
             _loadingPath = null;
-            _loadingEntry = null;
             Main.Mod.Logger.Warning($"手序编辑器：载入关卡失败：{ex.Message}");
             Toast(Lang.T("无法载入关卡：{0}", ex.Message), false);
         }
-    }
-
-    /// <summary>
-    /// 等关卡载入时盖一层：选中这一关的封面停在屏幕中间，下面托着一团它的颜色、一道光来回扫（不知道要多久，不画百分比），一句说明。
-    /// 载入完成后封面从这里飞到编辑页顶栏。关卡里打开、只等快照时没有封面，只有光扫过。
-    /// </summary>
-    private void LoadingVeil(Rect whole)
-    {
-        var appear = OutQuart(Phase(_loadingSince, 0, 0.35f));
-        var saved = Alpha;
-        Alpha = saved * appear;
-        Fill(whole, With(Base, 0.9f));
-        var c = whole.center;
-        var entry = _loadingEntry;
-        if (entry != null)
-        {
-            var size = 220f;
-            var cover = new Rect(c.x - (size / 2), c.y - 170, size, size);
-            var breathe = 0.5f + (0.5f * Mathf.Sin(Now * 2.4f));
-            Glow(new Rect(cover.x - 80, cover.y - 40, cover.width + 160, cover.height + 140), With(entry.Hue, 0.2f + (0.1f * breathe)));
-            CoverArt(cover, entry.Level?.Cover, entry.Hue, entry.Level?.Points, 22);
-            _flySource = cover;
-            Label(new Rect(whole.x, cover.yMax + 26, whole.width, 34), Ellipsize(entry.Song, 25, whole.width - 200, Face.Display), 25, Text, Face.Display,
-                anchor: TextAnchor.MiddleCenter);
-        }
-        else
-        {
-            Logo(new Rect(c.x - 26, c.y - 90, 52, 44), 1);
-        }
-
-        var bar = new Rect(c.x - 140, c.y + 110, 280, 3);
-        Fill(bar, With(Color.white, 0.08f), 2);
-        var t = (Now * 0.8f) % 1;
-        var head = bar.x + (bar.width * InOutCubic(t));
-        Glow(new Rect(head - 50, bar.y - 12, 100, 27), With(Ok, 0.45f));
-        Fill(new Rect(Mathf.Max(bar.x, head - 60), bar.y, Mathf.Min(60, head - bar.x), 3), Ok, 2);
-        Label(new Rect(whole.x, bar.y + 16, whole.width, 26), Lang.T("正在载入关卡"), 15, Text2, anchor: TextAnchor.MiddleCenter);
-        Label(new Rect(whole.x, bar.y + 42, whole.width, 22), Lang.T("载入完成后自动进入编辑。"), 13, Text3, anchor: TextAnchor.MiddleCenter);
-        Alpha = saved;
     }
 
     /// <summary>在资源管理器里打开关卡所在的文件夹。</summary>

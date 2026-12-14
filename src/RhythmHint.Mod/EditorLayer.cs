@@ -116,9 +116,14 @@ internal sealed partial class EditorLayer : MonoBehaviour
     private void UpdateBody()
     {
         ReadHotkey();
+        TickCover();
         TickLoading();
         TickTrial();
-        if (_visible && _modal == null && !Typing)
+        if (LoadingScreen.Active)
+        {
+            // 加载界面盖着：不读编辑器的快捷键（盖着时关掉编辑器，加载界面会等不到准备好）
+        }
+        else if (_visible && _modal == null && !Typing)
         {
             if (Pressed(KeyCode.Escape))
             {
@@ -164,7 +169,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
         // 关上后幕布收回期间（再加 0.2 秒）仍挡游戏的输入：关上的那一下和紧接着的第二下 Esc 不漏给游戏
         // （2026-12-14 用户：按两下 Esc 直接跳到游戏界面）
-        GameInputBlock.EditorOpen = _visible || TrialBlocking || Now < _blockUntil;
+        GameInputBlock.EditorOpen = _visible || TrialBlocking || Now < _blockUntil || CoverPending;
     }
 
     /// <summary>说明框有焦点：Enter 是换行，不当作离开输入框。</summary>
@@ -197,7 +202,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         try
         {
             // 引导动画播放时不开（编辑器是 GUI.Window，会盖在动画上面）
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Typing && !ReplayPlayer.Active && !Intro.Blocking)
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Typing && !ReplayPlayer.Active && !Intro.Blocking && !LoadingScreen.Active)
             {
                 if (_visible)
                 {
@@ -228,17 +233,25 @@ internal sealed partial class EditorLayer : MonoBehaviour
             return;
         }
 
-        if (_visible)
+        if (_visible || CoverPending || LoadingScreen.Active)
         {
             return;
         }
 
+        // 先盖上统一的加载界面，盖满后再打开（见 EditorLayer.Cover）
+        var inLevel = GameReader.TryGetLevel(out _, out _) && !OutsideLevel();
+        var song = CustomFingering.PlainText(Main.Overlay?.Current.Snapshot?.Info.Song ?? string.Empty);
+        Cover(inLevel && song.Length > 0 ? song : Lang.T("曲库"), inLevel ? Lang.T("正在准备本关的手序") : Lang.T("正在打开曲库"), OpenNow,
+            () => !_visible || _loadingPath == null, () => !_visible ? 0.3f : _loadingPath == null ? 1 : 0.6f);
+    }
+
+    /// <summary>加载界面盖满以后真正打开：关卡里打开这一关，关卡外打开曲库。</summary>
+    private void OpenNow()
+    {
         WindowSkin.Rewarm();
         Main.Overlay?.CloseSettingsWindow(); // 设置窗口是另一个 GUI 窗口，开着会盖在编辑器上面
         _visible = true;
-        _openedAt = Now;
-        _pageAt = Now + (CurtainIn * 0.35f); // 幕布扫过一段后内容才开始搭
-        _flySource = null;
+        DeferPage();
         _modal = null;
         _drawer = false;
         var snapshot = Main.Overlay?.Current.Snapshot;
@@ -363,7 +376,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _page = Page.Edit;
         _flySource = null;
         _loadingPath = null;
-        _loadingEntry = null;
     }
 
     /// <summary>新建文档时接进度的结果：自动接上了提示一句（可放弃），对不上的问一下。</summary>
@@ -577,6 +589,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         Alpha = 1;
         _visible = false;
         _closedAt = -10;
+        ReleaseCover(); // 加载界面盖着时出错：让它揭开
         _player.Stop();
         _loadingPath = null;
         GameInputBlock.EditorOpen = false;
@@ -604,9 +617,9 @@ internal sealed partial class EditorLayer : MonoBehaviour
             if (showing)
             {
                 GUI.Window(WindowId, new Rect(0, 0, _width, _height), _ => Contents(), GUIContent.none, GUIStyle.none);
-                if (_visible)
+                if (_visible && !LoadingScreen.Active)
                 {
-                    GUI.BringWindowToFront(WindowId);
+                    GUI.BringWindowToFront(WindowId); // 加载界面盖着时让它在最前
                 }
             }
             else if (trialHud)
@@ -651,11 +664,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
             else
             {
                 LibraryPage(whole);
-            }
-
-            if (_loadingPath != null)
-            {
-                LoadingVeil(whole);
             }
 
             if (_browsing && _page == Page.Library)

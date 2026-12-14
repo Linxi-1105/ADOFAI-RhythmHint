@@ -82,7 +82,14 @@ internal sealed partial class EditorLayer
             return;
         }
 
+        // 盖上统一的加载界面，盖满后才重开关卡；关卡就绪后揭开（失败时 _trial 为空，也揭开）
         var floor = StartFloor(s.Doc.Hits, focus.First);
+        Cover(CustomFingering.PlainText(s.Doc.Song), Lang.T("从第 {0} 块开始试玩", floor), () => BeginTrial(s, floor),
+            () => _trial == null || (ReplayApi.LevelReady() && Time.unscaledTime - _trial.StartedAt > 0.2f), () => _trial != null && ReplayApi.LevelReady() ? 1 : 0.5f);
+    }
+
+    private void BeginTrial(EditSession s, int floor)
+    {
         Main.Overlay!.Trial = new TrialNotes(s.Chart, s.Doc.ToFingering(DateTimeOffset.Now).Notes, s.Doc.Keys);
         _session?.WriteDrafts(force: true);
         Close();
