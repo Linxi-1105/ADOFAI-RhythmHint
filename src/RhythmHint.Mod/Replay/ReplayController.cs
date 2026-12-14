@@ -103,8 +103,9 @@ internal sealed class ReplayController : MonoBehaviour
 
     private void Step()
     {
-        // 幕布盖满再动手；万一过渡没在画（出错），最多等 1.5 秒
-        if (_launch != null && (ReplayHud.CoverReady || Time.unscaledTime - _launchAt > 1.5f))
+        // 幕布盖满再动手；万一过渡没在画（出错），最多等 1.5 秒。刚原地退出回放、游戏还在重开这一关时等它完成
+        // （两次重开叠在一起，擦黑途中再擦黑游戏不回调；ExitRestarting 自己最多等 10 秒）
+        if (_launch != null && (ReplayHud.CoverReady || Time.unscaledTime - _launchAt > 1.5f) && !ReplayPlayer.ExitRestarting)
         {
             var launch = _launch;
             _launch = null;

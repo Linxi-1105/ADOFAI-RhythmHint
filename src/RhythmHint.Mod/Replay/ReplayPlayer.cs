@@ -85,7 +85,7 @@ internal static class ReplayPlayer
     /// 这个方法也被补丁压成 false，所以由回放替玩家按（2026-12-09 实测卡在这里）。只在这次重开真的开始等了以后才按：
     /// 擦黑期间旧的一局可能也停在开始前，替它按了会让旧的一局开跑；同一次等待里多按几帧没关系，游戏收到第一下就不再问。
     /// </summary>
-    public static bool StartPressDue => Active && _waitingForStart && _state == "Start" && ResetStarted && ReplayApi.SongReady() && !ReplayApi.InLevelEditor();
+    public static bool StartPressDue => Active && _waitingForStart && !_exitQueued && _state == "Start" && ResetStarted && ReplayApi.SongReady() && !ReplayApi.InLevelEditor();
 
     /// <summary>
     /// 这次重开已经把关卡重置好、开始等「按任意键开始」了：游戏每重置一次关卡就新开一次等待（scnGame.Play → WaitForStartCo，
@@ -219,6 +219,7 @@ internal static class ReplayPlayer
         Recording = recording;
         Analysis = new ReplayAnalysis(recording);
         Active = true;
+        _exitQueued = false; // 换看另一局：之前排着的退出作废
         _realignFloor = -1;
         ReplayApi.LockOtherInputs(true);
         ReplayApi.SetNoFail(recording.NoFail); // 照录制时：开着不死模式录的一局，漏按的地方星球要自己走过去，不然在第一处漏按就死
@@ -344,9 +345,38 @@ internal static class ReplayPlayer
 
     /// <summary>
     /// 刚退出回放：点「退出回放」的那一下还会被游戏收到（按钮在鼠标按下时响应，异步输入里的鼠标按键晚一帧才进队列），
-    /// 停在死亡、通关画面时游戏会拿它再重开一次或离开关卡，擦黑音效响两声（2026-12-09 用户）。这段时间里照回放中一样挡住。
+    /// 停在死亡、通关画面时游戏会拿它再重开一次或离开关卡，擦黑音效响两声（2026-12-09 用户）。这段时间里照回放中一样挡住；
+    /// 原地退出后的重开（<see cref="ExitRestarting"/>）没完成时也挡住，玩家的按键不交给正要被重置掉的旧的一局。
     /// </summary>
-    public static bool ExitGuard => ExitWatch.IsRunning && ExitWatch.Elapsed.TotalSeconds < ExitGuardSeconds;
+    public static bool ExitGuard => ExitRestarting || (ExitWatch.IsRunning && ExitWatch.Elapsed.TotalSeconds < ExitGuardSeconds);
+
+    /// <summary>
+    /// 原地退出回放后游戏重开这一关之前的等待计数（见 <see cref="ResetStarted"/>）；没有在等这次重开时为 null。
+    /// 退出时先结束回放（<see cref="Active"/> 为假）再让游戏重开，擦黑的半秒左右旧的一局还在走、没有按键：
+    /// 原来星球会死一次，SaveCustom 不再被跳过，官方关卡还会存「继续」进度。见 <see cref="ExitRestarting"/>。
+    /// </summary>
+    private static int? _exitWait;
+
+    /// <summary>退出时游戏的状态（读不到等待计数时，状态变了才算重开好）。</summary>
+    private static string _exitFrom = string.Empty;
+
+    /// <summary>
+    /// 原地退出回放后游戏还在擦黑、重置这一关，新的一局还没停到「按任意键开始」：这段时间补丁照回放中一样不判死、
+    /// 不写成绩和「继续」进度（<see cref="GuardsGame"/>）。
+    /// </summary>
+    public static bool ExitRestarting => _exitWait != null;
+
+    /// <summary>回放中，或原地退出回放后的重开还没完成：补丁不让游戏写成绩、「继续」进度（只在这段时间，平时照常）。</summary>
+    public static bool GuardsGame => Active || ExitRestarting;
+
+    /// <summary>回放重开、原地退出后的重开期间：旧的一局不判死（scrPlayer.Die 补丁）。</summary>
+    public static bool HoldsDeath => Busy || ExitRestarting;
+
+    /// <summary>
+    /// 在跳转的擦黑里点了退出：等这次重置好再退出（见 <see cref="Exit"/>）。擦黑途中再重开，游戏不回调，重开会一直等；
+    /// 离开关卡换场景同样要擦黑。
+    /// </summary>
+    private static bool _exitQueued;
 
     /// <summary>
     /// 退出回放后去哪（2026-12-09 用户：退出后人在关卡里，倒计时已经开始，没操作就死了两次）。回放前不在这一关
@@ -376,6 +406,19 @@ internal static class ReplayPlayer
             return;
         }
 
+        if (_waitingForStart && !ResetStarted)
+        {
+            // 正在跳转的擦黑里：这时再重开会和这次叠在一起（同 RestartAt），换场景也要擦黑。等这次重置好再退出（见 Tick）
+            if (!_exitQueued)
+            {
+                _exitQueued = true;
+                Main.Mod.Logger.Log("回放：正在重开，等重置完成后退出");
+            }
+
+            return;
+        }
+
+        _exitQueued = false;
         ExitHere();
         ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
     }
@@ -384,6 +427,7 @@ internal static class ReplayPlayer
     {
         var speed = _savedNextSpeed;
         var floor = _exitFloor;
+        var from = _state;
         ExitWatch.Restart();
         if (_exitLeaves && Origin is { } origin)
         {
@@ -406,12 +450,42 @@ internal static class ReplayPlayer
         }
 
         Stop();
+        // 回放已经结束，但重开完成之前旧的一局还在走：照回放中一样不判死、不写成绩和进度、不收玩家的按键（见 ExitRestarting）
+        _exitWait = ReplayApi.WaitForStartCount();
+        _exitFrom = from;
         Main.Mod.Logger.Log($"回放：退出后从第 {floor} 块重开，停在「按任意键开始」");
         ReplayApi.Restart(floor, speed, rebuild: true);
     }
 
+    /// <summary>原地退出后的重开（见 <see cref="ExitRestarting"/>）：新的一局到了开局状态就算完成；超时也不再等。</summary>
+    private static void TickExit(string state)
+    {
+        if (_exitWait is not int before)
+        {
+            return;
+        }
+
+        var count = ReplayApi.WaitForStartCount();
+        var reset = count >= 0 ? count > before : state != _exitFrom;
+        if (reset && state is "Start" or "Countdown" or "Checkpoint")
+        {
+            _exitWait = null;
+            Main.Mod.Logger.Log($"回放：退出后的重开完成（{ExitWatch.ElapsedMilliseconds} 毫秒）");
+        }
+        else if (ExitWatch.Elapsed.TotalSeconds > RestartTimeout)
+        {
+            _exitWait = null;
+            Main.Mod.Logger.Warning($"回放：退出后的重开 {RestartTimeout} 秒还没完成（游戏状态 {state}，等待计数 {count} / 退出前 {before}），不再挡住游戏");
+        }
+    }
+
     private static void RestartAt(int floor, double songTime, RestartReason reason)
     {
+        if (_exitQueued)
+        {
+            return; // 已经点了退出、在等这次重置好：不再跳转
+        }
+
         PendingTime = songTime;
         PendingSpeedChange = reason == RestartReason.Speed;
         if (_waitingForStart && !ResetStarted)
@@ -460,6 +534,7 @@ internal static class ReplayPlayer
     public static void Tick(string state)
     {
         _state = state;
+        TickExit(state);
         if (!Active || Recording == null)
         {
             return;
@@ -471,6 +546,14 @@ internal static class ReplayPlayer
             if (started && state != "PlayerControl")
             {
                 _sawNewRun = true;
+            }
+
+            if (_exitQueued && started && _sawNewRun)
+            {
+                // 跳转的擦黑里点了退出（见 Exit）：这次已经重置好，现在退出
+                Main.Mod.Logger.Log("回放：重置完成，执行之前点的退出");
+                Exit();
+                return;
             }
 
             if (started && state == "Checkpoint" && ReplayApi.FixStartVolume())
@@ -763,6 +846,9 @@ internal static class ReplayPlayer
     /// <summary>结束回放。unpause：确实解除暂停（离开关卡时为 false：照游戏暂停菜单的退出，停着离开）。</summary>
     public static void Stop(bool unpause = true)
     {
+        // 离开关卡、关掉 Mod 时退出后的重开也不再等（不在回放中时也清，免得在别的关卡里继续挡住判死、成绩）
+        _exitWait = null;
+        _exitQueued = false;
         if (!Active)
         {
             return;

@@ -253,8 +253,8 @@ internal static class ReplayHooks
         }
     }
 
-    /// <summary>回放重开期间（擦黑、等开始）旧的一局不判死。</summary>
-    internal static bool DiePrefix() => !ReplayPlayer.Busy;
+    /// <summary>回放重开期间（擦黑、等开始）、原地退出回放后的重开完成之前，旧的一局不判死。</summary>
+    internal static bool DiePrefix() => !ReplayPlayer.HoldsDeath;
 
     /// <summary>回放中镜头事件只快进自己开的动画（见 <see cref="CameraScrub"/>）；出错时照游戏原样快进。</summary>
     internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t)
@@ -285,19 +285,22 @@ internal static class ReplayHooks
     /// <summary>回放中跳过原方法（官方关卡的尝试次数）。</summary>
     internal static bool SkipDuringReplayPrefix() => !ReplayPlayer.Active;
 
-    /// <summary>回放中官方关卡不存、不删、不读「继续」进度。</summary>
+    /// <summary>回放中（含原地退出后的重开完成之前）官方关卡不存、不删、不读「继续」进度。</summary>
     internal static void SaveProgressConditionsPostfix(ref bool __result)
     {
-        if (ReplayPlayer.Active)
+        if (ReplayPlayer.GuardsGame)
         {
             __result = false;
         }
     }
 
-    /// <summary>回放中不写成绩（自制关卡 SaveCustom、官方关卡 Save 共用）：跳过原方法，结果是「没有新纪录」（游戏据此不放掌声、不显示新纪录）。</summary>
+    /// <summary>
+    /// 回放中（含原地退出后的重开完成之前）不写成绩（自制关卡 SaveCustom、官方关卡 Save 共用）：跳过原方法，结果是「没有新纪录」
+    /// （游戏据此不放掌声、不显示新纪录）。
+    /// </summary>
     internal static bool SaveCustomPrefix(ref scrMistakesManager.EndLevelInfo __result)
     {
-        if (!ReplayPlayer.Active)
+        if (!ReplayPlayer.GuardsGame)
         {
             return true;
         }
