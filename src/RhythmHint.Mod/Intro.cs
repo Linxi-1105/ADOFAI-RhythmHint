@@ -85,6 +85,7 @@ internal static partial class Intro
         _frame = Time.frameCount; // 这一帧（点按钮的这一帧）不算进动画
         Main.Settings.IntroVersion = IntroRevision;
         Main.Settings.Save(Main.Mod);
+        PrepareTexts();
         GameInputBlock.Capturing = true;
         Main.Mod.Logger.Log(replay ? "引导动画：重播" : "引导动画：开始播放");
     }
@@ -108,12 +109,7 @@ internal static partial class Intro
                 return;
             }
 
-            var scale = ScreenScale;
-            var designW = Screen.width / scale;
-            _k = Mathf.Min(designW / StageW, 1080f / StageH);
-            _o = new Vector2((designW - (StageW * _k)) / 2, (1080f - (StageH * _k)) / 2);
-            _screen = new Rect(-_o.x / _k, -_o.y / _k, designW / _k, 1080f / _k);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1)) * Matrix4x4.Translate(_o) * Matrix4x4.Scale(new Vector3(_k, _k, 1));
+            GUI.matrix = Stage();
             Alpha = 1;
             Scene();
         }
@@ -129,6 +125,47 @@ internal static partial class Intro
                 _opened = true;
                 _window?.AfterIntro(_replay);
             }
+        }
+        finally
+        {
+            GUI.matrix = savedMatrix;
+            Alpha = savedAlpha;
+        }
+    }
+
+    /// <summary>舞台：按屏幕等比放大、居中，记下放大倍数、左上角和整个屏幕在舞台上的范围，返回要用的 GUI.matrix。</summary>
+    private static Matrix4x4 Stage()
+    {
+        var scale = ScreenScale;
+        var designW = Screen.width / scale;
+        _k = Mathf.Min(designW / StageW, 1080f / StageH);
+        _o = new Vector2((designW - (StageW * _k)) / 2, (1080f - (StageH * _k)) / 2);
+        _screen = new Rect(-_o.x / _k, -_o.y / _k, designW / _k, 1080f / _k);
+        return Matrix4x4.Scale(new Vector3(scale, scale, 1)) * Matrix4x4.Translate(_o) * Matrix4x4.Scale(new Vector3(_k, _k, 1));
+    }
+
+    /// <summary>
+    /// 预加载（设置窗口后台预画的最后一步、画进临时贴图时调用）：按引导动画的缩放把几档大字排一遍、画一遍（透明度 0，看不见），
+    /// 开场时字体贴图不用现做（2026-12-14 用户：预加载要考虑各种东西）。这次不会播时不做。
+    /// </summary>
+    internal static void Warm()
+    {
+        if (Main.Settings.IntroVersion >= IntroRevision || !Repaint)
+        {
+            return;
+        }
+
+        var savedMatrix = GUI.matrix;
+        var savedAlpha = Alpha;
+        try
+        {
+            GUI.matrix = Stage();
+            Alpha = 0;
+            Say(Lang.T("全节奏提示"), 0, 0, 56, Text, Face.Display, true);
+            Say(Lang.T("下落面板") + Lang.T("太鼓条与 BPM 框") + Lang.T("设置窗口") + Lang.T("回放"), 0, 0, 44, Text, Face.Display, true);
+            Say(Lang.T("接下来完成基础设置"), 0, 0, 34, Text, Face.Display, true);
+            Say("0123456789", 0, 0, 28, Text, Face.Display, true);
+            Say("RHYTHMHINT 01 / 04", 0, 0, 15, Text, Face.Mono, true);
         }
         finally
         {
@@ -210,7 +247,7 @@ internal static partial class Intro
             Lang.T("单押为橙色，双押为蓝色，三押与四押为紫色。"), Accent, 3.3f, 5.35f, null);
         Caption("02 / 04", Lang.T("太鼓条与 BPM 框"), Lang.T("太鼓条按时间顺序列出即将到来的音符。"),
             Lang.T("BPM 框显示当前速度与剩余时间。"), Accent, 5.55f, 7.5f, null);
-        Caption("03 / 04", Lang.T("设置窗口"), Lang.T("按 {0} 可随时打开设置窗口。", KeyBindings.Display(Main.Settings.SettingsHotkey)),
+        Caption("03 / 04", Lang.T("设置窗口"), _hotkeyLine,
             Lang.T("总览放置常调的数值，七类设置各占一个标签页。"), Text2, 8.4f, 9.75f, null);
         Caption("04 / 04", Lang.T("回放"), Lang.T("关卡结束后可观看刚才的一局。"),
             Lang.T("保存的记录位于设置窗口的回放库中。"), Gold, 10.2f, 11.5f, Lang.T("试验性"));
@@ -260,6 +297,9 @@ internal static partial class Intro
         }
     }
 
+    private static readonly (float From, float To, Color Color)[] AmbientParts = { (0, 7.6f, Accent), (7.6f, 9.8f, Blue), (9.8f, 11.7f, Gold), (11.7f, 99, Accent) };
+    private static readonly (float From, float To, Color Color)[] ChromeParts = { (2.4f, 5.4f, Accent), (5.4f, 7.6f, Accent), (7.6f, 9.8f, Text), (9.8f, 11.6f, Gold) };
+
     /// <summary>右下方一团很淡的光，颜色跟着这一段：显示橙、设置蓝、回放金。</summary>
     private static void Ambient()
     {
@@ -269,8 +309,7 @@ internal static partial class Intro
             return;
         }
 
-        (float From, float To, Color Color)[] parts = { (0, 7.6f, Accent), (7.6f, 9.8f, Blue), (9.8f, 11.7f, Gold), (11.7f, 99, Accent) };
-        foreach (var (from, to, color) in parts)
+        foreach (var (from, to, color) in AmbientParts)
         {
             var k = Seg(from - 0.3f, from + 0.3f) * (1 - Seg(to - 0.3f, to + 0.3f));
             if (k > 0)
@@ -403,13 +442,13 @@ internal static partial class Intro
         }
 
         var ly = y + 104 + dy;
-        var lines = new[] { line1, line2 };
-        for (var i = 0; i < lines.Length; i++)
+        for (var i = 0; i < 2; i++)
         {
+            var line = i == 0 ? line1 : line2;
             var a = OutCubic(Seg(tIn + 0.18f + (i * 0.06f), tIn + 0.5f + (i * 0.06f)));
-            var h = WrappedHeight(lines[i], 19, 500);
+            var h = WrappedHeight(line, 19, 500);
             Alpha = a * keep;
-            Label(new Rect(x, ly + ((1 - a) * 12), 500, h + 4), lines[i], 19, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+            Label(new Rect(x, ly + ((1 - a) * 12), 500, h + 4), line, 19, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
             ly += h + 8;
         }
 
@@ -485,7 +524,7 @@ internal static partial class Intro
         Fill(key, Surface3, 5);
         Say("Esc", key.center.x, key.center.y, 12, Text2, Face.Mono, true, 0);
 
-        (float From, float To, Color Color)[] parts = { (2.4f, 5.4f, Accent), (5.4f, 7.6f, Accent), (7.6f, 9.8f, Text), (9.8f, 11.6f, Gold) };
+        var parts = ChromeParts;
         for (var i = 0; i < parts.Length; i++)
         {
             var x = _screen.x + 40 + (i * 50);

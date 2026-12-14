@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
 
@@ -280,11 +281,38 @@ internal static partial class Intro
 
     // ---------- 设置窗口 ----------
 
-    private static (string Title, Color Color)[] Tabs() => new[]
+    // 几段跟界面语言有关的字：开始播放时准备一次（PrepareTexts），画的时候不再每帧新建数组、拼字
+    private static (string Title, Color Color)[] _tabs = System.Array.Empty<(string, Color)>();
+    private static (string When, string Result)[] _runs = System.Array.Empty<(string, string)>();
+    private static (string Value, string Label)[] _metrics = System.Array.Empty<(string, string)>();
+    private static (string Label, string Value, Color Color, float Fill)[] _dials = System.Array.Empty<(string, string, Color, float)>();
+    private static string[] _cardTitles = System.Array.Empty<string>();
+    private static string _hotkeyLine = string.Empty;
+    private static string _autoKeys = string.Empty;
+    private static readonly (int Col, int Row, int Span)[] Cells = { (0, 0, 2), (2, 0, 1), (3, 0, 1), (0, 1, 1), (1, 1, 1), (2, 1, 1), (3, 1, 1) };
+    private static readonly string[] Levels = { "Linear Ring", "Crimson Tidal", "Glass Orbit", "Afterglow Engine" };
+    private static readonly Color[] LevelDots = { Rose, Purple, Purple, Purple };
+
+    private static void PrepareTexts()
     {
-        (Lang.T("总览"), Accent), (Lang.T("显示"), Accent), (Lang.T("按键"), Blue), (Lang.T("排键"), Purple),
-        (Lang.T("专属手序"), Ok), (Lang.T("回放"), Gold), (Lang.T("校准"), Teal), (Lang.T("通用"), Rose),
-    };
+        _tabs = new[]
+        {
+            (Lang.T("总览"), Accent), (Lang.T("显示"), Accent), (Lang.T("按键"), Blue), (Lang.T("排键"), Purple),
+            (Lang.T("专属手序"), Ok), (Lang.T("回放"), Gold), (Lang.T("校准"), Teal), (Lang.T("通用"), Rose),
+        };
+        _runs = new[]
+        {
+            ("20:31", Lang.T("死亡于第 {0} 块", 412)), ("20:24", Lang.T("死亡于第 {0} 块", 268)),
+            ("23:08", Lang.T("通关")), ("22:51", Lang.T("死亡于第 {0} 块", 530)),
+        };
+        _metrics = new[] { ("96.12%", Lang.T("准确率")), ("+4 ms", Lang.T("平均偏差")) };
+        _dials = new[] { (Lang.T("下落速度"), "1.00", Accent, 0.26f), (Lang.T("画面偏移"), "+0", Teal, 0.5f), (Lang.T("换手间隔"), "130", Purple, 0.15f) };
+        _cardTitles = new[] { Lang.T("这一下"), Lang.T("整局偏差分布"), Lang.T("准确率") };
+        _hotkeyLine = Lang.T("按 {0} 可随时打开设置窗口。", KeyBindings.Display(Main.Settings.SettingsHotkey));
+        _autoKeys = "4K   " + Lang.T("自动选择键数");
+    }
+
+    private static (string Title, Color Color)[] Tabs() => _tabs;
 
     /// <summary>每个标签页的第二种色晕颜色（同设置窗口的 PageHues）。</summary>
     private static readonly Color[] TabHue2 = { Blue, Rose, Purple, Blue, Teal, Accent, Blue, Purple };
@@ -455,11 +483,8 @@ internal static partial class Intro
         Circle(new Vector2(x0 + 3, y0 + 8), 3, Ok);
         Say(Lang.T("当前关卡"), x0 + 12, y0 + 8, 9, Text2);
         Say("Crimson Tidal", x0, y0 + 36, 26, Text, Face.Display, true);
-        Say("4K   " + Lang.T("自动选择键数"), x0, y0 + 62, 10, Text3);
-        (string Label, string Value, Color Color, float Fill)[] dials =
-        {
-            (Lang.T("下落速度"), "1.00", Accent, 0.26f), (Lang.T("画面偏移"), "+0", Teal, 0.5f), (Lang.T("换手间隔"), "130", Purple, 0.15f),
-        };
+        Say(_autoKeys, x0, y0 + 62, 10, Text3);
+        var dials = _dials;
         for (var i = 0; i < dials.Length; i++)
         {
             var d = new Rect(WinBox.xMax - 22 - ((3 - i) * 96) + 6, y0, 90, 72);
@@ -479,7 +504,7 @@ internal static partial class Intro
         const float gap = 8;
         var cw = (gw - (gap * 3)) / 4;
         var rh = (gh - gap) / 2;
-        (int Col, int Row, int Span)[] cells = { (0, 0, 2), (2, 0, 1), (3, 0, 1), (0, 1, 1), (1, 1, 1), (2, 1, 1), (3, 1, 1) };
+        var cells = Cells;
         var saved = Alpha;
         for (var i = 0; i < cells.Length; i++)
         {
@@ -516,8 +541,8 @@ internal static partial class Intro
         Fill(new Rect(tx, top + 66, tagW, 16), With(Warn, 0.16f), 4);
         Say(tag, tx + (tagW / 2), top + 74, 8, Warn, Face.Body, true, 0);
 
-        string[] levels = { "Linear Ring", "Crimson Tidal", "Glass Orbit", "Afterglow Engine" };
-        Color[] dots = { Rose, Purple, Purple, Purple };
+        var levels = Levels;
+        var dots = LevelDots;
         for (var i = 0; i < levels.Length; i++)
         {
             var y = top + 112 + (i * 34);
@@ -531,11 +556,7 @@ internal static partial class Intro
             Say(levels[i], x + 28, y, 10, Text, Face.Body, true);
         }
 
-        (string When, string Result)[] runs =
-        {
-            ("20:31", Lang.T("死亡于第 {0} 块", 412)), ("20:24", Lang.T("死亡于第 {0} 块", 268)),
-            ("23:08", Lang.T("通关")), ("22:51", Lang.T("死亡于第 {0} 块", 530)),
-        };
+        var runs = _runs;
         for (var i = 0; i < runs.Length; i++)
         {
             var y = top + 112 + (i * 34);
@@ -551,7 +572,7 @@ internal static partial class Intro
         var dx = WinBox.x + 360;
         var dy = top + 96;
         Say("Linear Ring", dx, dy + 12, 18, Text, Face.Display, true);
-        (string Value, string Label)[] metrics = { ("96.12%", Lang.T("准确率")), ("+4 ms", Lang.T("平均偏差")) };
+        var metrics = _metrics;
         for (var i = 0; i < metrics.Length; i++)
         {
             Say(metrics[i].Value, dx + (i * 90), dy + 44, 13, Text, Face.Mono, true);
@@ -646,7 +667,7 @@ internal static partial class Intro
         Say("1×", bar.xMax - 30, bar.center.y, 12, Text2, Face.Mono, true, 0);
 
         // 右边三张玻璃卡片
-        string[] titles = { Lang.T("这一下"), Lang.T("整局偏差分布"), Lang.T("准确率") };
+        var titles = _cardTitles;
         for (var i = 0; i < titles.Length; i++)
         {
             var c = OutCubic(Seg(10.59f + (i * 0.07f), 10.89f + (i * 0.07f)));

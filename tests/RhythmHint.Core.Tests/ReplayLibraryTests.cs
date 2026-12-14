@@ -84,6 +84,23 @@ public sealed class ReplayLibraryTests : IDisposable
     }
 
     [Fact]
+    public void ListNoticesAddedDeletedAndRewrittenFiles()
+    {
+        // 文件夹列表按文件夹的修改时间缓存：增删文件后要重新列，改了内容（保留标记）要读到新的
+        var first = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        Assert.Single(ReplayLibrary.List(_folder));
+
+        var second = Save(Recording("B", "b", new DateTime(2026, 12, 9, 11, 0, 0)));
+        Assert.Equal(new[] { "B", "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+
+        Assert.True(ReplayLibrary.SetKeep(second, true));
+        Assert.True(ReplayLibrary.List(_folder)[0].Keep);
+
+        File.Delete(first);
+        Assert.Equal(new[] { "B" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+    }
+
+    [Fact]
     public void SkipsFilesThatAreNotReplaysOrFromNewerVersions()
     {
         Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));

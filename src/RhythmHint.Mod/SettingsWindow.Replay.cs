@@ -296,24 +296,52 @@ internal sealed partial class SettingsWindow
         _ui.Gap(6);
     }
 
+    private ReplaySummary? _lastRun;
+    private float _lastRunAt = -10;
+    private string? _lastRunLanguage;
+    private (string Title, string Time, string Result) _lastRunText;
+
+    /// <summary>
+    /// 最近一局（总览「回放」分区）：最多每秒去回放文件夹看一次，显示的几段字跟着这一局和界面语言缓存
+    /// （2026-12-14 用户：打开设置窗口待一会儿后卡一下；原来每个界面事件都列一次文件夹、拼一遍字）。
+    /// </summary>
+    private ReplaySummary? LastRun()
+    {
+        if (Time.unscaledTime - _lastRunAt < 1f && string.Equals(_lastRunLanguage, Lang.Current, StringComparison.Ordinal))
+        {
+            return _lastRun;
+        }
+
+        _lastRunAt = Time.unscaledTime;
+        var last = ReplayLibrary.List(ReplayRecorder.ReplayFolder, 1).FirstOrDefault();
+        if (last != null && (!ReferenceEquals(last, _lastRun) || !string.Equals(_lastRunLanguage, Lang.Current, StringComparison.Ordinal)))
+        {
+            _lastRunText = (Lang.T("最近一局：{0}", ReplayShelf.TitleOf(last.DisplayTitle, last.LevelPath)),
+                last.RecordedAt.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture), ResultText(last));
+        }
+
+        _lastRun = last;
+        _lastRunLanguage = Lang.Current;
+        return last;
+    }
+
     /// <summary>首页「回放」拼板：最近一局（关卡、时间、进度条、结果）、自动保存开关和观看的快捷键。</summary>
     private void ReplayTile(Settings s, Rect r)
     {
-        var last = ReplayLibrary.List(ReplayRecorder.ReplayFolder, 1).FirstOrDefault();
+        var last = LastRun();
         if (last == null)
         {
             Label(new Rect(r.x, r.y, r.width, 40), Ellipsize(Lang.T("尚无回放。开启自动保存后，每一局结束时都会保存回放。"), 13, r.width), 13, Text3);
         }
         else
         {
-            var title = ReplayShelf.TitleOf(last.DisplayTitle, last.LevelPath);
-            var time = last.RecordedAt.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+            var (title, time, result) = _lastRunText;
             var tw = Measure(time, 12, Face.Mono).x;
-            Label(new Rect(r.x, r.y, r.width - tw - 12, 20), Ellipsize(Lang.T("最近一局：{0}", title), 13, r.width - tw - 12), 13, Text);
+            Label(new Rect(r.x, r.y, r.width - tw - 12, 20), Ellipsize(title, 13, r.width - tw - 12), 13, Text);
             Label(new Rect(r.xMax - tw, r.y, tw + 2, 20), time, 12, Text3, Face.Mono);
             ProgressBar(new Rect(r.x, r.y + 28, r.width, 6), last, 5);
             var color = last.Won ? Ok : last.Died ? Danger : Text3;
-            Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(ResultText(last), 12, r.width), 12, Mix(color, Text, 0.4f));
+            Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(result, 12, r.width), 12, Mix(color, Text, 0.4f));
         }
 
         var y = r.yMax - 32;

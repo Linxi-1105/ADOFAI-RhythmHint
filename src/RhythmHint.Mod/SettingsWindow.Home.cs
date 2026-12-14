@@ -153,7 +153,60 @@ internal sealed partial class SettingsWindow
 
     // ---------- 遇到问题 ----------
 
-    private static Problem[] Problems() => new[]
+    // 搜索表、问题表按界面语言缓存（2026-12-14 用户：打开设置窗口待一会儿后卡一下）：原来每个界面事件都整张新建一遍，
+    // 总览七个分区还各数一次「全部 N 项」，每帧几十 KB 垃圾，攒多了垃圾回收一次停几百毫秒
+    private static string? _tablesLanguage;
+    private static Entry[]? _catalog;
+    private static Problem[]? _problems;
+    private static readonly Dictionary<Category, int> CatalogCounts = new();
+    private static readonly Dictionary<Category, string> CatalogAllTexts = new();
+
+    /// <summary>界面语言变了（或第一次用）时重建搜索表、问题表和每一类的条数。</summary>
+    private static void EnsureTables()
+    {
+        if (_catalog != null && _problems != null && string.Equals(_tablesLanguage, Lang.Current, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _tablesLanguage = Lang.Current;
+        _catalog = BuildCatalog();
+        _problems = BuildProblems();
+        CatalogCounts.Clear();
+        CatalogAllTexts.Clear();
+        foreach (var e in _catalog)
+        {
+            CatalogCounts[e.Cat] = CatalogCounts.TryGetValue(e.Cat, out var n) ? n + 1 : 1;
+        }
+    }
+
+    private static Problem[] Problems()
+    {
+        EnsureTables();
+        return _problems!;
+    }
+
+    /// <summary>这一类在搜索表里有几项（总览分区标题右边的「全部 N 项」）。</summary>
+    private static int CatalogCount(Category c)
+    {
+        EnsureTables();
+        return CatalogCounts.TryGetValue(c, out var n) ? n : 0;
+    }
+
+    /// <summary>「全部 N 项」（按语言缓存）。</summary>
+    private static string CatalogAllText(Category c)
+    {
+        var n = CatalogCount(c);
+        if (!CatalogAllTexts.TryGetValue(c, out var text))
+        {
+            text = Lang.T("全部 {0} 项", n);
+            CatalogAllTexts[c] = text;
+        }
+
+        return text;
+    }
+
+    private static Problem[] BuildProblems() => new[]
     {
         new Problem(Lang.T("音符太快看不清"), Lang.T("快 看不清 太快 速度 流速"), Category.Look,
             Lang.T("可调低下落速度；面板偏小时，同时调大面板缩放。"), new[] { "speed", "scale" }),
@@ -271,8 +324,14 @@ internal sealed partial class SettingsWindow
 
     // ---------- 搜索 ----------
 
+    private static Entry[] Catalog()
+    {
+        EnsureTables();
+        return _catalog!;
+    }
+
     /// <summary>可搜索的设置。名字和详情页里一样，Keys 是常见的别的说法（空格隔开）。</summary>
-    private static Entry[] Catalog() => new[]
+    private static Entry[] BuildCatalog() => new[]
     {
         new Entry("lanes", Category.Look, Lang.T("显示下落面板"), Lang.T("面板 轨道 下落 隐藏"), s => s.ShowLanes, (s, v) => s.ShowLanes = v),
         new Entry("pos", Category.Look, Lang.T("面板位置"), Lang.T("左边 右边 中间 位置 挡住"), Value: LanesSideName),

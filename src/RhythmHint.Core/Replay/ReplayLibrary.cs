@@ -91,6 +91,9 @@ public static class ReplayLibrary
 {
     private static readonly Dictionary<string, (DateTime Written, ReplaySummary? Summary)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>每个回放文件夹上次列出的文件（按文件夹的修改时间判断有没有变，见 <see cref="Files"/>）。</summary>
+    private static readonly Dictionary<string, (DateTime Written, string[] Files)> Listings = new(StringComparer.OrdinalIgnoreCase);
+
     public static string DefaultFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RhythmHint", "Replays");
 
     /// <summary>这一局存成什么文件名：录制时间加曲名，曲名去掉文件名里不能用的字符、最长 60 个字。</summary>
@@ -118,7 +121,7 @@ public static class ReplayLibrary
         }
 
         var result = new List<ReplaySummary>();
-        foreach (var path in Directory.GetFiles(folder, "*.json").OrderByDescending(p => System.IO.Path.GetFileName(p), StringComparer.Ordinal))
+        foreach (var path in Files(folder))
         {
             var summary = Summary(path);
             if (summary == null || (levelPath != null && !string.Equals(summary.LevelPath, levelPath, StringComparison.OrdinalIgnoreCase)))
@@ -134,6 +137,31 @@ public static class ReplayLibrary
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 文件夹里的回放文件，新的在前（文件名带录制时间，按文件名倒序）。文件夹的修改时间没变（没有增删、改名）时用上次列出的结果
+    /// （2026-12-14 用户：打开设置窗口待一会儿后会卡一下；首页「最近一局」每个界面事件都问一次，每次都列文件夹、排序，每帧都产生垃圾，
+    /// 攒多了垃圾回收一次停几百毫秒）。每个文件的概要仍按它自己的修改时间检查（见 <see cref="Summary"/>），改了内容照样读到新的。
+    /// </summary>
+    private static string[] Files(string folder)
+    {
+        var written = Directory.GetLastWriteTimeUtc(folder);
+        lock (Listings)
+        {
+            if (Listings.TryGetValue(folder, out var cached) && cached.Written == written)
+            {
+                return cached.Files;
+            }
+        }
+
+        var files = Directory.GetFiles(folder, "*.json").OrderByDescending(p => System.IO.Path.GetFileName(p), StringComparer.Ordinal).ToArray();
+        lock (Listings)
+        {
+            Listings[folder] = (written, files);
+        }
+
+        return files;
     }
 
     /// <summary>

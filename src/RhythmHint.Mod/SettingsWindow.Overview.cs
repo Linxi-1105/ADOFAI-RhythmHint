@@ -21,6 +21,9 @@ internal sealed partial class SettingsWindow
     private const float HeroHeight = 164;
     private const float FlyTime = 0.46f;
 
+    // 七个分区的悬停键（按 Category 的顺序，预先拼好）
+    private static readonly string[] ZoneKeys = { "zoneLook", "zoneKeys", "zoneRules", "zoneCustom", "zoneReplay", "zoneCalib", "zoneGeneral" };
+
     // 标题飞行（共享元素）：总览分区标题和分类页大标题之间飞过去、飞回来。坐标都是窗口里的（Ui.ToWindow），不经屏幕坐标
     private string? _flyText;
     private Vector2 _flyFrom;
@@ -185,6 +188,16 @@ internal sealed partial class SettingsWindow
         _ui.Hue = Accent;
     }
 
+    private readonly List<(string Text, Color Color)> _identityTags = new();
+
+    private static string KeyCountText(int keys) => keys switch
+    {
+        4 => "4K",
+        6 => "6K",
+        8 => "8K",
+        _ => keys.ToString(CultureInfo.InvariantCulture) + "K",
+    };
+
     /// <summary>当前关卡：关卡里写曲名和曲师（左上一颗绿点一呼一吸），关卡外写演示；下面几颗当前状态（键数、强弱拍、估算难度）。曲名太长时缩到 32 号。</summary>
     private void LevelIdentity(Settings s, Overlay overlay, Rect r)
     {
@@ -207,7 +220,9 @@ internal sealed partial class SettingsWindow
         var sub = snapshot != null ? Plain(snapshot.Info.Artist) : Lang.T("进入关卡后，这里显示本关的曲名与状态。");
         Label(new Rect(r.x, r.y + 88, r.width, 24), Ellipsize(sub, 14, r.width), 14, Text2);
 
-        var tags = new List<(string Text, Color Color)> { (overlay.Frame.Keys + "K", Blue) };
+        var tags = _identityTags; // 复用同一个列表，不每个界面事件新建
+        tags.Clear();
+        tags.Add((KeyCountText(overlay.Frame.Keys), Blue));
         if (s.AutoKeyCount)
         {
             tags.Add((Lang.T("自动选择键数"), Blue));
@@ -296,7 +311,7 @@ internal sealed partial class SettingsWindow
     {
         var (icon, title, _, color) = Info(c);
         _ui.Hue = color;
-        var hover = _ui.Hover("zone" + c, r);
+        var hover = _ui.Hover(ZoneKeys[(int)c], r);
         var z = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
         if (hover > 0.01f)
         {
@@ -322,7 +337,7 @@ internal sealed partial class SettingsWindow
             Ui.Tag(new Vector2(titleRect.x + tw + 10, tile.center.y - 10), Lang.T("试验性"), Warn);
         }
 
-        var all = Lang.T("全部 {0} 项", CatalogCount(c));
+        var all = CatalogAllText(c);
         var aw = Measure(all, 13).x;
         var allRect = new Rect(z.xMax - 20 - aw - 16, tile.y, aw + 18, tile.height);
         Label(new Rect(allRect.x + Motion.Move(2 * hover), allRect.y, aw + 4, allRect.height), all, 13, Mix(Text3, color, hover));
@@ -335,9 +350,6 @@ internal sealed partial class SettingsWindow
             StartFly(titleRect, title);
         }
     }
-
-    /// <summary>这一类在搜索表里有几项（分区标题右边的「全部 N 项」）。</summary>
-    private static int CatalogCount(Category c) => Catalog().Count(e => e.Cat == c);
 
     private void LookZone(Settings s, Rect r)
     {

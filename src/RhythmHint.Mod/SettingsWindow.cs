@@ -281,6 +281,10 @@ internal sealed partial class SettingsWindow
             else
             {
                 _prewarmed++;
+                if (_prewarmed == total)
+                {
+                    Intro.Warm(); // 最后一步顺便把引导动画的几档大字画一遍（这次要播时）
+                }
             }
         }
         catch (Exception ex) when (ex is not ExitGUIException)
@@ -627,8 +631,8 @@ internal sealed partial class SettingsWindow
                 }
             }
 
-            var hover = _ui.Hover("tab" + i, r);
-            var on = Motion.Ease("tab:on" + i, i == current ? 1 : 0, 0.2f);
+            var hover = _ui.Hover(TabKeys[i], r);
+            var on = Motion.Ease(TabOnKeys[i], i == current ? 1 : 0, 0.2f);
             if (i == current)
             {
                 selected = r;
@@ -653,6 +657,10 @@ internal sealed partial class SettingsWindow
             Fill(line, _ui.Hue, 1.5f);
         }
     }
+
+    // 八个标签页的悬停、选中动画的键（预先拼好，免得每个界面事件拼一次字符串）
+    private static readonly string[] TabKeys = { "tab0", "tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7" };
+    private static readonly string[] TabOnKeys = { "tab:on0", "tab:on1", "tab:on2", "tab:on3", "tab:on4", "tab:on5", "tab:on6", "tab:on7" };
 
     /// <summary>这一页的两团色晕：总览橙和蓝，向导橙和玫红，各类是自己的颜色加一种搭配色。</summary>
     private (Color Hue, Color Hue2) PageHues() =>

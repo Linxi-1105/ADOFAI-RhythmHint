@@ -164,8 +164,43 @@ internal sealed class Ui
     }
 
     /// <summary>悬停程度 0–1（淡入淡出）。按住别的控件拖动时不算悬停。</summary>
-    public float Hover(string id, Rect r) =>
-        Motion.Ease(Key("hv:" + id), Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, 0.12f);
+    public float Hover(string id, Rect r)
+    {
+        // 键（Scope + "hv:" + id）缓存起来：原来每个控件每个界面事件拼两次字符串，设置窗口开着时每帧都在产生垃圾（2026-12-14 用户：待一会儿后卡一下）
+        if (!_hoverKeys.TryGetValue((Scope, id), out var key))
+        {
+            if (_hoverKeys.Count > 4000)
+            {
+                _hoverKeys.Clear();
+            }
+
+            key = Key("hv:" + id);
+            _hoverKeys[(Scope, id)] = key;
+        }
+
+        return Motion.Ease(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, 0.12f);
+    }
+
+    private readonly Dictionary<(string Scope, string Id), string> _hoverKeys = new();
+
+    /// <summary>「row:行的纵坐标」：行的悬停键，按纵坐标缓存（同上，免得每行每个事件拼一次字符串）。</summary>
+    private static string RowKey(int y)
+    {
+        if (!RowKeys.TryGetValue(y, out var key))
+        {
+            if (RowKeys.Count > 4000)
+            {
+                RowKeys.Clear();
+            }
+
+            key = "row:" + y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            RowKeys[y] = key;
+        }
+
+        return key;
+    }
+
+    private static readonly Dictionary<int, string> RowKeys = new();
 
     /// <summary>
     /// 点击：在 r 里按下、又在 r 里松开才算（按下后移出去松开就取消，和系统按钮一样）。pressed 是正按着。
@@ -487,7 +522,7 @@ internal sealed class Ui
         }
 
         // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点
-        var rowHover = Hover("row:" + Mathf.RoundToInt(r.y), r);
+        var rowHover = Hover(RowKey(Mathf.RoundToInt(r.y)), r);
         if (rowHover > 0.01f)
         {
             Fill(new Rect(r.x + 6, r.y + 2, r.width - 12, r.height - 4), With(Color.white, 0.035f * rowHover), 12);
