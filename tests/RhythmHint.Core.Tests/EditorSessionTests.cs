@@ -26,6 +26,7 @@ public class EditorSessionTests
             SaveFolder = @"E:\Game\Mods\RhythmHint\Fingerings",
             Language = "ja",
             ArrowNotes = true,
+            NotesUpward = true,
             AdditionalReferences = { ["accentRegular"] = NotePlanner.Plan(hits, new FingeringOptions { Accent = AccentStrength.Regular }) },
             Beats = new[] { new BeatLine(1, true), new BeatLine(1.5, false) },
             Tempo = new[] { (1.0, 120.0) },
@@ -47,6 +48,7 @@ public class EditorSessionTests
         Assert.True(JToken.DeepEquals(json["references"]!["accentHigh"], json["references"]!["file:我的 & 合作版.json"]));
         Assert.Null(json["references"]!["standard"]); // 2026-12-13 起没有标准排法，不再导出
         Assert.True((bool)json["arrowNotes"]!);
+        Assert.True((bool)json["notesUpward"]!);
         Assert.Equal("AQID", (string?)json["audio"]!["peaks"]);
 
         // 编辑器保存的就是 fingering 这一段：Mod 能原样读回

@@ -74,6 +74,9 @@ public class SettingsSearchTests
     [InlineData("重音", "rstyle")]
     [InlineData("多K", "keyn")]
     [InlineData("重排", "rebuild")]
+    [InlineData("上落", "dir")]
+    [InlineData("判定线在上", "dir")]
+    [InlineData("反向", "dir")]
     public void CommonWordsFindTheSetting(string word, string id)
     {
         // 同首页的匹配：标题和常见说法里含有这个词（简体中文界面）

@@ -23,6 +23,17 @@
     savePrefs();
     applyNoteStyle();
   });
+  // 音符方向：默认和游戏一致（游戏的下落面板可以改成从下往上，会话里的 notesUpward），这里也能临时换
+  function applyNoteDir() {
+    const doc = state.doc, chosen = prefs.noteDir;
+    state.upward = chosen === 'up' ? true : chosen === 'down' ? false : !!(doc && doc.notesUpward);
+  }
+  $('vDir').value = prefs.noteDir || 'game';
+  $('vDir').addEventListener('change', e => {
+    prefs.noteDir = e.target.value === 'game' ? null : e.target.value;
+    savePrefs();
+    applyNoteDir();
+  });
   $('vTrack').checked = prefs.track;
   $('trackCard').hidden = !prefs.track;
   $('vTrack').addEventListener('change', e => {
@@ -184,7 +195,7 @@
   })();
 
   // 别的文件要用的先挂上去：下面启动时就会用到
-  Object.assign(App, { applyNoteStyle, togglePanel, renderFilePanel, renderShortcuts, renderHeader });
+  Object.assign(App, { applyNoteStyle, applyNoteDir, togglePanel, renderFilePanel, renderShortcuts, renderHeader });
 
   // ---------- 开始 ----------
   langSelect.value = I18N.LANGUAGES.some(([c]) => c === pickLanguage()) ? pickLanguage() : 'en';

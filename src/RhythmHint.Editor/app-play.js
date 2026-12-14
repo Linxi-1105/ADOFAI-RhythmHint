@@ -65,7 +65,7 @@
 
   // ---------- 每一帧 ----------
   /**
-   * 框选拖到画布上下边缘时自动滚动（越靠边越快；谱面从上往下落，往上是往后）。只在暂停时滚，播放时谱面本来就在走。
+   * 框选拖到画布上下边缘时自动滚动（越靠边越快；谱面从上往下落，往上是往后；音符方向从下往上时往下是往后）。只在暂停时滚，播放时谱面本来就在走。
    * 框的起点按谱面时间记（box.t0），滚动后重新算出它在屏幕上的位置。
    */
   const BOX_EDGE = 56;
@@ -80,7 +80,7 @@
       const k = y < BOX_EDGE ? (BOX_EDGE - y) / BOX_EDGE : y > h - BOX_EDGE ? -(y - (h - BOX_EDGE)) / BOX_EDGE : 0;
       if (k) {
         const notes = state.doc.notes, speed = Math.sign(k) * Math.min(2, k * k) * 1400; // 像素每秒
-        const t = state.time + speed * dt / state.pxPerSec;
+        const t = state.time + (state.upward ? -1 : 1) * speed * dt / state.pxPerSec;
         state.timeTarget = null;
         state.time = Math.max(notes[0].time - 2, Math.min(Math.max(songEnd(), notes[notes.length - 1].time + 2), t));
       }
@@ -213,8 +213,8 @@
 
     // 视窗：外面压暗、框描边
     if (view.geom) {
-      const ta = view.timeAt(view.geom.bottom, state), tb = view.timeAt(view.geom.noteTop, state);
-      const x0 = X(ta), x1 = Math.max(x0 + 3, X(tb));
+      const t0 = view.timeAt(view.geom.bottom, state), t1 = view.timeAt(view.geom.noteTop, state); // 从下往上时上面是过去
+      const x0 = X(Math.min(t0, t1)), x1 = Math.max(x0 + 3, X(Math.max(t0, t1)));
       mg.fillStyle = 'rgba(13,14,16,0.55)';
       mg.fillRect(0, 0, x0, h);
       mg.fillRect(x1, 0, w - x1, h);

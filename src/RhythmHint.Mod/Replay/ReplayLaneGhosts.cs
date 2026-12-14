@@ -266,10 +266,9 @@ internal static class ReplayLaneGhosts
         {
             var r = (s.ArrowNotes ? ArrowSize * 0.42f : BallRadius) * l.Unit;
             var c = new Vector2(l.LaneCenter(lane), y);
-            if (tail > 0)
+            if (tail != 0) // 从下往上（上落式）时为负：尾巴在下方
             {
-                var t = (float)tail;
-                Painter.Border(new Rect(c.x - (r * 0.5f), y - t, r, t), line.WithAlpha(line.a * 0.6f), 1.2f * l.Scale, r * 0.5f);
+                Painter.Border(Painter.Span(c.x - (r * 0.5f), y, r, (float)tail), line.WithAlpha(line.a * 0.6f), 1.2f * l.Scale, r * 0.5f);
             }
 
             if (fill.a > 0)
@@ -285,10 +284,9 @@ internal static class ReplayLaneGhosts
         var x = l.LaneX(lane) + inset;
         var w = l.LaneWidth - (inset * 2);
         var h = BarHeight * l.Scale;
-        if (tail > 0)
+        if (tail != 0)
         {
-            var t = (float)tail;
-            Painter.Border(new Rect(x + (w * 0.25f), y - t, w * 0.5f, t), line.WithAlpha(line.a * 0.6f), 1.2f * l.Scale, 3 * l.Scale);
+            Painter.Border(Painter.Span(x + (w * 0.25f), y, w * 0.5f, (float)tail), line.WithAlpha(line.a * 0.6f), 1.2f * l.Scale, 3 * l.Scale);
         }
 
         var bar = new Rect(x, y - (h / 2), w, h); // 同 LaneView.DrawNotes：重叠式横条的中心在到点处（2026-12-09 起不再是下沿对齐）

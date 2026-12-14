@@ -359,8 +359,12 @@ internal sealed partial class SettingsWindow
         }
 
         var speed = TileRow(r, y + 38, 30, Lang.T("下落速度"), Mathf.Min(340, r.width * 0.7f));
+        // 音符方向 ↓ ↑（上落式，2026-12-14）：放在速度滑块左边
+        var arrows = new[] { "\u2193", "\u2191" };
+        var dirW = Ui.SegmentedWidth(arrows);
+        s.NotesUpward = _ui.Segmented("tileDir", new Rect(speed.x, speed.y, dirW, speed.height), arrows, s.NotesUpward ? 1 : 0) == 1;
         Label(new Rect(speed.xMax - 54, speed.y, 54, speed.height), Times(s.LaneSpeed), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
-        s.LaneSpeed = _ui.Slider("tileSpeed", new Rect(speed.x, speed.y, speed.width - 62, speed.height), s.LaneSpeed, 0.3f, 3f, 0.05f, Times, compact: true);
+        s.LaneSpeed = _ui.Slider("tileSpeed", new Rect(speed.x + dirW + 10, speed.y, speed.width - 72 - dirW, speed.height), s.LaneSpeed, 0.3f, 3f, 0.05f, Times, compact: true);
     }
 
     private void KeysTile(Settings s, Overlay overlay, Rect r)
@@ -480,6 +484,8 @@ internal sealed partial class SettingsWindow
     {
         new Entry("lanes", Category.Look, Lang.T("显示下落面板"), Lang.T("面板 轨道 下落 隐藏"), s => s.ShowLanes, (s, v) => s.ShowLanes = v),
         new Entry("pos", Category.Look, Lang.T("面板位置"), Lang.T("左边 右边 中间 位置 挡住"), Value: LanesSideName),
+        new Entry("dir", Category.Look, Lang.T("音符方向"), Lang.T("上落 下落 方向 反向 判定线在上 从下往上 从上往下 倒过来"),
+            Value: s => s.NotesUpward ? Lang.T("从下往上") : Lang.T("从上往下")),
         new Entry("style", Category.Look, Lang.T("音符样式"), Lang.T("横条 圆形 箭头 皮肤 外观"), Value: NoteStyleName),
         new Entry("speed", Category.Look, Lang.T("下落速度"), Lang.T("速度 流速 快 慢 看不清"), Value: s => Times(s.LaneSpeed)),
         new Entry("judgeline", Category.Look, Lang.T("判定线位置"), Lang.T("判定线 判定 位置 高度 上移 太低 按键框 接收器"), Value: s => Percent(s.JudgeLineRaise)),

@@ -385,8 +385,6 @@
   "只显示按轨道下落的音符。": "Shows only notes falling down lanes.",
   "仅太鼓条": "Taiko bar only",
   "只显示横向滚动的音符，遮挡画面最少。": "Shows only notes scrolling sideways. Covers the least of the game view.",
-  "选择面板位置与音符样式": "Choose panel position and note style",
-  "下落面板可放在屏幕左侧、中间或右侧；音符可显示为横条、圆形或箭头。": "The falling panel can be placed on the left, in the center or on the right of the screen. Notes can be shown as bars, circles or arrows.",
   "面板位于屏幕左侧，游戏画面让出相应区域。": "The panel sits on the left of the screen, and the game view makes room for it.",
   "面板位于屏幕中间，覆盖在游戏画面上方。": "The panel sits in the center of the screen and is drawn over the game view.",
   "面板位于屏幕右侧，游戏画面让出相应区域。": "The panel sits on the right of the screen, and the game view makes room for it.",
@@ -566,5 +564,16 @@
   "连打": "Streams",
   "一号 二号 主力 辅助 互换 键盘图 4K 6K 8K 多K 改键 食指 中指": "primary secondary swap keyboard diagram 4K 6K 8K change keys index middle",
   "节奏分界 分界 色带 三档 慢速 较快 极快 轮指 交替 单点 阈值": "rhythm thresholds boundary ruler three tiers slow fast very fast roll alternate tap threshold",
-  "刷新 重排 重算 没变化 不更新": "refresh re-plan recalculate no change not updating"
+  "刷新 重排 重算 没变化 不更新": "refresh re-plan recalculate no change not updating",
+  "选择面板位置、音符方向与样式": "Choose panel position, note direction and style",
+  "下落面板可放在屏幕左侧、中间或右侧；音符可向下落或向上升，并可显示为横条、圆形或箭头。": "The falling panel can be placed on the left, in the center or on the right of the screen. Notes can fall down or rise up, and can be shown as bars, circles or arrows.",
+  "音符方向": "Note direction",
+  "从上往下": "Top to bottom",
+  "从下往上": "Bottom to top",
+  "{0}，从下往上": "{0}, bottom to top",
+  "判定线与按键框在面板下方，音符自上而下移动。": "The judgment line and key boxes sit at the bottom of the panel, and notes move downward.",
+  "判定线与按键框在面板上方，音符自下而上移动。": "The judgment line and key boxes sit at the top of the panel, and notes move upward.",
+  "判定线与按键框自默认位置下移的距离，以面板高度的百分比表示。下移后音符的可见时间相应缩短。": "How far the judgment line and key boxes are lowered from their default position, as a percentage of the panel height. Lowering them shortens the time each note is visible.",
+  "在下落面板判定线下方显示判定文字，文字与颜色采用游戏的默认样式。": "Shows judgment text below the judgment line of the falling panel, in the game's default wording and colors.",
+  "上落 下落 方向 反向 判定线在上 从下往上 从上往下 倒过来": "upscroll downscroll direction reverse flip judgment line at top bottom to top top to bottom upside down"
 }

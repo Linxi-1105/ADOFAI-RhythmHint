@@ -276,7 +276,7 @@ internal sealed partial class SettingsWindow
 
     private void LookStep(Settings s)
     {
-        StepTitle(Lang.T("选择面板位置与音符样式"), Lang.T("下落面板可放在屏幕左侧、中间或右侧；音符可显示为横条、圆形或箭头。"));
+        StepTitle(Lang.T("选择面板位置、音符方向与样式"), Lang.T("下落面板可放在屏幕左侧、中间或右侧；音符可向下落或向上升，并可显示为横条、圆形或箭头。"));
         var a = ArtSettings(_artA, s, true, s.ShowTaiko, 0);
         var b = ArtSettings(_artB, s, true, s.ShowTaiko, 1);
         var c = ArtSettings(_artC, s, true, s.ShowTaiko, 2);
@@ -295,11 +295,25 @@ internal sealed partial class SettingsWindow
 
         _ui.Gap(14);
         var labels = SettingsArt.KeyLabels(s);
+        // 音符方向（上落式，2026-12-14）：两张卡片，插图照当前选的样式画
+        var dir = Options("wdir", new (string, string?, string, Action<Rect>?, bool)[]
+        {
+            (Lang.T("从上往下"), Lang.T("默认"), Lang.T("判定线与按键框在面板下方，音符自上而下移动。"),
+                r => SettingsArt.LanePreview(r, s.BallNotes, labels, s.ArrowNotes), !s.NotesUpward),
+            (Lang.T("从下往上"), null, Lang.T("判定线与按键框在面板上方，音符自下而上移动。"),
+                r => SettingsArt.LanePreview(r, s.BallNotes, labels, s.ArrowNotes, upward: true), s.NotesUpward),
+        }, 118, 0);
+        if (dir >= 0)
+        {
+            s.NotesUpward = dir == 1;
+        }
+
+        _ui.Gap(14);
         var style = Options("wstyle", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("横条"), Lang.T("默认"), Lang.T("音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels), !s.BallNotes && !s.ArrowNotes),
-            (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels), s.BallNotes),
-            (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true), s.ArrowNotes),
+            (Lang.T("横条"), Lang.T("默认"), Lang.T("音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, upward: s.NotesUpward), !s.BallNotes && !s.ArrowNotes),
+            (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels, upward: s.NotesUpward), s.BallNotes),
+            (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true, upward: s.NotesUpward), s.ArrowNotes),
         }, 118, 0);
         if (style >= 0)
         {
@@ -380,7 +394,7 @@ internal sealed partial class SettingsWindow
         _ui.Point = OverlayPart.Lanes;
         var lanes = Options("wlanespeed", Array.ConvertAll(presets, p =>
             ((string, string?, string, Action<Rect>?, bool))(Times(p), p == 1f ? Lang.T("默认") : null, string.Empty,
-                new Action<Rect>(r => SettingsArt.LanePreview(r, s.BallNotes, labels, s.ArrowNotes, p)), Mathf.Abs(s.LaneSpeed - p) < 0.001f)), 112);
+                new Action<Rect>(r => SettingsArt.LanePreview(r, s.BallNotes, labels, s.ArrowNotes, p, s.NotesUpward)), Mathf.Abs(s.LaneSpeed - p) < 0.001f)), 112);
         if (lanes >= 0)
         {
             s.LaneSpeed = presets[lanes];
@@ -438,7 +452,7 @@ internal sealed partial class SettingsWindow
             ("globe", Lang.T("界面语言"), LanguageName(s)),
             ("lanes", Lang.T("提示内容"), hints),
             ("layout", Lang.T("面板位置"), LanesSideName(s)),
-            ("palette", Lang.T("音符样式"), NoteStyleName(s)),
+            ("palette", Lang.T("音符样式"), s.NotesUpward ? Lang.T("{0}，从下往上", NoteStyleName(s)) : NoteStyleName(s)),
             ("keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K"),
             ("keyboard", Lang.T("键位"), KeyBindings.Display(s.KeyLabelsFor(count))),
             ("hand", Lang.T("惯用手"), s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),

@@ -309,6 +309,8 @@
   // 点音符、按 N、换关卡都会换一个新的 Set，自然就不是它了；直接按住没选中的多押拖，仍然只挪那个键
   let boxPicked = null;
   const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  // 时间往后走时谱面往哪边走：往下 1，音符方向从下往上时往上 -1（同 view.js 的 geom.dir）。拖动、滚轮都让谱面跟着手走
+  const flow = () => state.upward ? -1 : 1;
 
   canvas.addEventListener('mousedown', e => {
     if (!state.doc) return;
@@ -342,7 +344,7 @@
   window.addEventListener('mousemove', e => {
     if (!state.doc) return;
     const [x, y] = pos(e);
-    if (pan) { state.time = pan.time + (y - pan.y) / state.pxPerSec; player.seek(state.time); return; }
+    if (pan) { state.time = pan.time + flow() * (y - pan.y) / state.pxPerSec; player.seek(state.time); return; }
     if (drag) {
       if (!drag.moved && Math.abs(x - drag.x) < 6) return;
       drag.moved = true;
@@ -393,11 +395,11 @@
     if (e.ctrlKey) {
       const tCursor = view.timeAt(y, state);
       setZoom((state.zoomTarget || state.pxPerSec) * Math.exp(-e.deltaY * 0.0015), tCursor, y);
-    } else if (player.playing) {
-      seek(player.time() - e.deltaY / state.pxPerSec * 0.9);
+    } else if (player.playing) { // 往下滚谱面往上走（同网页滚动），两种音符方向都一样
+      seek(player.time() - flow() * e.deltaY / state.pxPerSec * 0.9);
     } else {
       const base = state.timeTarget !== null ? state.timeTarget : state.time;
-      seek(base - e.deltaY / state.pxPerSec * 0.9, true);
+      seek(base - flow() * e.deltaY / state.pxPerSec * 0.9, true);
     }
   }, { passive: false });
 
@@ -422,7 +424,7 @@
   function applyZoom(px) {
     state.pxPerSec = px;
     if (state.zoomAnchor && view.geom && !player.playing) {
-      state.time = state.zoomAnchor.time - (view.geom.playY - state.zoomAnchor.y) / px;
+      state.time = state.zoomAnchor.time - view.geom.dir * (view.geom.playY - state.zoomAnchor.y) / px; // 即 timeAt(anchor.y) 不变
       state.timeTarget = null;
     }
   }
@@ -436,7 +438,7 @@
   $('zoomFit').addEventListener('click', () => {
     if (!state.doc || !view.geom) return;
     const end = App.songEnd();
-    setZoom((view.geom.playY - view.geom.noteTop) / Math.max(1, end));
+    setZoom((view.geom.playY - view.geom.far) * view.geom.dir / Math.max(1, end)); // 判定线到音符出来那一边
     seek(0, true);
   });
 
@@ -524,7 +526,9 @@
     i = Math.max(0, Math.min(notes.length - 1, i));
     state.selection = new Set([i]);
     const n = notes[i];
-    if (!state.playing && (view.yAt(n.time, state) < view.geom.noteTop + 40 || view.yAt(n.time, state) > view.geom.playY)) seek(n.time - 0.4, true);
+    // 太远（离音符出来的那一边不到 40 像素）或已经过了判定线：滚到它前面一点
+    const geo = view.geom, y = view.yAt(n.time, state), far = geo.far + geo.dir * 40;
+    if (!state.playing && ((y - far) * geo.dir < 0 || (y - geo.playY) * geo.dir > 0)) seek(n.time - 0.4, true);
     renderInspector();
   }
 

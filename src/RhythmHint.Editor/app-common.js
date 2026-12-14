@@ -19,7 +19,7 @@
   const PREFS_KEY = 'rhythmhint.editor.prefs';
   const prefs = Object.assign({
     language: '', beats: true, wave: true, gaps: true, ghost: true, track: true, alternate: true, steady: true,
-    volume: 50, refScale: 50, noteStyle: null, hitsoundOn: true, pxPerSec: 240, speed: 1, songOffsets: {}, laneKeys: null, laneKeysByCount: null, autoNext: true, wayBackTold: false, trackZoom: 1, trackBig: false,
+    volume: 50, refScale: 50, noteStyle: null, noteDir: null, hitsoundOn: true, pxPerSec: 240, speed: 1, songOffsets: {}, laneKeys: null, laneKeysByCount: null, autoNext: true, wayBackTold: false, trackZoom: 1, trackBig: false,
   }, readJson(PREFS_KEY) || {});
   function readJson(key) {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } // 隐私模式下 localStorage 不可用：当作没有
@@ -47,7 +47,7 @@
     time: 0, pxPerSec: prefs.pxPerSec, playing: false,
     selection: new Set(), hover: null, preview: null,
     show: { beats: prefs.beats, wave: prefs.wave, gaps: prefs.gaps, ghost: prefs.ghost, alternate: prefs.alternate, steady: prefs.steady },
-    loop: { a: null, b: null, on: false }, flash: [], press: [], round: false, noteStyle: 'bar', box: null,
+    loop: { a: null, b: null, on: false }, flash: [], press: [], round: false, noteStyle: 'bar', upward: false, box: null,
     leftInset: 0, rightInset: 0, waveform: null, audioOffset: 0, hitsound: prefs.hitsoundOn, lastTime: 0, refScale: prefs.refScale / 100,
     timeTarget: null, zoomTarget: null, zoomAnchor: null, anims: new Map(), now: 0, seekWarned: false, refStart: 0,
   };
@@ -106,6 +106,7 @@
   // 下拉菜单用编辑器自己的样式（dropdown.js；原来的 select 留着，change 事件照旧）
   window.EditorDropdown.enhance(langSelect);
   window.EditorDropdown.enhance($('vStyle'));
+  window.EditorDropdown.enhance($('vDir'));
   window.EditorDropdown.enhance($('speed'));
   langSelect.addEventListener('change', () => { prefs.language = langSelect.value; savePrefs(); applyLanguage(langSelect.value); });
 

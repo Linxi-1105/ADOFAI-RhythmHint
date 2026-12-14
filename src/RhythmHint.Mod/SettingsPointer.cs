@@ -43,7 +43,9 @@ internal static class SettingsPointer
             OverlayPart.Lanes => (new Rect(l.PanelX, l.PanelY, l.PanelWidth, l.PanelHeight), Lang.T("下落面板")),
             OverlayPart.Keys => (KeysRect(l), Lang.T("按键框")),
             OverlayPart.JudgeLine => (HitBand(l, Mathf.Max(28, 36 * l.Scale)), Lang.T("判定线")),
-            OverlayPart.Judgments => (new Rect(l.PanelX, l.JudgeTop - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
+            OverlayPart.Judgments => (l.Upward // 从下往上时判定小字在判定处下方
+                ? new Rect(l.PanelX, l.KeysBottom + (8 * l.Scale), l.PanelWidth, 62 * l.Scale)
+                : new Rect(l.PanelX, l.JudgeTop - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
             OverlayPart.Taiko => (new Rect(0, l.BarY, Screen.width, l.StripHeight), Lang.T("太鼓条")),
             OverlayPart.Bpm => (new Rect(l.BoxX, l.BoxY, l.PanelWidth, l.RowHeight), Lang.T("BPM 与剩余时间")),
             _ => (GameArea(l, s), Lang.T("游戏画面")),

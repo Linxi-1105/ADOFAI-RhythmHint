@@ -114,6 +114,9 @@ public sealed class EditorSession
     /// <summary>游戏里用的是箭头音符（只加的字段，旧版编辑器不认、照 roundNotes 画）。编辑器的音符样式选与游戏一致时照它画箭头。</summary>
     public bool ArrowNotes { get; set; }
 
+    /// <summary>游戏里下落面板从下往上（上落式，只加的字段）。编辑器的音符方向选与游戏一致时照它翻转。</summary>
+    public bool NotesUpward { get; set; }
+
     public IReadOnlyList<string> KeyLabels { get; set; } = new[] { "D", "F", "J", "K" };
 
     public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
@@ -151,6 +154,8 @@ public sealed class EditorSession
             w.WriteValue(RoundNotes);
             w.WritePropertyName("arrowNotes");
             w.WriteValue(ArrowNotes);
+            w.WritePropertyName("notesUpward");
+            w.WriteValue(NotesUpward);
             Prop(w, "saveFolder", SaveFolder);
             Prop(w, "saveStartIn", SaveStartIn);
             WriteKeyed(w, new SessionVariant

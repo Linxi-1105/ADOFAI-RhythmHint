@@ -109,6 +109,7 @@ internal static class EditorLauncher
             ModVersion = Main.Mod.Info.Version,
             RoundNotes = settings.RoundNotes,
             ArrowNotes = settings.ArrowNotes,
+            NotesUpward = settings.NotesUpward,
             KeyLabels = main.KeyLabels,
             AdditionalReferences = main.AdditionalReferences,
             Variants = variants,

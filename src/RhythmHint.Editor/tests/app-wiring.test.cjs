@@ -75,6 +75,52 @@ test('every text, title and placeholder on the page is filled in and follows the
   assert.equal(h.el('undoBtn').title, '撤销（Ctrl+Z）');
 });
 
+test('the note direction follows the game, can be changed in the view panel and is remembered', () => {
+  // 游戏的下落面板可以改成从下往上（会话里的 notesUpward）；显示面板的「音符方向」默认与游戏一致
+  const up = session();
+  up.notesUpward = true;
+  const storage = new Map();
+  const h = boot({ session: up, storage, prefs: { wayBackTold: true } });
+  h.frames(2);
+  const { state, view } = h.ctx.EditorApp, dir = h.el('vDir');
+  assert.equal(dir.value, 'game');
+  assert.equal(state.upward, true, 'same as in the game');
+  assert.equal(view.geom.dir, -1);
+  dir.value = 'down';
+  dir.dispatch('change');
+  assert.equal(state.upward, false);
+  h.frames(1);
+  assert.equal(view.geom.dir, 1);
+  dir.value = 'up';
+  dir.dispatch('change');
+  assert.equal(state.upward, true);
+  h.frames(1);
+
+  // 往下滚：谱面往上走（同网页滚动），从下往上时就是往后
+  state.time = 5;
+  state.timeTarget = null;
+  h.el('chart').fire('wheel', { deltaY: 100, clientX: 10, clientY: 300, ctrlKey: false });
+  assert.ok(state.timeTarget > 5, String(state.timeTarget));
+
+  assert.equal(JSON.parse(storage.get('rhythmhint.editor.prefs')).noteDir, 'up');
+  dir.value = 'game';
+  dir.dispatch('change');
+  assert.equal(JSON.parse(storage.get('rhythmhint.editor.prefs')).noteDir, null);
+
+  // 加这一项之前的 Mod 导出的会话：从上往下；选了从下往上就记住，下次打开照旧
+  const old = session();
+  delete old.notesUpward;
+  const h2 = boot({ session: old, storage });
+  h2.frames(2);
+  assert.equal(h2.ctx.EditorApp.state.upward, false);
+  h2.el('vDir').value = 'up';
+  h2.el('vDir').dispatch('change');
+  assert.equal(h2.ctx.EditorApp.state.upward, true);
+  const h3 = boot({ session: old, storage });
+  assert.equal(h3.el('vDir').value, 'up');
+  assert.equal(h3.ctx.EditorApp.state.upward, true);
+});
+
 /** 参考排法「强弱拍 · 中」把单押都排在第 0 轨（和当前手序不一样）、「高力度」和当前手序一样的会话。 */
 function withAccent() {
   const s = session();

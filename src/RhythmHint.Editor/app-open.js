@@ -23,6 +23,7 @@
     for (const id of Object.keys(doc.refs)) state.show[id] = prefs[id] !== false;
     App.resetView();
     App.applyNoteStyle();
+    App.applyNoteDir();
     M.remember(doc); // 打开文件时文件名是在读出来之后才换的
     // 草稿按「历史」里的 Id 存；打开的是手序文件时按谱面签名加文件内容（两份不同的文件各有各的草稿）
     doc.draftKey = App.DRAFT_PREFIX + (doc.sessionId || M.fileDraftId(doc));

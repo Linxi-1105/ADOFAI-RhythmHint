@@ -50,20 +50,21 @@ internal static class SettingsArt
     /// </summary>
     /// <param name="arrow">画箭头样式（这时不看 round）。</param>
     /// <param name="speed">下落速度的倍数（向导的速度预设，按这个速度播放）。</param>
-    public static void LanePreview(Rect r, bool round, string[] labels, bool arrow = false, float speed = 1)
+    /// <param name="upward">从下往上（上落式）：判定处在上方，音符往上走。</param>
+    public static void LanePreview(Rect r, bool round, string[] labels, bool arrow = false, float speed = 1, bool upward = false)
     {
         Fill(r, Scene, 8);
         Glow(new Rect(r.x, r.y - (r.height * 0.3f), r.width, r.height * 1.3f), With(new Color(0.45f, 0.3f, 0.75f), 0.18f));
         var s = r.height / 270f;
         var w = 272 * s;
-        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s * speed, arrow: arrow);
+        LanePanel(new Rect(r.center.x - (w / 2), r.y, w, r.height), s, round, labels, 210 * s * speed, arrow: arrow, upward: upward);
     }
 
     /// <summary>
     /// 缩小的四轨面板，画法和 LaneView 一样：s 是相对 1080p 的缩放（面板宽 272×s），r 的高度就是面板高度，speed 是下落速度（像素 / 秒）。
     /// dim 小于 1 时音符压暗（编辑器示意两边的自动排法）；keys 为 false 时不画按键框；arrow 为 true 时画箭头样式（不看 round）。
     /// </summary>
-    public static void LanePanel(Rect r, float s, bool round, string[] labels, float speed, float dim = 1, bool keys = true, bool arrow = false)
+    public static void LanePanel(Rect r, float s, bool round, string[] labels, float speed, float dim = 1, bool keys = true, bool arrow = false, bool upward = false)
     {
         if (!Repaint || r.width <= 0 || r.height <= 0)
         {
@@ -75,7 +76,7 @@ internal static class SettingsArt
         GUI.BeginGroup(r);
         try
         {
-            DrawLanes(r.width, r.height, s, round || arrow, arrow, labels, speed, dim, keys, Time.unscaledTime);
+            DrawLanes(r.width, r.height, s, round || arrow, arrow, labels, speed, dim, keys, Time.unscaledTime, upward);
         }
         finally
         {
@@ -84,14 +85,32 @@ internal static class SettingsArt
         }
     }
 
-    /// <summary>判定处（横条、箭头接收器中心，圆形判定圈圆心）离面板顶多远：三种样式一样，同 LaneView（<see cref="JudgeLinePosition.Hit"/>，判定线位置按 0 画）。</summary>
-    private static float HitY(float h, float s) => h - ((JudgeLinePosition.CircleRadius + JudgeLinePosition.CircleGap) * s);
+    /// <summary>
+    /// 判定处（横条、箭头接收器中心，圆形判定圈圆心）离面板顶多远：三种样式一样，同 LaneView（<see cref="JudgeLinePosition.Hit"/>，判定线位置按 0 画）；
+    /// 从下往上时离面板顶边同样远。
+    /// </summary>
+    private static float HitY(float h, float s, bool upward = false) =>
+        upward ? (JudgeLinePosition.CircleRadius + JudgeLinePosition.CircleGap) * s : h - ((JudgeLinePosition.CircleRadius + JudgeLinePosition.CircleGap) * s);
 
-    private static void DrawLanes(float w, float h, float s, bool round, bool arrow, string[] labels, float speed, float dim, bool keys, float now)
+    /// <summary>接收器处的光柱：往音符来的方向淡出（speed 为负 = 从下往上）。</summary>
+    private static void Beam(float speed, float x, float hitY, float width, float length, Color c)
+    {
+        if (speed < 0)
+        {
+            Painter.FadeDown(new Rect(x, hitY, width, length), c);
+        }
+        else
+        {
+            Painter.FadeUp(new Rect(x, hitY - length, width, length), c);
+        }
+    }
+
+    private static void DrawLanes(float w, float h, float s, bool round, bool arrow, string[] labels, float speed, float dim, bool keys, float now, bool upward = false)
     {
         Color Dim(Color c) => dim >= 1 ? c : Color.Lerp(Painter.PanelColor, c, dim);
         var lane = w / 4;
-        var hitY = HitY(h, s);
+        var hitY = HitY(h, s, upward);
+        speed = upward ? -speed : speed; // 带方向：下面各处的「hitY - 时间 × speed」从下往上时画到判定处下方
         Painter.Rect(new Rect(0, 0, w, h), Painter.PanelColor);
 
         var sep = Mathf.Max(1, 2 * s);
@@ -164,13 +183,13 @@ internal static class SettingsArt
         {
             if (flash[i] > 0)
             {
-                Painter.FadeUp(new Rect(i * lane, hitY - glow, lane, glow), flashColor[i].WithAlpha(0.45f * flash[i]));
+                Beam(speed, i * lane, hitY, lane, glow, flashColor[i].WithAlpha(0.45f * flash[i]));
             }
         }
 
         foreach (var (l, _, color) in holds)
         {
-            Painter.FadeUp(new Rect(l * lane, hitY - glow, lane, glow), color.WithAlpha(0.28f + (0.12f * pulse)));
+            Beam(speed, l * lane, hitY, lane, glow, color.WithAlpha(0.28f + (0.12f * pulse)));
         }
 
         Painter.Rect(new Rect(0, hitY - s, w, Mathf.Max(1, 2 * s)), new Color(0.28f, 0.28f, 0.32f));
@@ -205,7 +224,7 @@ internal static class SettingsArt
 
                 if (size >= 7 && i < labels.Length)
                 {
-                    Painter.FitText(new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * s), box.width, size * 1.4f), labels[i], size, new Color(0.85f, 0.85f, 0.9f), true);
+                    Painter.FitText(new Rect(box.x, speed < 0 ? box.y - (OverlayLayout.BarLabelGap * s) - (size * 1.4f) : box.yMax + (OverlayLayout.BarLabelGap * s), box.width, size * 1.4f), labels[i], size, new Color(0.85f, 0.85f, 0.9f), true);
                 }
             }
         }
@@ -214,8 +233,8 @@ internal static class SettingsArt
         {
             var x = (l * lane) + inset;
             var tail = left * speed;
-            Painter.Rect(new Rect(x + (noteW * 0.25f), hitY - tail, noteW * 0.5f, tail), color.WithAlpha(0.85f), 3 * s);
-            Painter.Rect(new Rect(x + (noteW * 0.42f), hitY - tail, noteW * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * s);
+            Painter.Rect(Painter.Span(x + (noteW * 0.25f), hitY, noteW * 0.5f, tail), color.WithAlpha(0.85f), 3 * s);
+            Painter.Rect(Painter.Span(x + (noteW * 0.42f), hitY, noteW * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * s);
             var head = new Rect(x, hitY - (barH / 2), noteW, barH);
             Painter.Rect(head, Color.Lerp(color, Color.white, 0.35f * pulse), 4 * s);
             Painter.Border(head, Color.white, Mathf.Max(1, 2 * s), 4 * s);
@@ -225,7 +244,7 @@ internal static class SettingsArt
         foreach (var (time, lanes, hold) in Pattern)
         {
             var y = hitY - (Until(time, now) * speed);
-            if (y < -(hold * speed) - barH)
+            if (speed > 0 && y < -(hold * speed) - barH)
             {
                 continue;
             }
@@ -237,7 +256,7 @@ internal static class SettingsArt
                 if (hold > 0)
                 {
                     var tail = hold * speed;
-                    Painter.Rect(new Rect(x + (noteW * 0.25f), y - tail, noteW * 0.5f, tail), color.WithAlpha(0.6f), 3 * s);
+                    Painter.Rect(Painter.Span(x + (noteW * 0.25f), y, noteW * 0.5f, tail), color.WithAlpha(0.6f), 3 * s);
                 }
 
                 var bar = new Rect(x, y - (barH / 2), noteW, barH); // 中心在 y：到点时落进接收器
@@ -304,7 +323,7 @@ internal static class SettingsArt
         {
             var (_, lanes, hold) = Pattern[index];
             var y = hitY - (until * speed);
-            if (y < -(hold * speed) - ball)
+            if (speed > 0 && y < -(hold * speed) - ball)
             {
                 continue;
             }
@@ -381,7 +400,7 @@ internal static class SettingsArt
         {
             var (_, lanes, hold) = Pattern[index];
             var y = hitY - (until * speed);
-            if (y < -(hold * speed) - arrow)
+            if (speed > 0 && y < -(hold * speed) - arrow)
             {
                 continue;
             }
@@ -593,7 +612,7 @@ internal static class SettingsArt
                 Alpha = saved * lanesA;
                 if (lanesA > 0.01f)
                 {
-                    LanePanel(new Rect(lx, lanesTop, panelW, lanesH), k, s.BallNotes, KeyLabels(s), 1100 * k * 0.45f, arrow: s.ArrowNotes);
+                    LanePanel(new Rect(lx, lanesTop, panelW, lanesH), k, s.BallNotes, KeyLabels(s), 1100 * k * 0.45f, arrow: s.ArrowNotes, upward: s.NotesUpward);
                 }
             }
             finally

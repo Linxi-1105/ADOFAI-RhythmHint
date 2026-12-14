@@ -41,6 +41,25 @@ internal static class Painter
         GUI.DrawTexture(r, FadeUpTexture(), ScaleMode.StretchToFill, true, 0f, Fade(c), 0f, 0f);
     }
 
+    /// <summary>同 <see cref="FadeUp"/>，上下颠倒：上沿最亮、往下淡出（下落面板从下往上时，接收器处的光柱往下）。</summary>
+    public static void FadeDown(Rect r, Color c)
+    {
+        var saved = GUI.color;
+        GUI.color = Fade(c);
+        try
+        {
+            GUI.DrawTextureWithTexCoords(r, FadeUpTexture(), new Rect(0, 1, 1, -1), true);
+        }
+        finally
+        {
+            GUI.color = saved;
+        }
+    }
+
+    /// <summary>从 from 往前伸 length 的一段（length 为负时往下伸）：长按尾巴在两种音符方向下都能画成正高度的矩形。</summary>
+    public static Rect Span(float x, float from, float width, float length) =>
+        length >= 0 ? new Rect(x, from - length, width, length) : new Rect(x, from, width, -length);
+
     /// <summary>圆形柔光：中心最亮、往外按平方曲线淡出（圆形判定圈的命中光晕）。</summary>
     public static void Glow(Vector2 center, float radius, Color c)
     {

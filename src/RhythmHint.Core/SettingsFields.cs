@@ -48,6 +48,12 @@ public sealed partial class Settings
     /// </summary>
     public int NoteShape;
 
+    /// <summary>
+    /// 下落面板的音符从下往上移动、判定线和按键框在面板上方（上落式；2026-12-14 用户：玩家要上落式显示）。
+    /// 只加的字段：旧版不认识，照从上往下画。名字仍叫下落面板、下落速度。
+    /// </summary>
+    public bool NotesUpward;
+
     /// <summary>四轨画箭头（<see cref="NoteShape"/> = 1）。只读属性，不写进设置文件。</summary>
     public bool ArrowNotes => NoteShape == 1;
 
@@ -580,6 +586,7 @@ public sealed partial class Settings
         ShowLanes = d.ShowLanes;
         RoundNotes = d.RoundNotes;
         NoteShape = d.NoteShape;
+        NotesUpward = d.NotesUpward;
         ShowTaiko = d.ShowTaiko;
         LanesOnRight = d.LanesOnRight;
         LanesInCenter = d.LanesInCenter;

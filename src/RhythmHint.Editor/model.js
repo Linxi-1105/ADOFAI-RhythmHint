@@ -126,7 +126,7 @@
 
   function emptyExtras() {
     return { keyLabels: ['D', 'F', 'J', 'K'], keyChoices: [], refs: Object.create(null), beats: [], tempo: [], path: [], fx: null,
-      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, arrowNotes: false, sessionId: '', hitSound: '', fromGame: false, level: false };
+      audio: null, fileName: '', saveFolder: '', saveStartIn: '', usedFile: '', language: '', roundNotes: false, arrowNotes: false, notesUpward: false, sessionId: '', hitSound: '', fromGame: false, level: false };
   }
 
   /**
@@ -224,7 +224,7 @@
     }));
   }
 
-  /** 这台电脑上的游戏的设置，和哪一关无关：手序存到哪里、音符画成什么样。打开别人分享的手序文件时也照它（fromFileText）。 */
+  /** 这台电脑上的游戏的设置，和哪一关无关：手序存到哪里、音符画成什么样、往哪个方向走。打开别人分享的手序文件时也照它（fromFileText）。 */
   function gameData(s) {
     return {
       saveFolder: typeof s.saveFolder === 'string' ? s.saveFolder : '',
@@ -232,6 +232,7 @@
       saveStartIn: s.saveStartIn === 'documents' ? 'documents' : '',
       roundNotes: s.roundNotes === true,
       arrowNotes: s.arrowNotes === true, // 游戏用箭头音符（2.0.0 起的 Mod 才写，旧会话没有就照 roundNotes）
+      notesUpward: s.notesUpward === true, // 游戏的下落面板从下往上走（上落式）；旧会话没有这一项，照从上往下
     };
   }
 

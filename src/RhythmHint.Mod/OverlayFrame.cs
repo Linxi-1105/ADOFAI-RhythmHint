@@ -265,7 +265,10 @@ internal readonly struct OverlayLayout
             + ((1 - pose.Bpm) * pose.Taiko * (PanelWidth + 8) * ((2 * pose.Right) - 1)));
         // 判定处：三种样式一样，默认离面板底边一个判定圈（横条 2026-12-09 改成重叠式后统一），
         // 设置里的判定线位置（2.0.0，Issue #2）再往上抬面板高度的一个比例
-        HitY = PanelY + PanelHeight - JudgeLinePosition.Hit(PanelHeight, Scale, Unit, s.JudgeLineRaise);
+        // 从下往上（上落式，2026-12-14 用户）：判定处离面板顶边（BPM 框、太鼓条下面）同样远，判定线位置往下移
+        Upward = s.NotesUpward;
+        var fromEdge = JudgeLinePosition.Hit(PanelHeight, Scale, Unit, s.JudgeLineRaise);
+        HitY = Upward ? PanelY + fromEdge : PanelY + PanelHeight - fromEdge;
         if (s.BallNotes || s.ArrowNotes)
         {
             JudgeTop = HitY - (JudgeLinePosition.CircleRadius * Unit);
@@ -273,8 +276,10 @@ internal readonly struct OverlayLayout
         }
         else
         {
-            JudgeTop = HitY - (BarReceptorHeight * Scale / 2);
-            KeysBottom = HitY + (BarReceptorHeight * Scale / 2) + (BarLabelGap * Scale) + (BarLabelSize * Unit * 1.4f);
+            // 横条的键名写在接收器下面；从下往上时写在上面（判定提示在判定线下方，不挡键名）
+            var labels = (BarLabelGap * Scale) + (BarLabelSize * Unit * 1.4f);
+            JudgeTop = HitY - (BarReceptorHeight * Scale / 2) - (Upward ? labels : 0);
+            KeysBottom = HitY + (BarReceptorHeight * Scale / 2) + (Upward ? 0 : labels);
         }
     }
 
@@ -357,10 +362,13 @@ internal readonly struct OverlayLayout
     /// </summary>
     public float HitY { get; }
 
-    /// <summary>判定处最上沿（屏幕 y）：横条是接收器上沿，圆形、箭头是判定圈上沿。判定小字、悬停描边从这里往上量。</summary>
+    /// <summary>音符从下往上（上落式，<see cref="Settings.NotesUpward"/>）：判定处在面板上方，判定提示写在判定处下面。</summary>
+    public bool Upward { get; }
+
+    /// <summary>判定处最上沿（屏幕 y）：横条是接收器上沿（从下往上时到接收器上面的键名为止），圆形、箭头是判定圈上沿。判定小字（从上往下时）、悬停描边从这里往上量。</summary>
     public float JudgeTop { get; }
 
-    /// <summary>按键框那一排的下沿（屏幕 y）：横条到接收器下面的键名为止，圆形、箭头是判定圈下沿。悬停描边用。</summary>
+    /// <summary>按键框那一排的下沿（屏幕 y）：横条到接收器下面的键名为止（从下往上时是接收器下沿），圆形、箭头是判定圈下沿。悬停描边、从下往上时的判定小字用。</summary>
     public float KeysBottom { get; }
 
     public float LaneX(int lane) => Padding + (lane * LaneWidth);

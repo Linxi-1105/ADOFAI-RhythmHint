@@ -54,7 +54,10 @@ internal static class BallSkin
     public static void HoldBody(float x, float headY, float endY, float r, Color color, float rim)
     {
         var w = 2 * (r - (rim / 2));
-        var body = new Rect(x - (w / 2), endY - (w / 2), w, headY - endY + (w / 2));
+        // 尾巴在头的上方（从上往下）或下方（从下往上，上落式）：圆头都在尾巴那一端
+        var body = endY <= headY
+            ? new Rect(x - (w / 2), endY - (w / 2), w, headY - endY + (w / 2))
+            : new Rect(x - (w / 2), headY, w, endY - headY + (w / 2));
         var radius = Mathf.Min(body.width, body.height) / 2; // 很短的长按（快松开时）高度不到宽度，圆角不能超过一半高
         Painter.Rect(body, Color.Lerp(color, Painter.PanelColor, 0.55f), radius);
         Painter.Border(body, color, rim, radius);

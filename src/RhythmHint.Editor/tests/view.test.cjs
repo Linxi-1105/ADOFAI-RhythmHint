@@ -148,3 +148,66 @@ test('switching key counts eases the lane width instead of jumping', () => {
   assert.equal(after.lane, Math.floor(after.lane), 'it settles on the normal whole-pixel lane width');
   assert.equal(view.keySwitch, null);
 });
+
+test('notes can run upward like the game: the judge line near the top and the future below it', () => {
+  // 游戏的下落面板可以改成从下往上（上落式）：编辑器的音符方向选与游戏一致或从下往上时整个上下翻过来
+  const doc = makeDoc(100, 4);
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.resize();
+  view.setDoc(doc);
+  const down = stateAt(doc, 10);
+  view.draw(down);
+  const before = view.geom;
+  assert.equal(before.dir, 1);
+  assert.ok(view.yAt(11, down) < before.playY, 'top to bottom: the future is above the judge line');
+
+  const state = Object.assign(stateAt(doc, 10), { upward: true });
+  view.draw(state);
+  const geo = view.geom;
+  assert.equal(geo.dir, -1);
+  assert.ok(geo.playY < view.h / 2 && geo.playY > geo.noteTop, 'the receptors sit just under the column titles');
+  assert.ok(view.yAt(11, state) > geo.playY, 'the future is below the judge line');
+  assert.ok(view.yAt(9, state) < geo.playY, 'the past is above it');
+  for (const t of [8.5, 10, 12.25]) assert.ok(Math.abs(view.timeAt(view.yAt(t, state), state) - t) < 1e-9, String(t));
+  assert.equal(geo.bottom, before.bottom, 'the panel keeps its size');
+  assert.ok(Math.abs((geo.bottom - geo.playY) - (before.playY - before.noteTop)) < 1e-9, 'the same stretch of the future is in view');
+  const lane = k => geo.main.lanesX + (k + 0.5) * geo.lane;
+  assert.equal(view.hit(lane(0), geo.playY + 240, state).note.id, 44, 'the note at 11 s is one second below the judge line');
+  const empty = view.hit(lane(3), geo.playY + 264, state);
+  assert.equal(empty.kind, 'empty');
+  assert.ok(Math.abs(empty.time - 11.1) < 1e-9);
+});
+
+test('drawn upward: holds trail below the head, key names sit above the receptors, the side columns keep their labels', () => {
+  const doc = makeDoc(100, 4);
+  doc.notes[44].lanes = [[0, 0.5]]; // 11 秒处的长按
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.resize();
+  view.setDoc(doc);
+  const run = upward => {
+    const state = Object.assign(stateAt(doc, 10), { upward, playing: false }), texts = [], holds = [];
+    view.g.fillText = (text, x, y) => texts.push({ text, x, y });
+    view.gameHold = function (x, lw, s, y, y1, color) {
+      if (x >= this.geom.main.x && x < this.geom.main.x + this.geom.main.w) holds.push([y, y1]);
+      return globalThis.ChartView.prototype.gameHold.call(this, x, lw, s, y, y1, color);
+    };
+    view.draw(state);
+    const geo = view.geom, at = x => texts.filter(t => t.x === x).length;
+    return { state, geo, holds, keys: texts.filter(t => doc.keyLabels.includes(t.text)), ruler: at(geo.ruler.x + geo.ruler.w - 10), gaps: at(geo.gaps.x + 12) };
+  };
+  const down = run(false), up = run(true);
+  assert.equal(down.holds.length, 1);
+  assert.ok(down.holds[0][1] < down.holds[0][0], 'top to bottom: the tail is above the head');
+  assert.equal(up.holds.length, 1);
+  assert.ok(up.holds[0][1] > up.holds[0][0], 'bottom to top: the tail is below the head');
+  assert.equal(down.keys.length, 4);
+  assert.ok(down.keys.every(k => k.y > down.geo.playY));
+  assert.equal(up.keys.length, 4);
+  assert.ok(up.keys.every(k => k.y < up.geo.playY && k.y > up.geo.noteTop - 6), 'key names above the receptors, below the titles');
+  assert.ok(up.ruler >= 4 && Math.abs(up.ruler - down.ruler) <= 2, `bar numbers ${down.ruler} / ${up.ruler}`);
+  assert.ok(up.gaps > 5 && Math.abs(up.gaps - down.gaps) <= 2, `gap labels ${down.gaps} / ${up.gaps}`);
+
+  // 框选：框住判定线下面 5 到 245 像素，就是之后 0.02 到 1.02 秒
+  const box = { x0: up.geo.main.x, x1: up.geo.main.x + up.geo.main.w, y0: up.geo.playY + 245, y1: up.geo.playY + 5 };
+  assert.deepEqual(view.notesInBox(box, up.state), [41, 42, 43, 44]);
+});

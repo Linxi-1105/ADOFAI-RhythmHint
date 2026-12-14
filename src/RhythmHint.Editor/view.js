@@ -1,4 +1,5 @@
-/* 手序编辑器的谱面画布：时间从下往上走，判定线在下面（和游戏里音符往下落一样）。
+/* 手序编辑器的谱面画布：时间从下往上走，判定线在下面（和游戏里音符往下落一样）；
+ * 音符方向选从下往上（同游戏的上落式，state.upward）时整个上下翻过来：判定线在上面、音符从下面上来，标题行仍在最上面。
  * 中间是当前手序，右边是已打开的参考（与当前手序相同处压暗），
  * 中间那列的音符和判定处（横条和箭头的接收器、圆形的判定圈）照游戏里画；左边是小节号和波形，右边是两下之间的间隔。
  * 只负责画和点中了什么，改动由 app.js 做。 */
@@ -118,10 +119,14 @@
       const total = ruler + wave + mainW + gaps + refs * refW;
       let x = Math.max(left + 12, left + (right - left - total) / 2);
       const style = state.noteStyle || (state.round ? 'round' : 'bar'); // 横条、圆形、箭头（app.js 的 applyNoteStyle）
-      const g = { lane, refLane, keys, top: 14, header: 40, playY: this.h - 150, s: lane / 68, sr: refLane / 68, round: style === 'round', arrow: style === 'arrow' };
+      const up = !!state.upward;
+      const g = { lane, refLane, keys, top: 14, header: 40, s: lane / 68, sr: refLane / 68, round: style === 'round', arrow: style === 'arrow', up, dir: up ? -1 : 1 };
       g.noteTop = g.top + g.header + 6;
-      // 游戏里（1080p）轨道宽 68：判定处离面板底边 47（判定圈半径 29、下面留 18），横条（重叠式）的接收器中心也在这里
-      g.bottom = g.playY + 47 * g.s;
+      // 游戏里（1080p）轨道宽 68：判定处离面板底边 47（判定圈半径 29、下面留 18），横条（重叠式）的接收器中心也在这里。
+      // 从下往上时判定处离面板顶边（标题行下面）47，面板上下的范围不变；dir 是时间往后走时音符在画面上往哪边走（往下 1、往上 -1）
+      g.playY = up ? g.noteTop + 47 * g.s : this.h - 150;
+      g.bottom = this.h - 150 + 47 * g.s;
+      g.far = up ? g.bottom : g.noteTop; // 音符从哪边出来
       g.frame = { x, w: total };
       g.references = [];
       const addReference = id => { g.references.push({ id, x, w: refW, lanesX: x + refPad }); x += refW; };
@@ -153,8 +158,8 @@
       return (sw.width + (target * keys - sw.width) * sw.ease) / keys;
     }
 
-    yAt(t, state) { return this.geom.playY - (t - state.time) * state.pxPerSec; }
-    timeAt(y, state) { return state.time + (this.geom.playY - y) / state.pxPerSec; }
+    yAt(t, state) { return this.geom.playY - this.geom.dir * (t - state.time) * state.pxPerSec; }
+    timeAt(y, state) { return state.time + this.geom.dir * (this.geom.playY - y) / state.pxPerSec; }
 
     laneAt(x) {
       const g = this.geom;
@@ -193,7 +198,8 @@
       this.drawDots(state);
       if (!this.doc) return;
       const geo = this.layout(state);
-      const t0 = this.timeAt(geo.bottom + 20, state), t1 = this.timeAt(geo.noteTop - 20, state);
+      const ta = this.timeAt(geo.bottom + 20, state), tb = this.timeAt(geo.noteTop - 20, state); // 从下往上时上面是过去
+      const t0 = Math.min(ta, tb), t1 = Math.max(ta, tb);
 
       this.drawFrame(state);
       for (const col of geo.references) this.drawReference(col, col.id, state, t0, t1);
@@ -214,7 +220,8 @@
       const dots = this.dotTile();
       if (!dots) return;
       const g = this.g, step = DOT_STEP, k = dots.scale;
-      const x0 = state.leftInset % step, y0 = ((state.time * state.pxPerSec) % step + step) % step;
+      const dir = state.upward ? -1 : 1; // 点阵和音符往同一边走
+      const x0 = state.leftInset % step, y0 = ((dir * state.time * state.pxPerSec) % step + step) % step;
       g.save();
       g.translate(x0, y0); // 图块的原点就是一个点
       g.scale(k, k);
@@ -335,12 +342,16 @@
       return { x: bx, y: y - h / 2, w, h, round: false, s };
     }
 
-    /** 游戏里的长按尾巴（横条：半宽、六成透明；圆形：和球一样宽的胶囊；箭头：比箭头窄的胶囊，半宽 19）。 */
+    /**
+     * 游戏里的长按尾巴（横条：半宽、六成透明；圆形：和球一样宽的胶囊；箭头：比箭头窄的胶囊，半宽 19）。
+     * y 是头、y1 是尾：从上往下时尾巴在头的上面，从下往上时在下面。
+     */
     gameHold(x, lw, s, y, y1, color) {
       const g = this.g;
       if (this.geom.round || this.geom.arrow) {
         const r = (this.geom.arrow ? 19 : 25) * s, rim = Math.max(1, 3 * s), w = 2 * (r - rim / 2), cx = x + lw / 2;
-        const top = y1 - w / 2, h = y - top, radius = Math.min(w, h) / 2;
+        // 胶囊的圆头包住尾巴那一端
+        const top = y1 < y ? y1 - w / 2 : y, h = (y1 < y ? y : y1 + w / 2) - top, radius = Math.min(w, h) / 2;
         roundRect(g, cx - w / 2, top, w, h, radius);
         g.fillStyle = mixColor(color, GAME.panel, 0.55);
         g.fill();
@@ -352,7 +363,7 @@
       }
       const inset = 6 * s, w = lw - inset * 2, alpha = g.globalAlpha;
       g.globalAlpha = alpha * 0.6;
-      roundRect(g, x + inset + w * 0.25, y1, w * 0.5, y - y1, 3 * s);
+      roundRect(g, x + inset + w * 0.25, Math.min(y, y1), w * 0.5, Math.abs(y - y1), 3 * s);
       g.fillStyle = color;
       g.fill();
       g.globalAlpha = alpha;
@@ -387,18 +398,19 @@
       if (loop.a === null && loop.b === null) return;
       const g = this.g, geo = this.geom;
       const a = loop.a !== null ? loop.a : -1e9, b = loop.b !== null ? loop.b : 1e9;
-      const y1 = this.yAt(a, state), y0 = this.yAt(b, state);
+      const ya = this.yAt(a, state), yb = this.yAt(b, state), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
       g.fillStyle = loop.on ? 'rgba(245,120,41,0.08)' : 'rgba(255,255,255,0.03)';
       g.fillRect(col.lanesX, Math.max(geo.noteTop - 6, y0), width, Math.min(geo.bottom, y1) - Math.max(geo.noteTop - 6, y0));
     }
 
     /**
-     * 音符画到哪里为止：横条到接收器下沿（高 24 × s 的一半），过了判定处的横条不盖住下面的键名
-     * （游戏里按到就消失，编辑器暂停时刚过去的音符还在）；圆形样式落进判定圈，画到面板底。
+     * 音符画在哪一段里（[上沿, 下沿]）：横条过了判定处只画到接收器的外沿（高 24 × s 的一半），不盖住接收器外侧的键名
+     * （游戏里按到就消失，编辑器暂停时刚过去的音符还在）；圆形、箭头样式落进判定圈，画到面板边上。从下往上时整个翻过来。
      */
-    clipBottom(s) {
-      const geo = this.geom;
-      return geo.round || geo.arrow ? geo.bottom : geo.playY + 12 * s;
+    noteClip(s) {
+      const geo = this.geom, whole = geo.round || geo.arrow;
+      if (geo.up) return [whole ? geo.noteTop - 6 : geo.playY - 12 * s, geo.bottom];
+      return [geo.noteTop - 6, whole ? geo.bottom : geo.playY + 12 * s];
     }
 
     /** 编辑器自己的标记画在音符外面一圈：选中（白色、轻轻呼吸）、连按（红）、自动补齐（黄虚线）。 */
@@ -421,11 +433,11 @@
       const g = this.g, geo = this.geom, lw = geo.refLane, s = geo.sr;
       const { rows, maxHold } = this.referenceTracks.get(which);
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
-      // 和中间一样：横条画到接收器下沿为止，圆形样式落进判定圈、画到面板底
-      const clipBottom = this.clipBottom(s);
+      // 和中间一样：横条画到接收器外沿为止，圆形样式落进判定圈、画到面板边上
+      const [clipTop, clipBottom] = this.noteClip(s);
       g.save();
       g.beginPath();
-      g.rect(col.x, geo.noteTop - 6, col.w, clipBottom - geo.noteTop + 6);
+      g.rect(col.x, clipTop, col.w, clipBottom - clipTop);
       g.clip();
       for (let i = this.firstVisible(t0 - maxHold, rows); i < rows.length && rows[i].time <= t1; i++) {
         const r = rows[i], n = this.currentByTile.get(r.tile);
@@ -451,26 +463,26 @@
       const g = this.g, geo = this.geom, doc = this.doc, lw = geo.lane, col = geo.main, s = geo.s, width = lw * geo.keys;
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
 
-      // 判定处：横条样式先画命中光柱（从接收器往上淡出）再画接收器，圆形样式是判定圈，箭头样式是空心箭头接收器；音符压在上面（同游戏）
+      // 判定处：横条样式先画命中光柱（从接收器往音符来的方向淡出）再画接收器，圆形样式是判定圈，箭头样式是空心箭头接收器；音符压在上面（同游戏）
       if (geo.arrow) this.drawArrowReceptors(state);
       else if (!geo.round) {
         for (let lane = 0; lane < geo.keys; lane++) {
           const f = state.flash[lane], a = f ? 1 - (state.now - f.t) / FLASH_MS : 0;
           if (a <= 0) continue;
-          const h = 200 * s, grad = g.createLinearGradient(0, geo.playY, 0, geo.playY - h);
+          const h = 200 * s, tip = geo.playY - geo.dir * h, grad = g.createLinearGradient(0, geo.playY, 0, tip);
           grad.addColorStop(0, mixAlpha(f.color, 0.45 * a));
           grad.addColorStop(1, mixAlpha(f.color, 0));
           g.fillStyle = grad;
-          g.fillRect(col.lanesX + lane * lw, geo.playY - h, lw, h);
+          g.fillRect(col.lanesX + lane * lw, Math.min(geo.playY, tip), lw, h);
         }
         this.drawBarReceptors(state);
       } else this.drawJudgeCircles(state);
 
-      // 音符：横条落进接收器、画到接收器下沿为止，圆形样式落进判定圈、画到面板底
-      const clipBottom = this.clipBottom(s);
+      // 音符：横条落进接收器、画到接收器外沿为止，圆形样式落进判定圈、画到面板边上
+      const [clipTop, clipBottom] = this.noteClip(s);
       g.save();
       g.beginPath();
-      g.rect(col.x, geo.noteTop - 6, col.w, clipBottom - geo.noteTop + 6);
+      g.rect(col.x, clipTop, col.w, clipBottom - clipTop);
       g.clip();
 
       const heads = [];
@@ -558,7 +570,7 @@
 
     /**
      * 横条样式的判定处（重叠式，同游戏 LaneView.DrawBarReceptors）：一条细线串起各条轨道的接收器，
-     * 接收器是比横条宽 6、高 8 的同形框（深色底、灰色描边），横条中心到点时落在框中心；键名写在框下面。
+     * 接收器是比横条宽 6、高 8 的同形框（深色底、灰色描边），横条中心到点时落在框中心；键名写在框下面（从下往上时写在上面）。
      * 播放时命中染上音符颜色、描边往外扩一下，编辑时按轨道键亮一下（底色变亮、描边变白）。
      */
     drawBarReceptors(state) {
@@ -594,7 +606,7 @@
         g.font = '700 ' + size + 'px ' + FONT;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(labels[lane] || String(lane + 1), x + w / 2, y + h + 2 * s + size * 0.7, w - 2);
+        g.fillText(labels[lane] || String(lane + 1), x + w / 2, geo.up ? y - 2 * s - size * 0.7 : y + h + 2 * s + size * 0.7, w - 2);
       }
     }
 
@@ -690,7 +702,8 @@
       g.clip();
       g.textAlign = 'right';
       g.textBaseline = 'middle';
-      let measure = 0, lastY = Infinity;
+      const dir = geo.dir; // 越往后越往上（从上往下）或越往下（从下往上）
+      let measure = 0, lastY = dir * Infinity;
       for (const b of doc.beats) {
         if (b.measure) measure++;
         if (b.time < t0 || !b.measure) continue;
@@ -698,7 +711,7 @@
         const y = this.yAt(b.time, state);
         g.fillStyle = 'rgba(255,255,255,0.08)';
         g.fillRect(col.x + col.w - 6, y - 0.5, 6, 1);
-        if (lastY - y < 30) continue;
+        if ((lastY - y) * dir < 30) continue;
         lastY = y;
         g.fillStyle = COLORS.text2;
         g.font = '600 11px ' + MONO;
@@ -748,7 +761,7 @@
         let v = 0;
         for (let k = 0; k < step && i + k < audio.peaks.length; k++) v = Math.max(v, audio.peaks[i + k]);
         const w = (v / 255) * half;
-        g.fillStyle = y > geo.playY ? 'rgba(245,120,41,0.5)' : 'rgba(170,180,200,0.32)';
+        g.fillStyle = (y - geo.playY) * geo.dir > 0 ? 'rgba(245,120,41,0.5)' : 'rgba(170,180,200,0.32)'; // 判定线另一边（已经过去的）染橙色
         g.fillRect(cx - w, y, w * 2, 1.5);
       }
       g.restore();
@@ -762,13 +775,14 @@
       g.clip();
       g.textAlign = 'left';
       g.textBaseline = 'middle';
-      let lastY = Infinity;
+      const dir = geo.dir; // 后一个音符在前一个的上面（从上往下）或下面（从下往上）
+      let lastY = dir * Infinity;
       for (let i = Math.max(1, this.firstVisible(t0)); i < doc.notes.length && doc.notes[i - 1].time <= t1; i++) {
         const a = doc.notes[i - 1], b = doc.notes[i];
-        const ya = this.yAt(a.time, state), yb = this.yAt(b.time, state);
-        if (ya - yb < 13) continue;
+        const ya = this.yAt(a.time, state), yb = this.yAt(b.time, state), span = (ya - yb) * dir;
+        if (span < 13) continue;
         const y = (ya + yb) / 2;
-        if (lastY - y < 13) continue;
+        if ((lastY - y) * dir < 13) continue;
         lastY = y;
         const gap = b.start - a.start;
         g.fillStyle = COLORS.text3;
@@ -776,7 +790,7 @@
         const value = model.noteValue(doc, b.start, gap);
         g.fillText(Math.round(gap * 1000) + (value ? ' · ' + value : ''), col.x + 12, y);
         g.fillStyle = 'rgba(255,255,255,0.09)';
-        g.fillRect(col.x + 5, yb + 3, 1, ya - yb - 6);
+        g.fillRect(col.x + 5, Math.min(ya, yb) + 3, 1, span - 6);
       }
       g.restore();
     }
@@ -818,7 +832,7 @@
     notesInBox(box, state) {
       const geo = this.geom, doc = this.doc;
       const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
-      const ta = this.timeAt(Math.max(box.y0, box.y1), state), tb = this.timeAt(Math.min(box.y0, box.y1), state);
+      const t0 = this.timeAt(box.y0, state), t1 = this.timeAt(box.y1, state), ta = Math.min(t0, t1), tb = Math.max(t0, t1);
       const out = [];
       for (let i = this.firstVisible(ta); i < doc.notes.length && doc.notes[i].time <= tb; i++) {
         const n = doc.notes[i];

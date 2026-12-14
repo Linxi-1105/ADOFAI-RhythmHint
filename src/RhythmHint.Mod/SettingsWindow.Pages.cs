@@ -16,7 +16,7 @@ internal sealed partial class SettingsWindow
     // ---------- 显示 ----------
 
     /// <summary>
-    /// 显示：左边下落面板（开关、位置、音符样式、下落速度、判定线位置、判定提示），右边太鼓条与 BPM 框、尺寸，两列底边对齐；
+    /// 显示：左边下落面板（开关、位置、音符方向、音符样式、下落速度、判定线位置、判定提示），右边太鼓条与 BPM 框、尺寸，两列底边对齐；
     /// 不常调的（完美判定、多押数字、实际 BPM、自适应画幅、两种不透明度）在「更多设置」。每一行悬停时在后方描出它改的那一块。
     /// </summary>
     private void LookPage(Settings s)
@@ -30,14 +30,16 @@ internal sealed partial class SettingsWindow
         var side = _ui.Choice("pos", "layout", Lang.T("面板位置"), null, s.LanesInCenter ? 1 : s.LanesOnRight ? 2 : 0, Lang.T("左边"), Lang.T("中间"), Lang.T("右边"));
         s.LanesInCenter = side == 1;
         s.LanesOnRight = side == 2;
+        // 从下往上（上落式，2026-12-14 玩家要）：判定线、按键框移到面板上方（BPM 框下面），下面的样式插图跟着翻过来
+        s.NotesUpward = _ui.Choice("dir", "fall", Lang.T("音符方向"), null, s.NotesUpward, Lang.T("从上往下"), Lang.T("从下往上"));
 
         // 音符样式三张卡片（2026-12-08 加箭头）。箭头存在 NoteShape：选横条、圆形时清回 0，RoundNotes 照旧（旧版只认它）
         _ui.Gap(6);
         var style = Options("style", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("横条"), null, Lang.T("音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels), !s.BallNotes && !s.ArrowNotes),
-            (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels), s.BallNotes),
-            (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true), s.ArrowNotes),
+            (Lang.T("横条"), null, Lang.T("音符为横条，按键框为略大一圈的同形框。横条与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, upward: s.NotesUpward), !s.BallNotes && !s.ArrowNotes),
+            (Lang.T("圆形"), null, Lang.T("音符与太鼓条一致为圆球，按键框为判定圈。"), r => SettingsArt.LanePreview(r, true, labels, upward: s.NotesUpward), s.BallNotes),
+            (Lang.T("箭头"), null, Lang.T("音符为箭头，按键框为空心箭头。箭头与按键框重合时按下。"), r => SettingsArt.LanePreview(r, false, labels, arrow: true, upward: s.NotesUpward), s.ArrowNotes),
         }, 112);
         switch (style)
         {
@@ -59,7 +61,8 @@ internal sealed partial class SettingsWindow
         // 判定线位置（2.0.0，GitHub Issue #2）：连同按键框、判定圈、接收器往上抬，按面板高度的比例存（JudgeLineRaise，0 = 原来的位置）
         _ui.Point = OverlayPart.JudgeLine;
         s.JudgeLineRaise = _ui.Slider("judgeline", "layout", Lang.T("判定线位置"),
-            Lang.T("判定线与按键框自默认位置上移的距离，以面板高度的百分比表示。上移后音符的可见时间相应缩短。"),
+            s.NotesUpward ? Lang.T("判定线与按键框自默认位置下移的距离，以面板高度的百分比表示。下移后音符的可见时间相应缩短。")
+                : Lang.T("判定线与按键框自默认位置上移的距离，以面板高度的百分比表示。上移后音符的可见时间相应缩短。"),
             s.JudgeLineRaise, 0f, JudgeLinePosition.MaxRaise, 0.01f, Percent);
         _ui.Point = OverlayPart.Judgments;
         JudgmentChoice(s);
@@ -116,7 +119,8 @@ internal sealed partial class SettingsWindow
         }
 
         s.ShowJudgments = _ui.Switch("judg", "target", Lang.T("判定提示"),
-            Lang.T("在下落面板判定线上方显示判定文字，文字与颜色采用游戏的默认样式。"), s.ShowJudgments);
+            s.NotesUpward ? Lang.T("在下落面板判定线下方显示判定文字，文字与颜色采用游戏的默认样式。")
+                : Lang.T("在下落面板判定线上方显示判定文字，文字与颜色采用游戏的默认样式。"), s.ShowJudgments);
     }
 
     // ---------- 校准 ----------

@@ -306,6 +306,16 @@ test('drafts from earlier test builds (only changed notes) still restore', () =>
   assert.deepEqual(change.get(0).map(l => l[0]), [target]);
 });
 
+test('the session says whether the game panel scrolls upward, and older sessions scroll downward', () => {
+  const up = session();
+  up.notesUpward = true;
+  assert.equal(M.fromSession(up).notesUpward, true);
+  const old = session();
+  delete old.notesUpward; // 加这一项之前的 Mod 导出的会话
+  assert.equal(M.fromSession(old).notesUpward, false);
+  assert.equal(M.fromFileText(M.toFileText(M.fromSession(up))).notesUpward, false, 'a file opened on its own knows nothing about the game');
+});
+
 test('the session says which level it is in the history', () => {
   const doc = M.fromSession(session());
   assert.match(doc.sessionId, /^16-[0-9a-f]+$/);
@@ -319,7 +329,8 @@ test('a shared file takes where to save from the game, and the level data only w
   game.saveStartIn = 'documents';
   game.roundNotes = true;
   game.arrowNotes = true;
-  game.audio = { file: 'recent/a.ogg', script: 'recent/a.ogg.js', offset: 0.5 };
+  game.notesUpward = true;
+  game.audio ={ file: 'recent/a.ogg', script: 'recent/a.ogg.js', offset: 0.5 };
   const friend = Object.assign(JSON.parse(JSON.stringify(game.fingering)), { author: 'Friend' });
 
   const alone = M.fromFileText(JSON.stringify(friend));
@@ -332,6 +343,7 @@ test('a shared file takes where to save from the game, and the level data only w
   assert.equal(same.saveStartIn, 'documents');
   assert.equal(same.roundNotes, true);
   assert.equal(same.arrowNotes, true);
+  assert.equal(same.notesUpward, true);
   assert.equal(same.audio.file, 'recent/a.ogg');
   assert.equal(same.path.length, game.path.length);
   assert.equal(same.beats.length, game.beats.length);

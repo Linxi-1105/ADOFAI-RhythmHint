@@ -108,7 +108,8 @@ internal static class LaneView
 
     /// <summary>音符从面板顶端落到判定处要多少秒，即下落面板能提前看到多远（默认下落速度约 0.83 秒）。</summary>
     /// <remarks>判定线往上抬（设置里的判定线位置）时下落距离变短，同样的速度下提前看到的时间跟着变短。</remarks>
-    private static double LookAhead(OverlayLayout l, Settings s) => (HitY(l) + (40 * l.Scale)) / Speed(l, s);
+    private static double LookAhead(OverlayLayout l, Settings s) =>
+        ((l.Upward ? l.PanelHeight - HitY(l) : HitY(l)) + (40 * l.Scale)) / Speed(l, s);
 
     /// <summary>音符到达的位置（面板内的 y）：横条、箭头是接收器中心，圆形是判定圈圆心（<see cref="OverlayLayout.HitY"/>）。</summary>
     private static float HitY(OverlayLayout l) => l.HitY - l.PanelY;
@@ -119,7 +120,8 @@ internal static class LaneView
     private static void DrawInside(OverlayFrame f, OverlayLayout l, Settings s, Rect panel)
     {
         var hitY = HitY(l);
-        var speed = Speed(l, s);
+        // 带方向的速度：从下往上（上落式）时为负，下面各处的「hitY - 时间 × speed」就画到判定处下方
+        var speed = Speed(l, s) * (l.Upward ? -1 : 1);
         var lookAhead = LookAhead(l, s);
 
         var holds = Holds.Active(f.Notes, f.NextNote, f.Now);
@@ -163,7 +165,8 @@ internal static class LaneView
         }
         else
         {
-            DrawJudgments(f, l, l.JudgeTop - l.PanelY - (JudgmentGap * l.Scale));
+            // 判定小字在判定处上方；从下往上时在下方（音符从下面来，字往下飘开）
+            DrawJudgments(f, l, l.Upward ? l.KeysBottom - l.PanelY + (JudgmentGap * l.Scale) : l.JudgeTop - l.PanelY - (JudgmentGap * l.Scale));
         }
     }
 
@@ -193,7 +196,7 @@ internal static class LaneView
             var text = GameJudgments.Text(pop.Value);
             var w = Mathf.Min(l.PanelWidth, Painter.TextWidth(text, size, true) + (6 * l.Scale));
             var x = Mathf.Clamp(l.Padding + ((float)pop.Center * l.LaneWidth) - (w / 2), 0, l.PanelWidth - w);
-            var r = new Rect(x, baseY - rise - (h / 2), w, h);
+            var r = new Rect(x, baseY + (l.Upward ? rise : -rise) - (h / 2), w, h);
             var color = GameJudgments.Color(pop.Value);
             // 框已经按字宽量好，直接按原字号画（FitText 只用框宽的九成，会把字缩小一号）
             Painter.Text(new Rect(r.x + shadow, r.y + shadow, r.width, r.height), text, size, new Color(0, 0, 0, 0.5f * a), bold: true);
@@ -236,6 +239,19 @@ internal static class LaneView
     /// 横条样式的光柱：命中时这条轨道从接收器往上亮一段、很快淡掉；按住中的长按一直亮着、随时间轻微脉动。
     /// 先画光柱再画接收器，接收器压在光柱上。
     /// </summary>
+    /// <summary>接收器处的光柱：往音符来的方向淡出（从上往下时往上，从下往上时往下）。</summary>
+    private static void Beam(OverlayLayout l, Rect r, Color c)
+    {
+        if (l.Upward)
+        {
+            Painter.FadeDown(r, c);
+        }
+        else
+        {
+            Painter.FadeUp(r, c);
+        }
+    }
+
     private static void DrawFlashes(OverlayFrame f, OverlayLayout l, float hitY, List<ActiveHold> holds)
     {
         var h = 200 * l.Scale;
@@ -244,14 +260,14 @@ internal static class LaneView
             var a = 1f - ((Time.unscaledTime - kv.Value.Time) / FlashSeconds);
             if (a > 0)
             {
-                Painter.FadeUp(new Rect(l.LaneX(kv.Key), hitY - h, l.LaneWidth, h), kv.Value.Color.WithAlpha(0.45f * a)); // 接收器处最亮，往上渐渐淡出
+                Beam(l, new Rect(l.LaneX(kv.Key), l.Upward ? hitY : hitY - h, l.LaneWidth, h), kv.Value.Color.WithAlpha(0.45f * a)); // 接收器处最亮，往音符来的方向渐渐淡出
             }
         }
 
         var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 18f));
         foreach (var hold in holds)
         {
-            Painter.FadeUp(new Rect(l.LaneX(hold.Lane), hitY - h, l.LaneWidth, h), Painter.NoteColor(hold.Note).WithAlpha(0.28f + (0.12f * pulse)));
+            Beam(l, new Rect(l.LaneX(hold.Lane), l.Upward ? hitY : hitY - h, l.LaneWidth, h), Painter.NoteColor(hold.Note).WithAlpha(0.28f + (0.12f * pulse)));
         }
     }
 
@@ -268,8 +284,8 @@ internal static class LaneView
             var x = l.LaneX(h.Lane);
             var w = l.LaneWidth - (inset * 2);
             var tail = (float)(h.Remaining * speed);
-            Painter.Rect(new Rect(x + inset + (w * 0.25f), hitY - tail, w * 0.5f, tail), color.WithAlpha(0.85f), 3 * l.Scale);
-            Painter.Rect(new Rect(x + inset + (w * 0.42f), hitY - tail, w * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * l.Scale);
+            Painter.Rect(Painter.Span(x + inset + (w * 0.25f), hitY, w * 0.5f, tail), color.WithAlpha(0.85f), 3 * l.Scale);
+            Painter.Rect(Painter.Span(x + inset + (w * 0.42f), hitY, w * 0.16f, tail), Color.white.WithAlpha(0.55f), 2 * l.Scale);
 
             var headH = 16 * l.Scale;
             var head = new Rect(x + inset, hitY - (headH / 2), w, headH);
@@ -312,7 +328,7 @@ internal static class LaneView
                 if (kv.Value > 0)
                 {
                     var tail = (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed);
-                    Painter.Rect(new Rect(x + (w * 0.25f), y - tail, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
+                    Painter.Rect(Painter.Span(x + (w * 0.25f), y, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
                 }
 
                 var bar = new Rect(x, y - (barH / 2), w, barH);
@@ -370,7 +386,10 @@ internal static class LaneView
 
             if (i < f.KeyLabels.Length)
             {
-                var label = new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * l.Scale), box.width, size * 1.4f);
+                // 键名在接收器下面；从下往上时在上面（判定提示写在判定线下方）
+                var label = l.Upward
+                    ? new Rect(box.x, box.y - (OverlayLayout.BarLabelGap * l.Scale) - (size * 1.4f), box.width, size * 1.4f)
+                    : new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * l.Scale), box.width, size * 1.4f);
                 Painter.FitText(label, f.KeyLabels[i], size, text, true);
             }
         }
