@@ -40,10 +40,8 @@ internal sealed class LibraryLevel
     /// <summary>试听图裁成正方形（主线程按需读）；没有、读不出时为 null。</summary>
     public Texture2D? Cover { get; set; }
 
-    /// <summary>
-    /// 试听图缩到很小再模糊的一份（几十像素），放大画在曲库右半边当朦胧的背景（示意页 v2：一次做好存成贴图，不用实时模糊）。
-    /// </summary>
-    public Texture2D? Blur { get; set; }
+    /// <summary>试听图左上、右上、左下、右下四块的颜色（曲库、编辑页背景的柔光用）；没有试听图、还没读时为 null。</summary>
+    public Color[]? Palette { get; set; }
 
     /// <summary>封面上的轨道（前 160 块砖的位置，单位一格），没有试听图时画；读关卡时在后台线程算好。</summary>
     public IReadOnlyList<(float X, float Y)> Points { get; }
@@ -329,12 +327,12 @@ internal sealed class LevelLibrary
             try
             {
                 level.Cover = Square(texture);
-                level.Blur = Blurred(texture, out var hue);
+                level.Palette = Colors(texture, out var hue);
                 level.Hue = hue;
             }
             finally
             {
-                UnityEngine.Object.Destroy(texture); // 原图只用来裁封面、做模糊背景，用完就扔
+                UnityEngine.Object.Destroy(texture); // 原图只用来裁封面、取颜色，用完就扔
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -457,44 +455,46 @@ internal sealed class LevelLibrary
     }
 
     /// <summary>
-    /// 模糊背景：从长边不超过 40 像素的那一级 mipmap 取，再做三遍横竖的盒式模糊；放大画时用双线性过滤，看起来就是一大片朦胧的颜色。
-    /// 顺便取平均色（稍微提亮、提饱和）做色晕。
+    /// 试听图的颜色：整体的平均色（hue，按名字取色时也用它的饱和度、亮度范围）和左上、右上、左下、右下四块的平均色（背景的柔光用，
+    /// 2026-12-14 用户：背景渐变不自然。原来把缩到几十像素的模糊小图放大铺满，一块块的明暗和硬边都看得出来，现在只取颜色、由柔光画）。
+    /// 取最小到边长不超过 16 的那一级 mip，读得快。纹理的行从下往上存，「上」是后一半的行。
     /// </summary>
-    private static Texture2D Blurred(Texture2D source, out Color hue)
+    private static Color[] Colors(Texture2D source, out Color hue)
     {
-        var mip = Level(source, Math.Max(source.width, source.height), 40);
+        var mip = Level(source, Math.Max(source.width, source.height), 16);
         var (w, h) = (Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip));
-        var src = source.GetPixels32(mip);
-        var px = new Color[src.Length];
-        long r = 0, g = 0, b = 0;
-        for (var i = 0; i < src.Length; i++)
+        var px = source.GetPixels32(mip);
+        var sums = new Vector3[4];
+        var counts = new int[4];
+        var all = Vector3.zero;
+        for (var y = 0; y < h; y++)
         {
-            px[i] = src[i];
-            r += src[i].r;
-            g += src[i].g;
-            b += src[i].b;
+            for (var x = 0; x < w; x++)
+            {
+                var c = px[(y * w) + x];
+                var v = new Vector3(c.r, c.g, c.b) / 255f;
+                var q = (y >= h / 2 ? 0 : 2) + (x >= w / 2 ? 1 : 0); // 0 左上、1 右上、2 左下、3 右下
+                sums[q] += v;
+                counts[q]++;
+                all += v;
+            }
         }
 
-        var n = Math.Max(1, src.Length);
-        var avg = new Color(r / (255f * n), g / (255f * n), b / (255f * n));
-        Color.RGBToHSV(avg, out var hh, out var s, out var v);
-        hue = Color.HSVToRGB(hh, Mathf.Clamp(s * 1.3f, 0.35f, 0.85f), Mathf.Clamp(v * 1.2f, 0.55f, 0.95f));
-
-        for (var pass = 0; pass < 3; pass++)
+        hue = Vivid(all / Math.Max(1, w * h));
+        var palette = new Color[4];
+        for (var i = 0; i < 4; i++)
         {
-            px = BoxBlur(px, w, h, 2, true);
-            px = BoxBlur(px, w, h, 2, false);
+            palette[i] = counts[i] > 0 ? Vivid(sums[i] / counts[i]) : hue;
         }
 
-        var texture = new Texture2D(w, h, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-            hideFlags = HideFlags.HideAndDontSave,
-        };
-        texture.SetPixels(px);
-        texture.Apply(false, true);
-        return texture;
+        return palette;
+    }
+
+    /// <summary>平均出来的颜色发灰发暗：提一点饱和度和亮度，放进背景里才看得出是这首歌的颜色。</summary>
+    private static Color Vivid(Vector3 v)
+    {
+        Color.RGBToHSV(new Color(v.x, v.y, v.z), out var hh, out var s, out var b);
+        return Color.HSVToRGB(hh, Mathf.Clamp(s * 1.3f, 0.35f, 0.85f), Mathf.Clamp(b * 1.2f, 0.55f, 0.95f));
     }
 
     /// <summary>边长 size 的图缩到不超过 most 要用第几级 mipmap（不超过已有的级数）。</summary>
@@ -507,30 +507,6 @@ internal sealed class LevelLibrary
         }
 
         return mip;
-    }
-
-    /// <summary>一个方向的盒式模糊（边上按边缘像素延伸）。</summary>
-    private static Color[] BoxBlur(Color[] px, int w, int h, int radius, bool horizontal)
-    {
-        var result = new Color[px.Length];
-        var count = (radius * 2) + 1;
-        for (var y = 0; y < h; y++)
-        {
-            for (var x = 0; x < w; x++)
-            {
-                var sum = Color.clear;
-                for (var k = -radius; k <= radius; k++)
-                {
-                    var sx = horizontal ? Mathf.Clamp(x + k, 0, w - 1) : x;
-                    var sy = horizontal ? y : Mathf.Clamp(y + k, 0, h - 1);
-                    sum += px[(sy * w) + sx];
-                }
-
-                result[(y * w) + x] = sum / count;
-            }
-        }
-
-        return result;
     }
 
     /// <summary>没有试听图时按名字定一个颜色（同一首歌每次一样）。</summary>

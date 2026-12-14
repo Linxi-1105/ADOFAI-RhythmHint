@@ -819,10 +819,9 @@
   "加入常用文件夹": "Add to your folders",
   "已将 {0} 加入常用文件夹，其中的关卡将列在「自制关卡」中。": "Added {0} to your folders. Its levels are listed under Custom levels.",
   "在关卡中或在关卡编辑器中试玩时按 {0}，可直接编辑当前关卡。": "Press {0} in a level, or while play-testing in the level editor, to edit the current level directly.",
-  "打开文件": "Open file",
-  "可点击「打开文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。": "Click Open file to choose a level in any folder and add the folder to your folders, or subscribe to Workshop levels.",
   "曲库": "Library",
   "正在准备本关的手序": "Preparing this level's fingering",
   "正在打开曲库": "Opening the library",
-  "从第 {0} 块开始试玩": "Test play from tile {0}"
+  "从第 {0} 块开始试玩": "Test play from tile {0}",
+  "可点击「打开关卡文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。": "Click Open a level file to choose a level in any folder and add the folder to your folders, or subscribe to Workshop levels."
 }

@@ -93,7 +93,7 @@ internal sealed partial class EditorLayer
         private Color NameHue { get; }
 
         /// <summary>这一关的颜色：试听图的平均色，没有试听图时按名字定的。</summary>
-        public Color Hue => Level != null && Level.Blur != null ? Level.Hue : NameHue;
+        public Color Hue => Level != null && Level.Palette != null ? Level.Hue : NameHue;
     }
 
     /// <summary>回到曲库。fromEdit：从编辑页返回，封面从顶栏飞回大封面的位置。</summary>
@@ -309,17 +309,17 @@ internal sealed partial class EditorLayer
             _heroAt = Now;
         }
 
-        // 背景：模糊的试听图铺满整个窗口，换关卡时交叉淡化；压暗的渐变左右连成一片（示意页 .bgart + .bgshade）
+        // 背景：这一关封面颜色的几团柔光铺满整个窗口，换关卡时交叉淡化；左边列表那一栏平滑地压暗（示意页 .bgart + .bgshade）
         var swap = OutQuart(Phase(_heroAt, 0, 0.5f));
         Fill(whole, Base);
         if (_heroPrev != null && swap < 1)
         {
-            Backdrop(whole, _heroPrev.Level, _heroPrev.Hue, 1 - swap);
+            Ambient(whole, PaletteOf(_heroPrev.Level, _heroPrev.Hue), 1 - swap);
         }
 
         var hue = entry?.Hue ?? Ok;
-        Backdrop(whole, entry?.Level, hue, _heroPrev == null ? Build(_pageAt, 0.05f, 0.8f) : swap);
-        BackdropShade(whole);
+        Ambient(whole, PaletteOf(entry?.Level, hue), _heroPrev == null ? Build(_pageAt, 0.05f, 0.8f) : swap);
+        LibraryShade(whole);
 
         var listW = Mathf.Min(560, whole.width * 0.3f);
         LibraryHeader(new Rect(SidePad, 0, whole.width - (SidePad * 2), TopBar));
@@ -404,11 +404,36 @@ internal sealed partial class EditorLayer
             x = tr.xMax + 6;
         }
 
+        OpenFileButton(new Rect(x + 22, cy - 20, 0, 40));
+
         // 选中的分页下面一道带光的绿线，换分页时滑过去、宽度跟着变
         var ux = Motion.Reduced ? onX : Motion.Spring("ed:ltabx", onX, 4, 0.9f);
         var uw = Motion.Reduced ? onW : Motion.Spring("ed:ltabw", onW, 4, 0.9f);
         Glow(new Rect(ux - 12, cy + 12, uw + 24, 16), With(Ok, 0.5f));
         Fill(new Rect(ux, cy + 17, uw, 3), Ok, 2);
+    }
+
+    /// <summary>
+    /// 「打开关卡文件」：紧跟在分页后面，绿色的浅底和描边、带文件夹图标（2026-12-14 用户：打开文件不应靠右，而且应显眼一点，
+    /// 让玩家知道可以导入文件。原来是搜索框旁边一个灰色小字按钮）。
+    /// </summary>
+    private void OpenFileButton(Rect at)
+    {
+        var label = Lang.T("打开关卡文件");
+        var w = Measure(label, 14, Face.Body, true).x + 58;
+        var r = new Rect(at.x, at.y, w, at.height);
+        var hover = _ui.Hover("lopen", r);
+        var clicked = _ui.Click(r, out var pressed);
+        var body = pressed ? new Rect(r.x, r.y + 1, r.width, r.height) : r;
+        var ink = Color.Lerp(Ok, Color.white, 0.55f);
+        Fill(body, With(Ok, 0.14f + (0.08f * hover) + (pressed ? 0.06f : 0)), 12);
+        Stroke(body, With(Ok, 0.45f + (0.3f * hover)), 1, 12);
+        Icon(new Vector2(body.x + 22, body.center.y), 16, "folder", ink);
+        Label(new Rect(body.x + 40, body.y, w - 40, body.height), label, 14, ink, bold: true);
+        if (clicked)
+        {
+            OpenBrowser();
+        }
     }
 
     private void HeaderRight(Rect r)
@@ -433,14 +458,6 @@ internal sealed partial class EditorLayer
 
         // 搜索框（示意页 .searchmini：340×44，右边 Ctrl F 键帽）
         var search = new Rect(br.x - 28 - 340, cy - 22, 340, 44);
-
-        // 打开文件：任意文件夹里的 .adofai（2026-12-14 用户定：玩家自己的谱、下载的谱也要能打开）
-        var open = Lang.T("打开文件");
-        var ow = Ui.ButtonWidth(open, "folder");
-        if (_ui.Button("lopen", new Rect(search.x - 16 - ow, cy - 20, ow, 40), open, "folder", ButtonKind.Ghost))
-        {
-            OpenBrowser();
-        }
         var focused = GUI.GetNameOfFocusedControl() == SearchField;
         var lit = Motion.Ease("ed:searchlit", focused ? 1 : 0, 0.2f);
         var sh = _ui.Hover("lsearch", search);
@@ -664,7 +681,7 @@ internal sealed partial class EditorLayer
         else
         {
             title = Lang.T("未找到自制关卡");
-            body = Lang.T("可点击「打开文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。");
+            body = Lang.T("可点击「打开关卡文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。");
         }
 
         var p = Build(_pageAt, 0.1f, 0.6f);

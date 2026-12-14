@@ -146,9 +146,24 @@ internal sealed partial class EditorLayer : MonoBehaviour
         {
             _modal = null;
         }
-        else if (_visible && Typing && (Pressed(KeyCode.Escape) || Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
+        else if (_visible && Typing)
         {
-            GUIUtility.keyboardControl = 0; // Esc、Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+            if (Pressed(KeyCode.Escape))
+            {
+                // 搜索框里有字时 Esc 先清空，再按一下离开输入框；其他输入框直接离开（Esc 一层一层往回退）
+                if (GUI.GetNameOfFocusedControl() == SearchField && _libQuery.Length > 0)
+                {
+                    _libQuery = string.Empty;
+                }
+                else
+                {
+                    GUIUtility.keyboardControl = 0;
+                }
+            }
+            else if ((Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
+            {
+                GUIUtility.keyboardControl = 0; // Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+            }
         }
 
         if (_session != null)
@@ -314,6 +329,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
         else if (_page == Page.Edit && _session != null && _session.Tab.Selected.Count > 0 && _session.Tab.Pick.Count > 0)
         {
             _session.Tab.Pick.Clear();
+        }
+        else if (_page == Page.Edit && _session != null)
+        {
+            // 编辑页：和点左上角返回箭头一样回到曲库（改动照旧随时存进进度，不丢）；在曲库按 Esc 才关闭编辑器
+            // （2026-12-14 用户：按 Esc 应返回上级页面，在选取页面按 Esc 才关闭手序编辑器）
+            ShowLibrary(fromEdit: true);
         }
         else
         {

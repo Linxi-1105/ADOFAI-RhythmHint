@@ -24,25 +24,18 @@ internal sealed partial class EditorLayer
     private bool _autoAdvance = true; // 单选改键后自动选下一个（网页版的偏好，默认开）
     private double _viewTarget = double.NaN; // 判定线要平滑滚到的时间（键盘换选中、点概览条）
 
-    private static readonly Color CardFill = new(1, 1, 1, 0.035f);
-    private static readonly Color CardEdge = new(1, 1, 1, 0.055f);
+    // 卡片和音符区的底：几乎不透明的深色，落在背景哪一处都一样深（2026-12-14 用户：各个卡片的透明度不对。原来白色 3.5%，透出底下的颜色）
+    private static readonly Color CardFill = new(0.068f, 0.072f, 0.09f, 0.9f);
+    private static readonly Color CardEdge = new(1, 1, 1, 0.07f);
 
     private void EditPage(EditSession s, Rect whole)
     {
-        var hue = s.Tab.Doc.Keys switch { 6 => Blue, 8 => Purple, _ => Accent };
-        Wash(whole, EaseColor("ed:hue", hue), EaseColor("ed:hue2", Purple), 0);
-
-        // 右上角淡淡铺一层这一关的模糊试听图，和曲库连起来（编辑页内容多，压得很淡）
+        // 背景和曲库同一套：这一关封面颜色的柔光铺满整个窗口，再整体压暗一层，卡片和音符区在哪都一样深
+        // （2026-12-14 用户：整个背景的渐变不对。原来右上角铺一块模糊的试听图，左上和下面露出硬边，卡片落在不同地方深浅不一）
         var lib = _library.Find(s.LevelPath);
-        if (lib?.Blur is { } blur)
-        {
-            var a = Alpha;
-            Alpha = a * 0.2f * Build(_pageAt, 0, 0.9f);
-            GUI.DrawTexture(new Rect(whole.width * 0.3f, -whole.height * 0.35f, whole.width * 0.85f, whole.height), blur, ScaleMode.ScaleAndCrop, true, 0, Fade(Color.white), 0, 0);
-            Alpha = a;
-            FadeUp(new Rect(0, whole.height * 0.25f, whole.width, whole.height * 0.75f), Base);
-        }
-
+        Fill(whole, Base);
+        Ambient(whole, PaletteOf(lib, lib?.Hue ?? LevelLibrary.NameHue(s.Doc.Song + s.Doc.Artist)), Build(_pageAt, 0, 0.9f));
+        Fill(whole, With(Base, 0.3f));
         SmoothView(s);
 
         var header = new Rect(Margin, HeaderTop, whole.width - (Margin * 2), HeaderHeight);
@@ -106,10 +99,12 @@ internal sealed partial class EditorLayer
     {
         var tab = s.Tab;
         var doc = tab.Doc;
-        var back = new Rect(r.x, r.y + 6, 40, 40);
+        // 返回曲库：箭头加 Esc 键帽（和曲库右上的「Esc 返回游戏」对应，Esc 一层一层往回退）
+        var back = new Rect(r.x, r.y + 6, 76, 40);
         var hover = _ui.Hover("back", back);
         Fill(back, With(Color.white, 0.05f + (0.06f * hover)), 20);
-        Icon(back.center, 18, "prev", Mix(Text2, Text, hover));
+        Icon(new Vector2(back.x + 21, back.center.y), 18, "prev", Mix(Text2, Text, hover));
+        KeyHint(new Rect(back.x + 36, back.center.y - 10, 30, 20), "Esc", Mix(Text3, Text2, hover));
         if (_ui.Click(back))
         {
             ShowLibrary(fromEdit: true);
