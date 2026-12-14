@@ -41,8 +41,18 @@ internal sealed partial class SettingsWindow
     private string? _tip;        // 从「遇到问题」跳过来时详情页顶上的一句建议
     private float _open;         // 窗口出现的程度 0–1（开关动画）
     private string _slowLogged = string.Empty; // 已经记过「一帧太慢」的页，同一页只记一次
-    private int _prewarmed;      // 后台预排到第几步（首页、各类详情页、向导各步），排完以后不再做
+    private int _prewarmed;      // 后台预排、预画到第几步（首页、各类详情页、向导各步），做完以后不再做
+    private int _prewarmLaidOut = -1; // 这一帧的布局事件里排好了第几步，等同一帧的绘制事件画它
     private long _prewarmTicks;
+
+    // 打开后一段时间里记下慢帧（2026-12-14 用户：第一次打开 F8 非常卡，是间歇性的卡顿）
+    private const float HitchWatchSeconds = 15f;
+    private const float HitchMs = 50f;
+    private const int HitchLines = 40;
+    private float _openedAt = -1f;
+    private int _hitchLogged;
+    private int _gcSeen;
+    private bool _everOpened;
     private bool _autoOpened;
 
     private enum View
@@ -101,6 +111,14 @@ internal sealed partial class SettingsWindow
 
         WindowSkin.Rewarm();
         Visible = true;
+        _openedAt = Time.unscaledTime;
+        _gcSeen = GC.CollectionCount(0);
+        if (!_everOpened)
+        {
+            _everOpened = true;
+            Main.Mod.Logger.Log($"设置窗口：第一次打开（后台预排、预画{(_prewarmed >= PrewarmSteps ? "已做完" : $"做到第 {_prewarmed} / {PrewarmSteps} 步")}）");
+        }
+
         _keyPicker.ResetSelection(); // 手区、键位按这一关的键数重新选
         if (Main.Settings.GuideVersion < GuideRevision && _wizard < 0)
         {
@@ -183,33 +201,59 @@ internal sealed partial class SettingsWindow
             SettingsPointer.Color = _ui.Hue;
         }
 
+        if (Event.current.type == EventType.Repaint)
+        {
+            WatchHitches();
+        }
+
         // 窗口开着就挡住游戏的输入（2026-12-13 用户：在设置界面操作时屏蔽游戏操作）：原来只在搜索框打字、录键时挡，
         // 点窗口里的按钮、按方向键时游戏照样收到，菜单里星球会转、关卡里会判定
         GameInputBlock.Capturing = Visible;
     }
 
-    /// <summary>
-    /// 窗口还没打开时，每帧在后台把一页（首页、各类详情页、向导的每一步）的排版走一遍：和真正打开时同一套代码、同样的缩放，
-    /// 字形、字的宽高都提前算好，打开窗口、第一次点进每一页时就不卡（2026-11-19 用户：第一次点进选项卡还是会卡）。
-    /// 只在布局事件里做（只量字、不画），不改玩家的设置；排完记一条日志。
-    /// </summary>
-    /// <summary>后台预排已经做完（或出错放弃）：进游戏时的加载提示（<see cref="StartupToast"/>）等它。打开过窗口也算做完。</summary>
-    public bool Prewarmed => _prewarmed >= 1 + Categories.Length + WizardSteps || Visible;
+    /// <summary>后台预排、预画的步数：首页、各类详情页、向导的每一步。</summary>
+    private static int PrewarmSteps => 1 + Categories.Length + WizardSteps;
 
+    /// <summary>后台预排已经做完（或出错放弃）：进游戏时的加载提示（<see cref="StartupToast"/>）等它。打开过窗口也算做完。</summary>
+    public bool Prewarmed => _prewarmed >= PrewarmSteps || Visible;
+
+    /// <summary>
+    /// 窗口还没打开时，每帧在后台把一页（首页、各类详情页、向导的每一步）排版、再画一遍：和真正打开时同一套代码、同样的缩放。
+    /// 排版（布局事件）提前算好字形、字的宽高（2026-11-19 用户：第一次点进选项卡还是会卡）；同一帧的绘制事件再真正画一遍
+    /// （2026-12-14 用户：第一次打开 F8 非常卡，间歇性的；预加载时尽量把能加载的都加载好）：原来只排版不画，第一次真正画时
+    /// 圆角形状的着色器、每段字的网格、插图都要现做（2026-12-13 日志：第一次打开首页绘制 244 毫秒）。
+    /// 画进一张临时贴图、透明度为 0（窗口没打开时 <see cref="WindowSkin.Alpha"/> 是 0），屏幕上看不到；不改玩家的设置。
+    /// </summary>
     public void Prewarm(Overlay overlay)
     {
-        var total = 1 + Categories.Length + WizardSteps;
-        if (_prewarmed >= total || Visible || Event.current.type != EventType.Layout)
+        var total = PrewarmSteps;
+        var type = Event.current.type;
+        if (_prewarmed >= total || Visible || (type != EventType.Layout && type != EventType.Repaint))
         {
             return;
+        }
+
+        if (type == EventType.Repaint && _prewarmLaidOut != _prewarmed)
+        {
+            return; // 这一步这一帧还没排版：等下一帧的布局事件
         }
 
         Ensure();
         var started = Stopwatch.GetTimestamp();
         var scale = ScreenScale;
         var saved = (_view, _category, _pageChanged, _wizard, GUI.matrix);
+        var savedPainter = Painter.Alpha;
+        var savedTarget = RenderTexture.active;
+        RenderTexture? target = null;
         _rect.width = Mathf.Min(WindowWidth, (Screen.width / scale) - 16);
         _rect.height = Mathf.Min(WindowHeight, (Screen.height / scale) - 16);
+        if (type == EventType.Repaint)
+        {
+            target = RenderTexture.GetTemporary(Math.Max(1, Screen.width), Math.Max(1, Screen.height), 0);
+            RenderTexture.active = target;
+            Painter.Alpha = 0; // 难度图标这类按 Painter.Alpha 画的也看不见
+        }
+
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
         GUI.BeginGroup(new Rect(0, 0, _rect.width, _rect.height));
         try
@@ -220,7 +264,14 @@ internal sealed partial class SettingsWindow
             _wizard = step > Categories.Length ? step - Categories.Length - 1 : -1;
             _pageChanged = true;
             DrawContents(overlay);
-            _prewarmed++;
+            if (type == EventType.Layout)
+            {
+                _prewarmLaidOut = step;
+            }
+            else
+            {
+                _prewarmed++;
+            }
         }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
@@ -235,13 +286,49 @@ internal sealed partial class SettingsWindow
             GUI.EndGroup();
             (_view, _category, _pageChanged, _wizard, GUI.matrix) = saved;
             Alpha = 1;
+            Painter.Alpha = savedPainter;
+            if (target != null)
+            {
+                RenderTexture.active = savedTarget;
+                RenderTexture.ReleaseTemporary(target);
+            }
         }
 
         _prewarmTicks += Stopwatch.GetTimestamp() - started;
-        if (_prewarmed == total)
+        if (_prewarmed == total && type == EventType.Repaint)
         {
-            Main.Mod.Logger.Log($"设置窗口：后台预排完首页、{Categories.Length} 类详情页和 {WizardSteps} 步向导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
+            Main.Mod.Logger.Log($"设置窗口：后台预排、预画完首页、{Categories.Length} 类详情页和 {WizardSteps} 步向导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
         }
+    }
+
+    /// <summary>
+    /// 打开窗口后 <see cref="HitchWatchSeconds"/> 秒内，一帧超过 <see cref="HitchMs"/> 毫秒就记一条（最多 <see cref="HitchLines"/> 条）：
+    /// 打开后第几秒、在哪一页、这期间有没有垃圾回收（间歇性的卡顿多半是它或第一次画某样东西）。每帧在绘制事件里调用。
+    /// </summary>
+    private void WatchHitches()
+    {
+        if (_openedAt < 0 || !Visible)
+        {
+            return;
+        }
+
+        var since = Time.unscaledTime - _openedAt;
+        if (since > HitchWatchSeconds || _hitchLogged >= HitchLines)
+        {
+            _openedAt = -1f;
+            return;
+        }
+
+        var ms = Time.unscaledDeltaTime * 1000f;
+        var gc = GC.CollectionCount(0);
+        if (ms > HitchMs && since > 0.05f)
+        {
+            _hitchLogged++;
+            Main.Mod.Logger.Log($"设置窗口：打开后 {since:0.00} 秒一帧 {ms:F0} 毫秒（{_view} {_category} 页，向导第 {_wizard} 步"
+                + $"{(gc > _gcSeen ? $"，这期间垃圾回收 {gc - _gcSeen} 次" : string.Empty)}，托管堆 {GC.GetTotalMemory(false) / 1048576} MB）");
+        }
+
+        _gcSeen = gc;
     }
 
     /// <summary>
