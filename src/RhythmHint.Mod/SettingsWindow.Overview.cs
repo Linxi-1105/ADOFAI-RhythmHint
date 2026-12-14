@@ -435,7 +435,7 @@ internal sealed partial class SettingsWindow
         var sw = new Rect(r.xMax - 46, r.y + 54, 46, 26);
         Label(new Rect(r.x, r.y + 50, r.width - 56, 34), Ellipsize(Lang.T("使用专属手序"), 14, r.width - 56), 14, Text2);
         s.UseCustomFingering = _ui.SwitchControl("useCustom", sw, new Rect(r.x, r.y + 50, r.width, 34), s.UseCustomFingering);
-        var label = Lang.T("编辑本关手序");
+        var label = overlay.EditorLabel;
         if (_ui.Button("tileEditor", new Rect(r.x, r.yMax - 38, r.width, 38), label, "edit"))
         {
             overlay.OpenEditor();

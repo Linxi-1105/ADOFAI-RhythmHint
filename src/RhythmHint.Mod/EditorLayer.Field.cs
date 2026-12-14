@@ -81,18 +81,30 @@ internal sealed partial class EditorLayer
 
         public double TimeAt(float y) => View + ((JudgeY - y) / Pps);
 
-        public Rect LaneBox(int lane, float y) => new(LanesX + (lane * LaneW) + 6, y - 8, LaneW - 12, 16);
+        public Rect LaneBox(float lane, float y) => new(LanesX + (lane * LaneW) + 6, y - 8, LaneW - 12, 16);
 
         /// <summary>x 落在当前手序的哪条轨道；不在轨道上为 -1。</summary>
         public int LaneAt(float x) => x < LanesX || x >= LanesX + LanesW ? -1 : (int)((x - LanesX) / LaneW);
     }
 
-    private void Field(EditSession s, Rect area)
+    /// <param name="reveal">打开编辑页时音符区从判定线往上展开到哪（0–1）。</param>
+    private void Field(EditSession s, Rect area, float reveal)
     {
+        if (reveal <= 0.001f)
+        {
+            return;
+        }
+
         var doc = s.Doc;
         var tab = s.Tab;
         var refs = doc.References.Keys.Where(k => !s.HiddenRefs.Contains(k)).ToList();
-        GUI.BeginGroup(area);
+
+        // 展开：外层组只露出判定线往上的一截，里层组把坐标挪回整块音符区
+        var top = area.y + (area.height * (1 - reveal));
+        GUI.BeginGroup(new Rect(area.x, top, area.width, area.yMax - top));
+        GUI.BeginGroup(new Rect(0, area.y - top, area.width, area.height));
+        var savedAlpha = Alpha;
+        Alpha = savedAlpha * Mathf.Clamp01(reveal * 1.6f);
         var savedClip = _ui.Clip;
         _ui.Clip = new Rect(0, 0, area.width, area.height);
         try
@@ -133,7 +145,15 @@ internal sealed partial class EditorLayer
         finally
         {
             _ui.Clip = savedClip;
+            Alpha = savedAlpha;
             GUI.EndGroup();
+            GUI.EndGroup();
+        }
+
+        if (reveal < 1 && !Motion.Reduced)
+        {
+            // 展开的前沿一道淡光
+            Glow(new Rect(area.x - 40, top - 18, area.width * 0.6f, 36), With(Ok, 0.25f * (1 - reveal)));
         }
     }
 
@@ -192,11 +212,12 @@ internal sealed partial class EditorLayer
             var color = NoteColor(n);
 
             // 长按尾巴（往上画到松开的时间）
-            foreach (var press in n.Lanes)
+            for (var j = 0; j < n.Lanes.Count; j++)
             {
+                var press = n.Lanes[j];
                 if (press.Hold > 0)
                 {
-                    var box = l.LaneBox(press.Lane, y);
+                    var box = l.LaneBox(LaneOf(n, j, press.Lane), y);
                     var top = l.Y(n.HintTime + press.Hold);
                     Fill(new Rect(box.center.x - (box.width * 0.18f), top, box.width * 0.36f, y - top), With(color, selected ? 0.6f : 0.4f), 4);
                 }
@@ -227,14 +248,22 @@ internal sealed partial class EditorLayer
             // 键（多押之间连一道细线）
             if (n.Lanes.Count > 1)
             {
-                var a = l.LaneBox(n.Lanes[0].Lane, y);
-                var b = l.LaneBox(n.Lanes[n.Lanes.Count - 1].Lane, y);
+                var a = l.LaneBox(LaneOf(n, 0, n.Lanes[0].Lane), y);
+                var b = l.LaneBox(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane), y);
                 Fill(new Rect(a.center.x, y - 1, b.center.x - a.center.x, 2), With(color, 0.35f));
             }
 
-            foreach (var press in n.Lanes)
+            var ripple = selected ? RippleFor(i) : null;
+            for (var j = 0; j < n.Lanes.Count; j++)
             {
-                var box = l.LaneBox(press.Lane, y);
+                var press = n.Lanes[j];
+                var box = l.LaneBox(LaneOf(n, j, press.Lane), y);
+                if (ripple is { } rp)
+                {
+                    Stroke(new Rect(box.x - 3 - rp.Grow, box.y - 3 - rp.Grow, box.width + 6 + (rp.Grow * 2), box.height + 6 + (rp.Grow * 2)), With(Color.white, rp.Alpha), 1.5f,
+                        7 + rp.Grow);
+                }
+
                 var dragging = _dragNote == i && _dragFrom == press.Lane && _dragTo >= 0 && _dragTo != _dragFrom;
                 var hover = hoverNote.Item1 == i && hoverNote.Item2 == press.Lane;
                 if (selected)
@@ -329,6 +358,11 @@ internal sealed partial class EditorLayer
             TextAnchor.MiddleRight);
 
         var single = tab.Single;
+        if (single != null)
+        {
+            Ripple(single.Id);
+        }
+
         for (var lane = 0; lane < l.Keys; lane++)
         {
             var r = new Rect(l.LanesX + (lane * l.LaneW) + 6, l.JudgeY + 14, l.LaneW - 12, 40);

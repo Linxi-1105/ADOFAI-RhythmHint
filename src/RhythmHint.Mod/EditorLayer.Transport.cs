@@ -13,11 +13,31 @@ internal sealed partial class EditorLayer
 {
     private const int DensityBuckets = 360;
 
-    private void Transport(EditSession s, Rect r)
+    /// <param name="build">打开编辑页时的进度：概览条从左往右画出来，胶囊从中间往两边展开。</param>
+    private void Transport(EditSession s, Rect r, float build)
     {
-        Overview(s, new Rect(r.x, r.y, r.width, 30));
+        if (build <= 0.001f)
+        {
+            return;
+        }
+
+        var over = new Rect(r.x, r.y, r.width, 30);
+        GUI.BeginGroup(new Rect(over.x, over.y - 6, over.width * build, over.height + 12));
+        GUI.BeginGroup(new Rect(-over.x, -(over.y - 6), _width, _height));
+        Overview(s, over);
+        GUI.EndGroup();
+        GUI.EndGroup();
+
         var w = Mathf.Min(r.width, 1080);
-        Capsule(s, new Rect(r.center.x - (w / 2), r.y + 44, w, 60));
+        var capsule = new Rect(r.center.x - (w / 2), r.y + 44, w, 60);
+        var saved = GUI.matrix;
+        if (build < 1 && !Motion.Reduced)
+        {
+            GUIUtility.ScaleAroundPivot(new Vector2(Mathf.Lerp(0.72f, 1, build), 1), capsule.center);
+        }
+
+        Shifted(0, 0, build, () => Capsule(s, capsule));
+        GUI.matrix = saved;
     }
 
     private void Overview(EditSession s, Rect r)

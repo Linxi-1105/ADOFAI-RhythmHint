@@ -105,7 +105,7 @@ If the automatic fingering doesn't suit you, make your own for a song, or use on
 
 <img src="docs/images/editor.en.webp" alt="Fingering editor" width="880">
 
-1. In the song (before starting or while paused is fine), press F9, or F8 → Custom fingering → Edit this level's fingering. The fingering editor opens right in the game with the level's tiles, music and auto styles. Outside a level, F9 opens the library so you can pick a song
+1. In the song (before starting or while paused is fine), press F9, or F8 → Custom fingering → Edit this level's fingering. The fingering editor opens right in the game with the level's tiles, music and auto styles. Outside a level, F9 or the same button (then labeled Open the fingering editor) opens the library so you can pick a song
 2. Click a note to select it, then press D F J K to move it, or drag one of its keys to another lane. Space plays the song, and T starts a test play from the selected note; when you miss or finish, one key brings you back. Click Save when you're done, and the game switches over right away
 3. Fingering files live in `Mods/RhythmHint/Fingerings`. Send one to a friend and they just drop it into the same folder. The mod keeps a backup in `Documents\RhythmHint\FingeringsBackup` and restores your fingerings if UMM uninstalls or reverts the mod
 4. Can't finish in one go? Just close the editor; your changes are kept and come back the next time you open that level. The old browser editor is still there: click Edit in browser on the Custom fingering page

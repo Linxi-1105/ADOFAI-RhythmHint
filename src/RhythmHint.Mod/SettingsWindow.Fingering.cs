@@ -217,11 +217,11 @@ internal sealed partial class SettingsWindow
         _ui.EndColumns();
     }
 
-    /// <summary>编辑器入口：示意图、大号「编辑本关手序」、结果说明；同一排是打开手序文件夹、桌面快捷方式。</summary>
+    /// <summary>编辑器入口：示意图、大号「编辑本关手序」（关卡外为「打开手序编辑器」）、结果说明；同一排是打开手序文件夹、桌面快捷方式。</summary>
     private void EditorCard(Overlay overlay)
     {
-        _ui.BeginCard("editor", "edit", Lang.T("编辑本关手序"));
-        var label = Lang.T("编辑本关手序");
+        _ui.BeginCard("editor", "edit", Lang.T("手序编辑器"));
+        var label = overlay.EditorLabel;
         var message = overlay.EditorMessage;
         const float artW = 200;
         var textX = _ui.X + Ui.Pad + artW + 22;
@@ -421,8 +421,8 @@ internal sealed partial class SettingsWindow
     {
         var steps = new (string Icon, string Title, string Desc)[]
         {
-            ("play", Lang.T("进入关卡"), Lang.T("游玩或在编辑器中试玩时，点击编辑本关手序。")),
-            ("edit", Lang.T("在浏览器中修改"), Lang.T("逐个音符改键并保存，保存后立即生效。")),
+            ("play", Lang.T("打开手序编辑器"), Lang.T("在关卡中按 {0} 编辑本关；不在关卡中时从曲库选择关卡。", Overlay.EditorKey)),
+            ("edit", Lang.T("逐个音符改键"), Lang.T("可对照各排法、从任意位置试玩，保存后立即生效。")),
             ("share", Lang.T("自动使用与分享"), Lang.T("再次进入这首歌时自动使用；也可以把文件发给他人。")),
         };
         _ui.BeginCard("howto", "flag", Lang.T("使用方法"), stretch: true);

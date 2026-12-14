@@ -31,6 +31,18 @@ internal sealed partial class EditorLayer
     {
         var hue = s.Tab.Doc.Keys switch { 6 => Blue, 8 => Purple, _ => Accent };
         Wash(whole, EaseColor("ed:hue", hue), EaseColor("ed:hue2", Purple), 0);
+
+        // 右上角淡淡铺一层这一关的模糊试听图，和曲库连起来（编辑页内容多，压得很淡）
+        var lib = _library.Find(s.LevelPath);
+        if (lib?.Blur is { } blur)
+        {
+            var a = Alpha;
+            Alpha = a * 0.2f * Build(_pageAt, 0, 0.9f);
+            GUI.DrawTexture(new Rect(whole.width * 0.3f, -whole.height * 0.35f, whole.width * 0.85f, whole.height), blur, ScaleMode.ScaleAndCrop, true, 0, Fade(Color.white), 0, 0);
+            Alpha = a;
+            FadeUp(new Rect(0, whole.height * 0.25f, whole.width, whole.height * 0.75f), Base);
+        }
+
         SmoothView(s);
 
         var header = new Rect(Margin, HeaderTop, whole.width - (Margin * 2), HeaderHeight);
@@ -39,11 +51,13 @@ internal sealed partial class EditorLayer
         var inspector = new Rect(field.xMax + 28, body.y, InspectorWidth, body.height);
         var saved = _ui.Interactive;
         _ui.Interactive = saved && !_drawer && !_refMenu;
-        Field(s, field);
+        // 分批搭起来：音符区从判定线往上展开，右栏卡片一张张从右边滑进来，播放胶囊从中间往两边展开，顶栏淡入
+        Field(s, field, Build(_pageAt, 0.08f, 0.7f));
         Inspector(s, inspector);
-        Transport(s, new Rect(Margin, whole.height - 124, whole.width - (Margin * 2), 108));
+        Transport(s, new Rect(Margin, whole.height - 124, whole.width - (Margin * 2), 108), Build(_pageAt, 0.3f, 0.6f));
         _ui.Interactive = saved && !_drawer;
-        Header(s, header);
+        var ph = Build(_pageAt, 0, 0.5f);
+        Shifted(0, 0, ph, () => Header(s, header));
         if (_refMenu)
         {
             RefMenu(s);
@@ -85,14 +99,21 @@ internal sealed partial class EditorLayer
         Icon(back.center, 18, "prev", Mix(Text2, Text, hover));
         if (_ui.Click(back))
         {
-            ShowLibrary();
+            ShowLibrary(fromEdit: true);
             return;
         }
 
-        var titleX = back.xMax + 18;
+        // 小封面：曲库的大封面飞到这里（飞的时候先不画）
+        if (!(Flight >= 0 && _flightToEdit))
+        {
+            var lib = _library.Find(s.LevelPath);
+            CoverArt(EditThumb, lib?.Cover, lib?.Hue ?? LevelLibrary.NameHue(doc.Song + doc.Artist), null, 10);
+        }
+
+        var titleX = EditThumb.xMax + 14;
         var title = doc.Song.Length > 0 ? doc.Song : Lang.T("未命名");
         var titleW = Mathf.Min(Measure(title, 25, Face.Display).x, 420);
-        Label(new Rect(titleX, r.y + 2, titleW + 4, 32), Ellipsize(title, 25, titleW, Face.Display), 25, Text, Face.Display);
+        Wipe(new Rect(titleX, r.y + 2, titleW + 4, 32), Ellipsize(title, 25, titleW, Face.Display), 25, Text, Face.Display, Build(_pageAt, 0.12f, 0.6f));
         var sub = doc.Author.Length > 0 ? Lang.T("{0}　{1} 的手序", doc.Artist, doc.Author) : doc.Artist;
         Label(new Rect(titleX, r.y + 32, 460, 20), Ellipsize(sub, 13, 460), 13, Text3);
 
@@ -204,8 +225,12 @@ internal sealed partial class EditorLayer
         var tab = s.Tab;
         var y = r.y;
         var card = new Rect(r.x, y, r.width, 318);
-        Card(card);
-        SelectionCard(s, tab, new Rect(card.x + 24, card.y + 20, card.width - 48, card.height - 36));
+        var p1 = Build(_pageAt, 0.16f, 0.6f);
+        Shifted(48 * (1 - p1), 0, p1, () =>
+        {
+            Card(card);
+            SelectionCard(s, tab, new Rect(card.x + 24, card.y + 20, card.width - 48, card.height - 36));
+        });
         y = card.yMax + 16;
 
         var refs = s.Doc.References.Keys.ToList();
@@ -213,14 +238,20 @@ internal sealed partial class EditorLayer
         var refCard = new Rect(r.x, y, r.width, Mathf.Min(refH, r.yMax - y - 120));
         if (refCard.height > 80)
         {
-            Card(refCard);
-            RefCard(s, tab, refs, new Rect(refCard.x + 24, refCard.y + 18, refCard.width - 48, refCard.height - 30));
+            var p2 = Build(_pageAt, 0.23f, 0.6f);
+            Shifted(48 * (1 - p2), 0, p2, () =>
+            {
+                Card(refCard);
+                RefCard(s, tab, refs, new Rect(refCard.x + 24, refCard.y + 18, refCard.width - 48, refCard.height - 30));
+            });
             y = refCard.yMax + 16;
         }
 
         if (r.yMax - y > 90)
         {
-            Shortcuts(s, new Rect(r.x + 8, y + 4, r.width - 16, r.yMax - y - 4));
+            var p3 = Build(_pageAt, 0.3f, 0.6f);
+            var top = y;
+            Shifted(48 * (1 - p3), 0, p3, () => Shortcuts(s, new Rect(r.x + 8, top + 4, r.width - 16, r.yMax - top - 4)));
         }
     }
 
@@ -446,6 +477,7 @@ internal sealed partial class EditorLayer
             return false;
         }
 
+        RememberLanes(s.Doc, change); // 换了键的音符从原来的轨道滑过去
         if (!s.History.Apply(change))
         {
             return false;
@@ -597,14 +629,30 @@ internal sealed partial class EditorLayer
 
     private void Undo(EditSession s)
     {
+        RememberStep(s, s.History.NextUndo);
         var ids = s.History.Undo();
         AfterHistory(s, ids);
     }
 
     private void Redo(EditSession s)
     {
+        RememberStep(s, s.History.NextRedo);
         var ids = s.History.Redo();
         AfterHistory(s, ids);
+    }
+
+    /// <summary>撤销、重做前记下要变的音符现在的键（之后从这里滑过去）。</summary>
+    private void RememberStep(EditSession s, EditStep? step)
+    {
+        if (step == null)
+        {
+            return;
+        }
+
+        foreach (var c in step.Changes)
+        {
+            _laneMoves[c.Note] = (s.Doc.Notes[c.Note].Lanes, Now);
+        }
     }
 
     private void AfterHistory(EditSession s, IReadOnlyList<int>? ids)

@@ -86,6 +86,7 @@ internal sealed partial class EditorLayer
         Main.Overlay!.Trial = new TrialNotes(s.Chart, s.Doc.ToFingering(DateTimeOffset.Now).Notes, s.Doc.Keys);
         _session?.WriteDrafts(force: true);
         Close();
+        _blockUntil = 0; // 试玩马上开始，按键要交给游戏
         _trial = new TrialState(floor, s.Chart, s.Doc.Keys);
         ReplayApi.EnsureUnpaused();
         ReplayApi.Restart(floor, 1f);
@@ -197,7 +198,8 @@ internal sealed partial class EditorLayer
 
         _visible = true;
         _page = Page.Edit;
-        Motion.Set("ed:open", 0);
+        _openedAt = Now;
+        _pageAt = Now + (CurtainIn * 0.35f);
         if (trial.FailFloor >= 0)
         {
             var notes = _session.Doc.Notes;

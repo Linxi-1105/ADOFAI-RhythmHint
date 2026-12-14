@@ -99,10 +99,19 @@ internal sealed class Overlay : MonoBehaviour
         ? Lang.T(Current.Snapshot.Fingering.Status)
         : Lang.T("不在关卡中。进入关卡或在编辑器中试玩时，会自动使用对应歌曲的专属手序。");
 
-    /// <summary>「编辑本关手序」的说明（按下后的结果见 <see cref="Feedback"/>）。</summary>
+    /// <summary>
+    /// 打开手序编辑器的按钮文字：关卡里打开的是这一关（「编辑本关手序」），关卡外打开的是曲库（「打开手序编辑器」）。
+    /// 2026-12-14 用户看录屏：关卡外也写「编辑本关手序」，与点了之后的结果不符。
+    /// </summary>
+    internal string EditorLabel => Current.Snapshot == null ? Lang.T("打开手序编辑器") : Lang.T("编辑本关手序");
+
+    /// <summary>打开手序编辑器按钮下面的说明（按下后的结果见 <see cref="Feedback"/>）：关卡外说明曲库，关卡里说明能做什么，都带上快捷键。</summary>
     internal string EditorMessage => Current.Snapshot == null
-        ? Lang.T("不在关卡中时打开曲库，可从中选择关卡进行编辑。")
-        : Lang.T("在游戏内打开手序编辑器，并载入本关的音乐、各排法和匹配的同键数手序。");
+        ? Lang.T("在曲库中选择关卡后进入编辑；在关卡中按 {0} 可直接编辑本关。", EditorKey)
+        : Lang.T("在游戏内编辑本关的手序，可对照各排法并从任意位置试玩。快捷键为 {0}。", EditorKey);
+
+    /// <summary>打开手序编辑器的快捷键（显示用）。</summary>
+    internal static string EditorKey => KeyBindings.Display(Main.Settings.EditorHotkey.Trim());
 
     /// <summary>这一关在用的专属手序文件夹（游戏内手序编辑器挑手序、保存后换上）。</summary>
     internal FingeringSource Fingerings => _fingerings;
