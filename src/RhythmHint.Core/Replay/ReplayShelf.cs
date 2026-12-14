@@ -69,7 +69,7 @@ public static class ReplayShelf
         foreach (var group in runs.GroupBy(r => r.LevelPath, StringComparer.OrdinalIgnoreCase))
         {
             var list = group.OrderByDescending(r => r.RecordedAt).ToList();
-            var title = list.Select(r => r.DisplayTitle).FirstOrDefault(t => t.Length > 0) ?? FileTitle(group.Key);
+            var title = TitleOf(list.Select(r => r.DisplayTitle).FirstOrDefault(t => t.Length > 0) ?? string.Empty, group.Key);
             var current = currentLevel.Length > 0 && string.Equals(group.Key, currentLevel, StringComparison.OrdinalIgnoreCase);
             var tier = current && currentTier > 0 ? currentTier : list.Select(r => r.Tier).FirstOrDefault(t => t > 0);
             levels.Add(new ReplayLevel(group.Key, title, list, current, tier));
@@ -102,17 +102,16 @@ public static class ReplayShelf
             : runs).ToList(); // Runs 本来就是新的在前
     }
 
-    /// <summary>关卡文件名（不带扩展名）；游戏自带关卡存的是编号，原样返回。</summary>
+    /// <summary>
+    /// 只有关卡文件时的名字：关卡文件名（不带扩展名），是 level、main 这类默认名时用所在文件夹的名字（见 <see cref="LevelTitle"/>）；
+    /// 游戏自带关卡存的是编号，原样返回。
+    /// </summary>
     public static string FileTitle(string levelPath)
     {
-        try
-        {
-            var name = System.IO.Path.GetFileNameWithoutExtension(levelPath);
-            return string.IsNullOrEmpty(name) ? levelPath : name;
-        }
-        catch (ArgumentException)
-        {
-            return levelPath; // 路径里有不能用的字符（不是文件路径）
-        }
+        var name = LevelTitle.FromFiles(null, levelPath);
+        return name.Length > 0 ? name : levelPath;
     }
+
+    /// <summary>显示用的关卡名：回放记下的标题（<see cref="ReplayRecording.DisplayTitle"/>），空的时候（以前没填曲名的关卡）用 <see cref="FileTitle"/>。</summary>
+    public static string TitleOf(string displayTitle, string levelPath) => displayTitle.Length > 0 ? displayTitle : FileTitle(levelPath);
 }

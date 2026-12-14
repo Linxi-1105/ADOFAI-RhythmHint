@@ -37,12 +37,16 @@ public class ReplayShelfTests
     }
 
     [Fact]
-    public void TitleFallsBackToTheLevelFileName()
+    public void TitleFallsBackToTheLevelFileOrItsFolder()
     {
-        var levels = ReplayShelf.Group(new[] { Run(@"C:\levels\Song\main.adofai", 10), Run(@"C:\x.adofai", 11, title: "Artist - Song") });
+        var levels = ReplayShelf.Group(new[]
+        {
+            Run(@"C:\levels\Song\main.adofai", 10), Run(@"C:\x.adofai", 11, title: "Artist - Song"), Run(@"C:\levels\Other\Named.adofai", 9),
+        });
 
         Assert.Equal("Artist - Song", levels[0].Title);
-        Assert.Equal("main", levels[1].Title);
+        Assert.Equal("Song", levels[1].Title); // main、level 这类默认名用文件夹名（2026-12-14）
+        Assert.Equal("Named", levels[2].Title);
     }
 
     [Fact]

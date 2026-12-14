@@ -318,7 +318,7 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            var title = last.DisplayTitle.Length > 0 ? last.DisplayTitle : System.IO.Path.GetFileNameWithoutExtension(last.LevelPath);
+            var title = ReplayShelf.TitleOf(last.DisplayTitle, last.LevelPath);
             var time = last.RecordedAt.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
             var tw = Measure(time, 12, Face.Mono).x;
             Label(new Rect(r.x, r.y, r.width - tw - 12, 20), Ellipsize(Lang.T("最近一局：{0}", title), 13, r.width - tw - 12), 13, Text);

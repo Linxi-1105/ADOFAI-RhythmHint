@@ -411,7 +411,7 @@ internal sealed class ReplayController : MonoBehaviour
         _pending = recording;
         _pendingStart = StartPoint(recording, startSeconds);
         _pendingSince = Time.unscaledTime;
-        ReplayHud.Notice(Lang.M("正在载入关卡：{0}", recording.DisplayTitle));
+        ReplayHud.Notice(Lang.M("正在载入关卡：{0}", ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath)));
         Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
         if (official)
         {

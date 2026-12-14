@@ -215,7 +215,10 @@ internal static class GameReader
         var songFile = !string.IsNullOrEmpty(levelPath) && !string.IsNullOrEmpty(data.songFilename)
             ? Path.Combine(Path.GetDirectoryName(levelPath) ?? string.Empty, data.songFilename)
             : string.Empty;
-        return new LevelInfo(data.song ?? string.Empty, data.artist ?? string.Empty, data.author ?? string.Empty, false, songFile, offset);
+        // 曲名、曲师都没填时曲名用歌曲文件名（见 LevelTitle，2026-12-14 用户：很多关卡是默认的空值，手序默认存成 fingering.json）；
+        // 手序的默认文件名、编辑器历史里的名字都跟着它
+        var song = LevelTitle.SongOrFiles(data.song, data.artist, data.songFilename, levelPath);
+        return new LevelInfo(song, data.artist ?? string.Empty, data.author ?? string.Empty, false, songFile, offset);
     }
 
     /// <summary>这一关的关卡数据（编辑器里读编辑器自己的那份）；游戏自带的老关卡没有为 null。</summary>

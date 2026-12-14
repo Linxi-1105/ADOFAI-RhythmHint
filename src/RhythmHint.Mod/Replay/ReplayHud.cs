@@ -550,7 +550,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         // 左边：回放和关卡名、录制时间，放不下时截短
         var room = header.width - total - S(20);
         WindowSkin.Circle(new Vector2(header.x + S(4), header.center.y), S(3), Accent);
-        var title = Lang.T("回放") + Gap + recording.DisplayTitle + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        var title = Lang.T("回放") + Gap + ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath) + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
         Text(new Rect(header.x + S(14), header.y, room, header.height), Fit(title, size, room), size, Text2);
     }
 
