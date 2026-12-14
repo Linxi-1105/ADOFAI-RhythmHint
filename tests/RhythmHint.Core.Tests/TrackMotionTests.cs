@@ -470,7 +470,6 @@ public class TrackMotionTests
             Frame(k * 397); // 预热
         }
 
-        var watch = Stopwatch.StartNew();
         var drawn = 0;
         for (var k = 0; k < 200; k++)
         {
@@ -478,9 +477,41 @@ public class TrackMotionTests
             drawn += near.Count;
         }
 
-        var ms = watch.Elapsed.TotalMilliseconds / 200;
         Assert.True(drawn / 200.0 < 40, $"每帧留下 {drawn / 200.0} 块");
-        Assert.True(ms < 4, $"每帧筛砖用了 {ms:F2} ms");
+
+        // 快不快和逐块全量算位置比（同一台机器、同一时刻，不受测试并行跑满的影响；原来断言绝对的「每帧 4 毫秒内」，并行跑满时偶发超时）。
+        // 两边各量 5 轮取最快的一轮，筛砖应不到全量的三分之一（本机平时快 10–20 倍；退化成逐块全量时约等于 1 倍）
+        var all = 0.0;
+        void Everything(int k)
+        {
+            var t = At(k);
+            for (var i = 0; i < n; i++)
+            {
+                all += fx.TileAt(i, t).X;
+            }
+        }
+
+        static double Fastest(Action<int> frame)
+        {
+            var best = double.MaxValue;
+            for (var round = 0; round < 5; round++)
+            {
+                var watch = Stopwatch.StartNew();
+                for (var k = 0; k < 20; k++)
+                {
+                    frame(k * 97);
+                }
+
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+            }
+
+            return best;
+        }
+
+        Everything(0); // 预热
+        var nearMs = Fastest(Frame);
+        var allMs = Fastest(Everything);
+        Assert.True(nearMs * 3 < allMs, $"筛砖 {nearMs:F2} ms，全量 {allMs:F2} ms（20 帧）{all:F0}");
 
         // 每帧调的方法不分配内存
         var sink = 0.0;
