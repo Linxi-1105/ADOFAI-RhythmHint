@@ -105,10 +105,13 @@ internal sealed class Overlay : MonoBehaviour
     /// </summary>
     internal string EditorLabel => Current.Snapshot == null ? Lang.T("打开手序编辑器") : Lang.T("编辑本关手序");
 
-    /// <summary>打开手序编辑器按钮下面的说明（按下后的结果见 <see cref="Feedback"/>）：关卡外说明曲库，关卡里说明能做什么，都带上快捷键。</summary>
+    /// <summary>
+    /// 打开手序编辑器按钮下面的说明（按下后的结果见 <see cref="Feedback"/>）：关卡外说明曲库，关卡里说明能做什么。
+    /// 原来都带上快捷键，2026-12-14 用户：界面上尽量不要显示快捷键（按钮上悬停半秒后提示，完整列表在通用 → 帮助）。
+    /// </summary>
     internal string EditorMessage => Current.Snapshot == null
-        ? Lang.T("在曲库中选择关卡后进入编辑；在关卡中按 {0} 可直接编辑本关。", EditorKey)
-        : Lang.T("在游戏内编辑本关的手序，可对照各排法并从任意位置试玩。快捷键为 {0}。", EditorKey);
+        ? Lang.T("在曲库中选择关卡后进入编辑；在关卡中打开时直接编辑本关。")
+        : Lang.T("在游戏内编辑本关的手序，可对照各排法并从任意位置试玩。");
 
     /// <summary>打开手序编辑器的快捷键（显示用）。</summary>
     internal static string EditorKey => KeyBindings.Display(Main.Settings.EditorHotkey.Trim());

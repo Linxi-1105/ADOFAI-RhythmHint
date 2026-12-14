@@ -189,15 +189,11 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private float DetailActions(Rect r, ReplaySummary run, Overlay overlay)
     {
-        // 最底下一行：平时是键盘提示，操作完换成结果（同一块地方，高 34，单行的结果正好放下；
-        // 原来结果框比提示行高，顶到上面的保留 / 删除一行，2026-12-14 用户截图）
+        // 最底下一行：操作完显示结果（高 34，单行的结果正好放下；原来结果框比这一行高，顶到上面的保留 / 删除一行，2026-12-14 用户截图）。
+        // 平时这里原来写着「可按 ↑ ↓ 键选择，按 Enter 键观看。」，同一天用户说界面上尽量不要显示快捷键：Enter 改成悬停观看按钮半秒后提示，↑ ↓ 写在通用 → 帮助的快捷键列表里
         var bottom = r.yMax;
         var hint = new Rect(r.x, bottom - 34, r.width, 34);
-        var shown = _ui.FeedbackAt(overlay.Feedback, "replay", hint);
-        var saved = Alpha;
-        Alpha *= 1 - shown;
-        Label(hint, Lang.T("可按 ↑ ↓ 键选择，按 Enter 键观看。"), 12, Text3, anchor: TextAnchor.MiddleCenter);
-        Alpha = saved;
+        _ui.FeedbackAt(overlay.Feedback, "replay", hint);
 
         var row = new Rect(r.x, hint.y - 10 - 38, r.width, 38);
         if (run.Path.Length == 0)
@@ -217,6 +213,7 @@ internal sealed partial class SettingsWindow
         var start = run.StartFloor > 0 ? Lang.T("从第 {0} 块观看", run.StartFloor) : Lang.T("从头观看");
         var primary = new Rect(r.x, row.y - 8 - 42, r.width, 42);
         _ui.Mark("watchlast", primary); // 「遇到问题」的「查看刚才的失误」跳到这里
+        _ui.KeyTip("replayWatch", primary, "Enter");
         if (_ui.Button("replayWatch", primary, start, "play", ButtonKind.Primary))
         {
             Watch(run);

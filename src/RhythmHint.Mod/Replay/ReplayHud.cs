@@ -259,11 +259,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var title = Lang.T("观看这一局");
         var key = ReplayController.Hotkey != KeyCode.None ? KeyBindings.Display(Main.Settings.ReplayHotkey.Trim()) : string.Empty;
         var titleSize = Font(13.5f);
-        var keySize = Font(10.5f);
         var titleWidth = MeasureText(title, titleSize, WindowSkin.Face.Body, true).x;
-        var keyWidth = key.Length > 0 ? MeasureText(key, keySize, WindowSkin.Face.Display, true).x + S(16) : 0;
         var h = S(38);
-        var w = S(15) + S(10) + S(9) + titleWidth + (keyWidth > 0 ? S(9) + keyWidth + S(6) : S(15));
+        var w = S(15) + S(10) + S(9) + titleWidth + S(15);
         var lift = S(8) * (1 - ease);
         var r = new Rect(area.x + S(24), area.yMax - S(24) - h + lift, w, h);
         _hintRect = r;
@@ -275,11 +273,14 @@ internal sealed partial class ReplayHud : MonoBehaviour
         WindowSkin.Icon(new Vector2(r.x + S(15) + S(5), r.center.y), S(13), "play", ink);
         var textX = r.x + S(15) + S(10) + S(9);
         MidText(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
-        if (keyWidth > 0)
+        // 快捷键不写在按钮上（2026-12-14 用户：界面上尽量不要显示快捷键；原来右边套着一颗键帽），悬停半秒后在上方淡淡提示
+        if (hover && key.Length > 0)
         {
-            // 快捷键直接写在按钮上（淡一些），不再套一个描边的键帽框（2026-12-14 用户：按钮、卡片里不再套一层框，做成一整块）
-            var cap = new Rect(r.xMax - S(6) - keyWidth, r.center.y - S(13), keyWidth, S(26));
-            MidText(cap, key, keySize, new Color(ink.r, ink.g, ink.b, 0.6f), WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+            var dwell = KeyDwell("hint");
+            if (dwell > 0)
+            {
+                Tip(r, key, true, dwell * ease);
+            }
         }
 
         if (Clicked(r))
@@ -595,15 +596,42 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private string _jumpText = string.Empty;
 
 
-    /// <summary>悬停时在上方出一个小提示（名字或对应的键），播放条上的按钮用。</summary>
-    private void Tip(Rect anchor, string text, bool key)
+    /// <summary>
+    /// 悬停时在上方出一个小提示（名字或对应的键），播放条上的按钮用。key 为 true 时是快捷键：等宽字、底和字都淡一些，
+    /// 调用方先用 <see cref="KeyDwell"/> 等悬停半秒（2026-12-14 用户：界面上尽量不要显示快捷键）。alpha 是淡入程度。
+    /// </summary>
+    private void Tip(Rect anchor, string text, bool key, float alpha = 1)
     {
+        var saved = WindowSkin.Alpha;
+        WindowSkin.Alpha *= alpha;
         var size = Font(11.5f);
-        var face = key ? WindowSkin.Face.Mono : WindowSkin.Face.Body;
-        var w = Mathf.Max(S(28), MeasureText(text, size, face, key).x + S(16));
+        var mono = key && text.Length > 0 && text[0] < 128; // 「空格」这类译名用正文字体（等宽字体不一定有中文）
+        var face = mono ? WindowSkin.Face.Mono : WindowSkin.Face.Body;
+        var w = Mathf.Max(S(28), MeasureText(text, size, face, mono).x + S(16));
         var tip = new Rect(anchor.center.x - (w / 2), anchor.y - S(30), w, S(24));
-        WindowSkin.Fill(tip, new Color(0.05f, 0.05f, 0.06f, 0.95f), S(7));
-        Text(tip, text, size, Text1, face, key, TextAnchor.MiddleCenter);
+        WindowSkin.Fill(tip, new Color(0.05f, 0.05f, 0.06f, key ? 0.82f : 0.95f), S(7));
+        Text(tip, text, size, key ? Text2 : Text1, face, mono, TextAnchor.MiddleCenter);
+        WindowSkin.Alpha = saved;
+    }
+
+    private string? _dwellId;
+    private float _dwellSince;
+    private int _dwellFrame = -10;
+
+    /// <summary>
+    /// 快捷键提示的淡入程度：鼠标在 id 这个按钮上停满 <see cref="Ui.KeyTipDelay"/> 秒前是 0，之后 0.12 秒内到 1（同设置窗口的 <see cref="Ui.KeyTip"/>）。
+    /// 悬停时每帧调用；换了按钮或中间有一帧没悬停就重新计时。
+    /// </summary>
+    private float KeyDwell(string id)
+    {
+        if (!string.Equals(_dwellId, id, StringComparison.Ordinal) || Time.frameCount - _dwellFrame > 1)
+        {
+            _dwellId = id;
+            _dwellSince = Time.unscaledTime;
+        }
+
+        _dwellFrame = Time.frameCount;
+        return Mathf.Clamp01((Time.unscaledTime - _dwellSince - Ui.KeyTipDelay) / 0.12f);
     }
 
     // ---------------- 控制栏 ----------------
@@ -632,7 +660,11 @@ internal sealed partial class ReplayHud : MonoBehaviour
         WindowSkin.Icon(play.center, S(18), ReplayPlayer.Paused || ReplayPlayer.Ended ? "play" : "pause", new Color(0.1f, 0.05f, 0.01f));
         if (Hover(play))
         {
-            Tip(play, Lang.T("空格"), false);
+            var dwell = KeyDwell("play");
+            if (dwell > 0)
+            {
+                Tip(play, Lang.T("空格"), true, dwell);
+            }
         }
 
         if (Clicked(play))
@@ -812,7 +844,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
             WindowSkin.Icon(r.center, S(14), icon, Hover(r) ? Text1 : Text2);
             if (Hover(r))
             {
-                Tip(r, key != null ? text + "  " + key : text, false);
+                // 只有图标时名字马上出；快捷键悬停半秒后才接在名字后面（2026-12-14 用户：界面上尽量不要显示快捷键）
+                var dwell = key != null ? KeyDwell(icon) : 0;
+                Tip(r, dwell > 0 ? text + "  " + key : text, false);
             }
         }
         else
@@ -823,7 +857,11 @@ internal sealed partial class ReplayHud : MonoBehaviour
             Text(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
             if (key != null && Hover(r))
             {
-                Tip(r, key, true);
+                var dwell = KeyDwell(icon);
+                if (dwell > 0)
+                {
+                    Tip(r, key, true, dwell);
+                }
             }
         }
 

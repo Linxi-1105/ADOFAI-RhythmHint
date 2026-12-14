@@ -107,19 +107,12 @@ internal sealed partial class SettingsWindow
         // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
         var clear = new Rect(r.xMax - 8 - 26, r.center.y - 13, 26, 26);
         var field = new Rect(r.x + 38, r.y + 6, clear.x - 4 - (r.x + 38), r.height - 12);
-        // 空着、没在打字时右边写着快捷键 Ctrl F（照示意页），提示文字让开它
-        var hint = _query.Length == 0 && focus < 0.5f ? 1 - focus : 0;
-        var kbdW = Measure("Ctrl F", 11, Face.Mono, true).x + 12;
-        if (hint > 0.01f && field.width > kbdW + 80)
+        // 快捷键 Ctrl F 原来写在框的右边（照示意页），2026-12-14 用户：界面上尽量不要显示快捷键。没在打字时悬停半秒后提示
+        if (!_searchFocused)
         {
-            var kbd = new Rect(r.xMax - 10 - kbdW, r.center.y - 10, kbdW, 20);
-            var savedAlpha = Alpha;
-            Alpha *= hint;
-            Fill(kbd, With(Color.white, 0.07f), 5);
-            Label(kbd, "Ctrl F", 11, Text3, Face.Mono, true, TextAnchor.MiddleCenter);
-            Alpha = savedAlpha;
-            field.width = Mathf.Max(0, kbd.x - 8 - field.x);
+            _ui.KeyTip("search", r, "Ctrl F");
         }
+
         if (_ui.Click(clear) && _query.Length > 0)
         {
             _query = string.Empty;
@@ -408,6 +401,7 @@ internal sealed partial class SettingsWindow
         new Entry("uimotion", Category.General, Lang.T("界面动效"), Lang.T("动效 动画 过渡 精简 减少动画 眩晕 晃眼"), Value: s => s.ReduceMotion ? Lang.T("精简") : Lang.T("完整")),
         new Entry("wizard", Category.General, Lang.T("设置向导"), Lang.T("向导 引导 新手")),
         new Entry("intro", Category.General, Lang.T("引导动画"), Lang.T("动画 开场 片头 介绍 教程 重播 第一次")),
+        new Entry("shortcuts", Category.General, Lang.T("快捷键"), Lang.T("快捷键 按键 键盘 热键 列表 空格 Esc")),
         new Entry("status", Category.General, Lang.T("运行状态"), Lang.T("不显示 报错 状态 日志")),
         new Entry("qq", Category.General, Lang.T("交流 QQ 群"), Lang.T("QQ 群 交流 反馈"), Value: _ => QqGroup),
     };

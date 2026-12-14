@@ -23,7 +23,7 @@ internal sealed partial class SettingsWindow
         _ui.BeginCard("hotkey", "keyboard", Lang.T("快捷键"), stretch: true);
         _ui.Point = OverlayPart.None;
         _hotkeyPicker.Draw(_ui, s, "hotkey");
-        _ui.Hint(Lang.T("也可在 Unity Mod Manager（Ctrl+F10）中打开本窗口。"));
+        _ui.Hint(Lang.T("也可在 Unity Mod Manager 中打开本窗口。"));
         _ui.EndCard();
         _ui.EndColumns();
 

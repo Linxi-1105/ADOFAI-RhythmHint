@@ -167,6 +167,75 @@ internal sealed class Ui
         return Interactive && Clip.Contains(m) && r.Contains(m);
     }
 
+    // ---------- 快捷键提示 ----------
+
+    /// <summary>鼠标停多久才出快捷键提示（秒）。</summary>
+    public const float KeyTipDelay = 0.5f;
+
+    private string? _keyTipId;
+    private float _keyTipSince;
+    private int _keyTipFrame = -10;
+    private Vector2 _keyTipTop;
+    private Vector2 _keyTipBottom;
+    private string _keyTipText = string.Empty;
+
+    /// <summary>
+    /// 控件的快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）：平时不写在控件上，鼠标在 r 上停 <see cref="KeyTipDelay"/> 秒后，
+    /// 控件下方淡淡出一小行。这里只记下来，整个窗口画完后由 <see cref="DrawKeyTip"/> 画在最上面，免得被后画的卡片盖住；
+    /// 位置先换成屏幕坐标再换回窗口最外层的坐标，滚动区、折叠段里的控件也对得上。完整的列表在通用 → 帮助。
+    /// </summary>
+    public void KeyTip(string id, Rect r, string keys)
+    {
+        if (keys.Length == 0 || !Over(r) || GUIUtility.hotControl != 0)
+        {
+            return;
+        }
+
+        // 换了控件，或者中间有一帧没悬停（移开又回来），重新计时
+        if (!string.Equals(_keyTipId, id, StringComparison.Ordinal) || Time.frameCount - _keyTipFrame > 1)
+        {
+            _keyTipId = id;
+            _keyTipSince = Time.unscaledTime;
+        }
+
+        _keyTipFrame = Time.frameCount;
+        _keyTipText = keys;
+        _keyTipTop = GUIUtility.GUIToScreenPoint(new Vector2(r.center.x, r.y));
+        _keyTipBottom = GUIUtility.GUIToScreenPoint(new Vector2(r.center.x, r.yMax));
+    }
+
+    /// <summary>画快捷键提示：窗口内容画完后在最外层调用，area 是窗口范围（下面放不下时放到控件上方，左右挪进窗口）。</summary>
+    public void DrawKeyTip(Rect area)
+    {
+        if (_keyTipId == null || _keyTipFrame != Time.frameCount)
+        {
+            return; // 这一帧没有控件报悬停
+        }
+
+        var shown = Mathf.Clamp01((Time.unscaledTime - _keyTipSince - KeyTipDelay) / 0.12f);
+        if (shown <= 0)
+        {
+            return;
+        }
+
+        var w = Measure(_keyTipText, 12, Face.Mono, true).x + 16;
+        const float h = 22;
+        var below = GUIUtility.ScreenToGUIPoint(_keyTipBottom);
+        var tip = new Rect(below.x - (w / 2), below.y + 6, w, h);
+        if (tip.yMax > area.yMax - 6)
+        {
+            tip.y = GUIUtility.ScreenToGUIPoint(_keyTipTop).y - 6 - h;
+        }
+
+        tip.x = Mathf.Clamp(tip.x, area.x + 6, Mathf.Max(area.x + 6, area.xMax - 6 - w));
+        var saved = Alpha;
+        Alpha *= shown;
+        Fill(tip, With(Base, 0.9f), 6);
+        Stroke(tip, With(Color.white, 0.08f), 1, 6);
+        Label(tip, _keyTipText, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
+        Alpha = saved;
+    }
+
     /// <summary>悬停程度 0–1（淡入淡出）。按住别的控件拖动时不算悬停。</summary>
     public float Hover(string id, Rect r)
     {

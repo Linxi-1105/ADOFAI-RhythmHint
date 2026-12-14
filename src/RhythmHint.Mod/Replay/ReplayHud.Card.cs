@@ -63,7 +63,11 @@ internal sealed partial class ReplayHud
             WindowSkin.Icon(handle.center, S(14), "next", hover ? Text1 : Text2, 180 * (1 - open));
             if (hover)
             {
-                Tip(handle, "Tab", true);
+                var dwell = KeyDwell("card"); // 快捷键悬停半秒后才提示（2026-12-14 用户：界面上尽量不要显示快捷键）
+                if (dwell > 0)
+                {
+                    Tip(handle, "Tab", true, dwell);
+                }
             }
 
             if (Clicked(handle))

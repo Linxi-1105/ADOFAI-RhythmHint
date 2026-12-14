@@ -281,11 +281,9 @@ internal static partial class Intro
         Say(Lang.T("全节奏提示"), WinBox.x + 40, top + 23, 12, Text, Face.Display, true);
         var back = Lang.T("返回游戏");
         var backW = Measure(back, 10).x;
-        var cap = new Rect(WinBox.xMax - 30 - backW - 26, top + 15, 20, 16);
-        Fill(cap, With(Color.white, 0.08f), 4);
-        Say("F8", cap.center.x, cap.center.y, 8, Text2, Face.Mono, true, 0);
-        Say(back, cap.xMax + 6, top + 23, 10, Text2);
-        var search = new Rect(cap.x - 18 - 92, top + 13, 92, 20);
+        var backX = WinBox.xMax - 30 - backW;
+        Say(back, backX, top + 23, 10, Text2); // 同真窗口：不写快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）
+        var search = new Rect(backX - 18 - 92, top + 13, 92, 20);
         Fill(search, With(Color.white, 0.05f), 7);
         Stroke(search, With(Color.white, 0.07f), 1, 7);
         Say(Ellipsize(Lang.T("搜索设置或问题"), 8, 70), search.x + 16, search.center.y, 8, Text3);

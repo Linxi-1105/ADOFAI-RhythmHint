@@ -317,7 +317,7 @@ internal static partial class Intro
     }
 
     /// <summary>右下角那张卡片（整张都是跳过按钮）。</summary>
-    private static Rect SkipRect() => new(_screen.xMax - 32 - 276, _screen.yMax - 58, 276, 40);
+    private static Rect SkipRect() => new(_screen.xMax - 32 - 236, _screen.yMax - 58, 236, 40);
 
     private static void Scene()
     {
@@ -617,7 +617,8 @@ internal static partial class Intro
 
     /// <summary>
     /// 右下角一张纯圆角卡片（2026-12-14 用户：右下角卡片的背景也做成纯圆角的，里面不再套按钮框）：左边四段进度（每段一种颜色），
-    /// 右边「跳过」和灰色的 Esc。整张卡片都是跳过按钮，鼠标移上去整张变亮、字变白。进度原来在左下角，和 4K 面板的按键框重叠。收尾前淡出。
+    /// 右边「跳过」（原来后面还写着 Esc，同一天用户说界面上尽量不要显示快捷键，Esc 照常能跳过）。整张卡片都是跳过按钮，
+    /// 鼠标移上去整张变亮、字变白。进度原来在左下角，和 4K 面板的按键框重叠。收尾前淡出。
     /// </summary>
     private static void Chrome()
     {
@@ -644,13 +645,9 @@ internal static partial class Intro
             Fill(new Rect(bar.x, bar.y, segW * Seg(parts[i].From, parts[i].To), 3), parts[i].Color, 1.5f);
         }
 
-        var label = Lang.T("跳过");
-        var keyW = Measure("Esc", 12, Face.Mono, true).x;
-        var right = card.xMax - 18;
-        Say("Esc", right, card.center.y, 12, Mix(Text3, Text2, hover), Face.Mono, true, 1);
-        var labelRight = right - keyW - 10;
-        var room = labelRight - (x + (parts.Length * (segW + segGap)) + 6);
-        Say(Ellipsize(label, 14, room), labelRight, card.center.y, 14, Mix(Text2, Text, hover), Face.Body, true, 1);
+        var right = card.xMax - 20;
+        var room = right - (x + (parts.Length * (segW + segGap)) + 6);
+        Say(Ellipsize(Lang.T("跳过"), 14, room), right, card.center.y, 14, Mix(Text2, Text, hover), Face.Body, true, 1);
         Alpha = 1;
     }
 
