@@ -101,6 +101,10 @@ internal static partial class AutoShot
         "editorSelectNote" => EditorSelectNote((int)Num(step, "note", 1), Num(step, "settle", 1.2f)),
         "closeEditor" => CloseEditor(Num(step, "settle", 1)),
         "intro" => PlayIntro(step),
+        "set" => SetSettings(step, Num(step, "settle", 1)),
+        "playLevel" => PlayLevel(step),
+        "stopLevel" => StopLevelStep(Num(step, "settle", 0.5f)),
+        "openReplay" => OpenReplay(step),
         "quit" => Quit(),
         _ => null,
     };
@@ -504,9 +508,7 @@ internal static partial class AutoShot
 
         Main.Overlay?.CloseSettingsWindow(); // 设置窗口是 GUI 窗口，会盖在引导动画上面
         yield return Wait(0.5f);
-        var shots = (step["shots"] as JArray ?? new JArray()).OfType<JObject>()
-            .Select(s => (At: (float?)s["at"] ?? 0f, Name: (string?)s["name"] ?? "intro"))
-            .OrderBy(s => s.At).ToList();
+        var shots = ParseShots(step, "intro");
         var firstRun = (bool?)step["firstRun"] ?? true;
         Intro.Replay();
         yield return WaitFor(() => Intro.Active, 30);
@@ -577,7 +579,7 @@ internal static partial class AutoShot
         while (true)
         {
             yield return end;
-            GameInputBlock.Capturing = true;
+            GameInputBlock.Capturing = !_gameRunning; // 打关卡时不挡：开了异步输入时自动播放的击打在 scrController.UpdateInput 里跑（真实按键另外扔掉，见 DropRealKeys）
         }
     }
 
