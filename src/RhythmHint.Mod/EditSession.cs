@@ -393,7 +393,22 @@ internal sealed class EditSession
     }
 
     /// <summary>有没有没保存的修改（任何一种键数）。</summary>
-    public bool Dirty => _tabs.Values.Any(t => t.History.Dirty || t.Doc.MetaDirty);
+    public bool Dirty
+    {
+        get
+        {
+            // 曲库每画一张卡片都问一次：不用 LINQ，免得每次新建委托
+            foreach (var t in _tabs.Values)
+            {
+                if (t.History.Dirty || t.Doc.MetaDirty)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>这一种键数改了文档（键位、作者、说明、文件名）：之后写进度。</summary>
     public void Touched(EditTab tab)

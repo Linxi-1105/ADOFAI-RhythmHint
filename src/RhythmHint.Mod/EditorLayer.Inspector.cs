@@ -28,7 +28,7 @@ internal sealed partial class EditorLayer
         var y = card.yMax + 16;
 
         // 轨道预览占剩下的大部分，对照按行数；各块依次从右边滑进来（快捷键列表挪进右上的抽屉，2026-12-14 用户：界面上尽量不要显示快捷键）
-        var refs = s.Doc.References.Keys.ToList();
+        var refs = RefKeys(s);
         var (trackH, refH) = InspectorHeights(r.yMax - y, refs.Count);
         if (trackH > 0)
         {
@@ -128,6 +128,8 @@ internal sealed partial class EditorLayer
         }
     }
 
+    private readonly bool[] _capUsed = new bool[8];
+
     private void KeyCaps(EditSession s, EditTab tab, Rect r, IReadOnlyList<EditNote> notes, EditNote? single)
     {
         var doc = tab.Doc;
@@ -140,10 +142,23 @@ internal sealed partial class EditorLayer
         var capY = r.y + 164;
         var savedHue = _ui.Hue;
         _ui.Hue = single != null ? NoteColor(single) : Accent;
+        // 选中的音符各用了哪些轨道：先扫一遍记下（原来每条轨道都把选中的音符再扫一遍，2026-12-14 主会话审查）
+        System.Array.Clear(_capUsed, 0, _capUsed.Length);
+        foreach (var n in notes)
+        {
+            foreach (var l in n.Lanes)
+            {
+                if (l.Lane >= 0 && l.Lane < _capUsed.Length)
+                {
+                    _capUsed[l.Lane] = true;
+                }
+            }
+        }
+
         for (var lane = 0; lane < keys; lane++)
         {
             var on = tab.Pick.Count > 0 ? tab.Pick.Contains(lane) : single != null && single.Lanes.Any(l => l.Lane == lane);
-            var state = on ? KeyState.Selected : tab.Pick.Count == 0 && single == null && notes.Any(n => n.Lanes.Any(l => l.Lane == lane)) ? KeyState.InUse : KeyState.Normal;
+            var state = on ? KeyState.Selected : tab.Pick.Count == 0 && single == null && _capUsed[lane] ? KeyState.InUse : KeyState.Normal;
             var label = lane < doc.KeyLabels.Count ? KeyBindings.Display(doc.KeyLabels[lane]) : (lane + 1).ToString();
             if (_ui.Keycap("cap" + lane, new Rect(capX + (lane * (capW + gap)), capY, capW, capH), label, state, keys > 6 ? 14 : 18))
             {
@@ -198,7 +213,7 @@ internal sealed partial class EditorLayer
     /// <summary>音符颜色同提示面板：单押橙、双押蓝、三押及以上紫。</summary>
     private static Color NoteColor(EditNote n) => n.Lanes.Count > 2 ? Painter.Purple : n.Lanes.Count > 1 ? Painter.Blue : Painter.Orange;
 
-    private void RefCard(EditSession s, EditTab tab, List<string> refs, Rect r)
+    private void RefCard(EditSession s, EditTab tab, IReadOnlyList<string> refs, Rect r)
     {
         Label(new Rect(r.x, r.y, r.width, 20), Lang.T("对照"), 13, Text3);
         if (refs.Count == 0)

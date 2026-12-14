@@ -95,6 +95,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _track?.Dispose();
         _track = null;
         TrackScene.ReleaseMeshes();
+        LevelLibrary.ReleaseCovers();
         _preview.Dispose();
         _estimator.Cancel();
         GameInputBlock.EditorOpen = false;

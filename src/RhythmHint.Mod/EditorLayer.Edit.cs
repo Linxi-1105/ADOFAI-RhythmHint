@@ -170,7 +170,7 @@ internal sealed partial class EditorLayer
 
         x = trialRect.x - 12;
 
-        var reviews = doc.ReviewList();
+        var reviews = Reviews(s);
         if (reviews.Count > 0)
         {
             var label = Lang.T("待检查 {0}", reviews.Count);
@@ -206,7 +206,7 @@ internal sealed partial class EditorLayer
         _ui.KeyTip("undo", undo, "Ctrl Z");
 
         x = undo.x - 18;
-        var changed = doc.Stats().Changed;
+        var changed = StatsOf(s).Changed;
         var dirty = tab.History.Dirty || doc.MetaDirty;
         var status = dirty ? Lang.T("{0} 处修改未保存", changed) : changed > 0 ? Lang.T("已保存") : Lang.T("与原手序一致");
         var sw = Measure(status, 13).x;
