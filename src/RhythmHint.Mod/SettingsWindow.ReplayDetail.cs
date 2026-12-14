@@ -198,7 +198,9 @@ internal sealed partial class SettingsWindow
         var row = new Rect(r.x, hint.y - 10 - 38, r.width, 38);
         if (run.Path.Length == 0)
         {
-            if (_ui.Button("replaySave", row, Lang.T("保存这一局"), "save"))
+            // 关卡编辑器里还没保存过的新关卡（关卡路径为空）录的一局存不进回放库（存了也找不回这一关，ReplayRecorder.SaveLast 不存）：
+            // 不放这个按钮，免得点了只得到「无法保存」（2026-12-14 验收）。这一行留空，上面的按钮位置照旧
+            if (run.LevelPath.Length > 0 && _ui.Button("replaySave", row, Lang.T("保存这一局"), "save"))
             {
                 var ok = ReplayRecorder.SaveLast();
                 _replayRunsAt = float.NegativeInfinity;
