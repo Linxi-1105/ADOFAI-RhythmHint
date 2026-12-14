@@ -253,7 +253,7 @@ public class BeatGridTests
         var end = hits[^1].Time;
         var map = BeatGrid.Infer(hits, speeds, level.Crotchet, level.Floors[0].Time, end + 2);
 
-        Assert.Equal(bpm, map.MainBpm, 2);
+        Assert.Equal(bpm, map.MainBpm, 0.005); // 读谱照游戏用单精度的 π，126.375 会算成 126.374996，按小数位四舍五入会落到另一边
         Assert.InRange(map.Lines.Count / end, 0.5, 8);
         Assert.InRange(IrregularMeasures(map, end), 0, maxIrregular);
 

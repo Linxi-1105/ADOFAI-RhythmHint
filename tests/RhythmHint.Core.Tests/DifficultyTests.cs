@@ -60,7 +60,7 @@ public class DifficultyTests
         for (var i = 1; i < hits.Count; i++)
         {
             Assert.Equal(0.5, hits[i].Time - hits[i - 1].Time, 6);
-            Assert.Equal(180, hits[i].Angle, 6);
+            Assert.Equal(180, hits[i].Angle, 4); // 游戏用单精度的 π 算转角，180° 会算成 180.000005°
         }
     }
 
@@ -94,15 +94,54 @@ public class DifficultyTests
         Assert.Contains(hits, h => h.TileIndex == 6 && h.HoldSeconds > 0.7);
     }
 
+    /// <summary>
+    /// 读谱就是 LevelTiming：多星球、砖中途变速、中旋砖上的长按都照游戏算，和曲库估算难度用的结果逐块相同，不再记为不准。
+    /// 原来的离线读谱在这几处各算各的（工坊 3540508961 第 373 块起差出 31 秒，游戏里录的回放证实 LevelTiming 对）。
+    /// </summary>
     [Fact]
-    public void Reader_FlagsTimingEventsItCannotSimulate()
+    public void Reader_IsLevelTiming()
     {
         const string text = """
-            { "angleData": [0, 0, 0],
-              "settings": { "bpm": 100 },
-              "actions": [ { "floor": 1, "eventType": "MultiPlanet", "planets": 3 } ] }
+            { "angleData": [0, 0, 90, 999, 0, 0, 0, 0],
+              "settings": { "version": 15, "bpm": 100, "pitch": 120 },
+              "actions": [
+                { "floor": 1, "eventType": "MultiPlanet", "planets": 3 },
+                { "floor": 2, "eventType": "SetSpeed", "speedType": "Bpm", "beatsPerMinute": 200, "angleOffset": 45 },
+                { "floor": 3, "eventType": "Hold", "duration": 0 },
+                { "floor": 5, "eventType": "MultiPlanet", "planets": 2 }
+              ] }
             """;
-        Assert.Contains("MultiPlanet", AdofaiLevelReader.Parse(text).Unsupported);
+        var level = AdofaiLevelReader.Parse(text, out var angles);
+        var times = LevelTiming.Read(text);
+        Assert.NotNull(times);
+
+        Assert.Empty(level.Unsupported);
+        Assert.Equal(times.Floors, level.Floors);
+        Assert.Equal(times.Crotchet, level.Crotchet);
+        Assert.Equal(1.2, level.PlaybackRate, 6);
+        Assert.Equal(times.Angles, angles);
+    }
+
+    /// <summary>自由移动区（LevelTiming 只是近似）和 ScaleMargin（改判定区间，估算难度没算）记下来，校准时跳过这一关。</summary>
+    [Fact]
+    public void Reader_FlagsLevelsCalibrationShouldSkip()
+    {
+        const string text = """
+            { "angleData": [0, 0, 0, 0],
+              "settings": { "bpm": 100 },
+              "actions": [
+                { "floor": 1, "eventType": "FreeRoam", "duration": 4 },
+                { "floor": 2, "eventType": "ScaleMargin", "scale": 50 },
+                { "floor": 3, "eventType": "MultiPlanet", "planets": 3 }
+              ] }
+            """;
+        Assert.Equal(new[] { "FreeRoam", "ScaleMargin" }, AdofaiLevelReader.Parse(text).Unsupported);
+    }
+
+    [Fact]
+    public void Reader_ThrowsOnUnreadableLevel()
+    {
+        Assert.Throws<FormatException>(() => AdofaiLevelReader.Parse("""{ "angleData": [0, 0], "settings": { "bpm": 0 } }"""));
     }
 
     [Fact]
