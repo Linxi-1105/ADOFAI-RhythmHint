@@ -260,9 +260,17 @@ internal sealed class ReplayController : MonoBehaviour
         {
             ReplayHud.ToggleCard();
         }
+
     }
 
     private static bool HotkeyDown() => Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey);
+
+    /// <summary>从死亡前几秒开始（打开后暂停在起点）；seconds 为 0、通关和中途退出的局从头（同 <see cref="Core.ReplayPlan.StartNearEnd"/>）。</summary>
+    private static double? StartPoint(Core.ReplayRecording recording, int seconds) =>
+        seconds > 0 ? Core.ReplayPlan.StartNearEnd(recording, seconds) : null;
+
+    /// <summary>载入关卡后要从哪里开始（同 <see cref="StartPoint"/>）。</summary>
+    private static double? _pendingStart;
 
     /// <summary>
     /// 看刚才这一局（快捷键、死亡和通关画面的按钮、设置窗口）：在关卡里时先找这次运行里这一关录的，没有时从回放库找这一关最近一局；
@@ -273,16 +281,23 @@ internal sealed class ReplayController : MonoBehaviour
         if (State.Length > 0)
         {
             var level = ReplayApi.Level().Path;
-            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"));
+            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), Main.Settings.ReplayStartSeconds);
         }
         else
         {
-            Begin(ReplayRecorder.Last ?? Saved(null), Lang.M("尚无回放。"));
+            Begin(ReplayRecorder.Last ?? Saved(null), Lang.M("尚无回放。"), Main.Settings.ReplayStartSeconds);
         }
     }
 
-    /// <summary>设置窗口回放库里点「观看」：播回放库里的某一局，随时都能点；不在那一关时先载入那一关。</summary>
-    internal static void StartFile(string path)
+    /// <summary>设置窗口回放库里没存成文件的那一局（自动保存关着时刚才这一局）：从死亡前 startSeconds 秒开始，0 从头。</summary>
+    internal static void StartRecording(Core.ReplayRecording? recording, int startSeconds) =>
+        Begin(recording, Lang.M("尚无回放。"), startSeconds);
+
+    /// <summary>
+    /// 设置窗口回放库里点「观看」：播回放库里的某一局，随时都能点；不在那一关时先载入那一关。
+    /// startSeconds：从死亡前几秒开始（打开后暂停在起点），0 从头；播放键和 Enter 按设置，详情里的两个按钮各自指定。
+    /// </summary>
+    internal static void StartFile(string path, int startSeconds)
     {
         Core.ReplayRecording recording;
         try
@@ -296,14 +311,15 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        Begin(recording, Lang.M("这一局的回放文件无法读取。"));
+        Begin(recording, Lang.M("这一局的回放文件无法读取。"), startSeconds);
     }
 
     /// <summary>
     /// 开始播一局。就在这一关里时直接重开重演；否则先载入那一关（同自制关卡选关界面开始一关），载入好了在 <see cref="TryStartPending"/> 里开始。
     /// 先把条件都核对完，再结束正在录的这一局（点错、读失败时不会把正在录的截断）。
     /// </summary>
-    private static void Begin(Core.ReplayRecording? recording, Message missing)
+    /// <param name="startSeconds">从死亡前几秒开始并暂停（<see cref="Core.ReplayPlan.StartNearEnd"/>）；0 从头。快捷键、结算画面按钮、回放库的播放键按设置 ReplayStartSeconds，回放库详情里的两个按钮各自指定。</param>
+    private static void Begin(Core.ReplayRecording? recording, Message missing, int startSeconds)
     {
         if (!ReplayPatches.PlayReady)
         {
@@ -347,7 +363,7 @@ internal sealed class ReplayController : MonoBehaviour
 
             _pending = null;
             ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-            ReplayPlayer.Start(recording);
+            ReplayPlayer.Start(recording, null, StartPoint(recording, startSeconds));
             return;
         }
 
@@ -372,6 +388,7 @@ internal sealed class ReplayController : MonoBehaviour
         _pendingOrigin = ReplayPlayer.Active && ReplayPlayer.Origin is { } before ? before : ReplayApi.CurrentPlace();
         ReplayPlayer.Stop();
         _pending = recording;
+        _pendingStart = StartPoint(recording, startSeconds);
         _pendingSince = Time.unscaledTime;
         ReplayHud.Notice(Lang.M("正在载入关卡：{0}", recording.DisplayTitle));
         Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
@@ -412,7 +429,7 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace());
+        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace(), _pendingStart);
     }
 
     /// <summary>

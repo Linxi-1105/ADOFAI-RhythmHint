@@ -87,6 +87,13 @@ internal static class ReplayRecorder
         var keys = Current?.Keys ?? ReplayedKeys;
         foreach (var (key, label, down) in KeyBuffer)
         {
+            // 暂停键不录（重演时会让游戏暂停）；打开设置、观看回放的快捷键游戏收不到（GameInputBlock），也不录
+            if (ReplayRecording.IsPauseKey(label) || label == KeyBindings.AsyncLabel(Main.Settings.SettingsHotkey.Trim())
+                || label == KeyBindings.AsyncLabel(Main.Settings.ReplayHotkey.Trim()))
+            {
+                continue;
+            }
+
             if (down)
             {
                 _lastDownIndex = keys.Count;
@@ -176,6 +183,9 @@ internal static class ReplayRecorder
         recording.FloorCount = floorCount;
         recording.Accuracy = result == "quit" ? 0 : accuracy;
         recording.SongLength = songLength;
+        // 这一关的估算难度（和 BPM 框里的徽章同一个，按关卡原速估），回放库在关卡旁画档位图标；估不出来时留空
+        var tier = Main.Overlay?.Frame.DifficultyTier ?? 0;
+        recording.Difficulty = tier > 0 ? DifficultyTiers.Name(tier) : string.Empty;
         Last = recording;
         _lastRun = _run;
         if (!Main.Settings.AutoSaveReplays)
@@ -208,6 +218,72 @@ internal static class ReplayRecorder
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             BackgroundWork.Warn($"回放：保存失败（{ex.Message}），这一局只留在内存里");
+        }
+    }
+
+    /// <summary>
+    /// 保存内存里的最后一局（自动保存关着时，设置窗口回放库里点「保存这一局」），同样按「每关保留最近的回放」清理更早的。
+    /// 玩家点了才存，直接在这一帧写完再告诉结果（一个文件，不放后台）。
+    /// </summary>
+    public static bool SaveLast()
+    {
+        var recording = Last;
+        if (recording == null)
+        {
+            return false;
+        }
+
+        var folder = ReplayFolder;
+        var path = Path.Combine(folder, ReplayLibrary.FileName(recording));
+        try
+        {
+            recording.Save(path);
+            Main.Mod.Logger.Log($"回放：手动保存 {path}");
+            ReplayLibrary.Prune(folder, recording.LevelPath, Main.Settings.ReplaysPerLevel);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Main.Mod.Logger.Warning($"回放：手动保存失败（{ex.Message}）");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 删除回放库里的一局：Windows 上移到回收站（点错了还能找回来），别的系统直接删。只删回放文件夹里的回放文件。
+    /// 返回是否删掉了；recycled 说明是不是进了回收站（提示文字不同）。
+    /// </summary>
+    public static bool Delete(string path, out bool recycled)
+    {
+        recycled = false;
+        var full = Path.GetFullPath(path);
+        var folder = Path.GetFullPath(ReplayFolder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(folder, StringComparison.OrdinalIgnoreCase) || !full.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            Main.Mod.Logger.Warning($"回放：不删回放文件夹以外的文件 {path}");
+            return false;
+        }
+
+        if (RecycleBin.Available)
+        {
+            recycled = RecycleBin.Send(full);
+            if (!recycled)
+            {
+                Main.Mod.Logger.Warning($"回放：{full} 移不到回收站，没有删除");
+            }
+
+            return recycled;
+        }
+
+        try
+        {
+            File.Delete(full);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Main.Mod.Logger.Warning($"回放：删不了 {full}（{ex.Message}）");
+            return false;
         }
     }
 

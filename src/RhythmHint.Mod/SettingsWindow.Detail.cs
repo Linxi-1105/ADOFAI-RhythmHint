@@ -36,6 +36,7 @@ internal sealed partial class SettingsWindow
         _ui.Hue = hue;
         TopBar(s, overlay, new Rect(body.x, body.y, body.width, TopBarHeight));
         var area = new Rect(body.x, body.y + TopBarHeight, body.width, body.height - TopBarHeight);
+        _detailViewHeight = area.height;
         Fill(new Rect(area.x, area.y - 1, area.width, 1), Border);
 
         // 换页：内容淡入、从下面浮上来 8 像素
@@ -65,7 +66,7 @@ internal sealed partial class SettingsWindow
                 CustomPage(s, overlay);
                 break;
             case Category.Replay:
-                ReplayPage(s);
+                ReplayPage(s, overlay);
                 break;
             case Category.Calib:
                 CalibPage(s);

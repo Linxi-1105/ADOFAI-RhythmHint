@@ -14,7 +14,7 @@ namespace RhythmHint;
 /// </summary>
 internal sealed partial class ReplayHud : MonoBehaviour
 {
-    private static readonly Color Surface = new(18 / 255f, 19 / 255f, 23 / 255f, 0.86f);
+    private static readonly Color Surface = new(18 / 255f, 19 / 255f, 23 / 255f, 0.95f); // 2026-12-14：0.86 时关卡里的字透过来，和卡片上的字叠在一起
     private static readonly Color Surface2 = new(26 / 255f, 28 / 255f, 33 / 255f, 0.96f);
     private static readonly Color Tint = new(1, 1, 1, 0.045f);
     private static readonly Color Tint2 = new(1, 1, 1, 0.08f);
@@ -35,6 +35,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private InputShield? _barShield;
     private InputShield? _cardShield;
+    private InputShield? _keysShield;
     private InputShield? _hintShield;
     private Rect? _hintRect;
     private float _hintSince = -1;
@@ -64,6 +65,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
     {
         _barShield = new InputShield(transform);
         _cardShield = new InputShield(transform);
+        _keysShield = new InputShield(transform);
         _hintShield = new InputShield(transform);
     }
 
@@ -112,6 +114,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
             _shown = 0;
             _barShield?.Cover(null);
             _cardShield?.Cover(null);
+            _keysShield?.Cover(null);
             ShowCursor(hint);
             return;
         }
@@ -178,7 +181,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
             var area = GameArea();
             // 按屏幕高度缩放，不按游戏画面：每次开局、跳转，提示面板滑进来那半秒游戏画面每帧都在变，
             // 跟着它缩放的话字号每帧都换，系统字体每帧都要重新排字（2026-12-09 帧记录：回放开始、跳转后连续十几帧每帧 25 毫秒）
-            _s = Mathf.Clamp(Screen.height / 720f, 0.6f, 2.5f);
+            // 2026-12-14 用户：卡片整体缩小（原来按 720 算，1600 高的屏幕放大 2.2 倍，和游戏画面搅在一起）
+            _s = Mathf.Clamp(Screen.height / 960f, 0.6f, 2f);
             if (active)
             {
                 Draw(area, ReplayPlayer.Recording!, ReplayPlayer.Analysis!);
@@ -295,9 +299,26 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var bar = BarRect(area);
         _barShield?.Cover(_shown > 0.05f ? bar : null);
 
-        WindowSkin.Alpha = _shown;
-        DrawBar(bar, recording, analysis, now, length);
+        // 砖上的毫秒标签、失误提前标记最先画，控制栏、按键面板、右侧卡片盖在它们上面（2026-12-14 用户：标签画在最上层，压着按键面板，观感不好）
         WindowSkin.Alpha = 1;
+        DrawTileLabels(analysis, now);
+
+        WindowSkin.Alpha = _shown;
+        _magnifierAt = null;
+        DrawBar(bar, recording, analysis, now, length);
+
+        // 按键面板：钉住时常驻（2026-12-14 用户），不跟着控制栏淡出，控制栏收起时滑到控制栏的位置；没钉住时和控制栏一起淡出
+        var keysAlpha = Mathf.Lerp(_shown, 1, KeysPinned);
+        WindowSkin.Alpha = keysAlpha;
+        var keyPanel = keysAlpha > 0.01f ? KeyPanelRect(area, bar, recording, analysis) : null;
+        _keysShield?.Cover(keysAlpha > 0.05f ? keyPanel : null);
+        if (keyPanel is Rect keys)
+        {
+            DrawKeyPanel(keys, recording, now);
+        }
+
+        WindowSkin.Alpha = 1;
+
         if (ReplayPlayer.Ended)
         {
             _cardShield?.Cover(null);
@@ -307,7 +328,13 @@ internal sealed partial class ReplayHud : MonoBehaviour
             DrawDrawer(area, analysis, now);
         }
 
-        DrawTileLabels(analysis, now);
+        if (_magnifierAt is { } magnifier)
+        {
+            WindowSkin.Alpha = _shown;
+            DrawMagnifier(magnifier.Line, analysis, recording, magnifier.T);
+            WindowSkin.Alpha = 1;
+        }
+
         if (ReplayPlayer.Ended)
         {
             DrawSummary(area, recording, analysis);
@@ -618,33 +645,57 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
 
         x = play.xMax + S(14);
-        var timeText = Clock(now) + " / " + Clock(length);
+        var fine = ReplayPlayer.Paused || ReplayPlayer.Ended; // 暂停时显示到毫秒（逐下时看得出差别）
+        var timeText = Clock(now, fine) + " / " + Clock(length, fine);
         var timeSize = Font(14);
         var timeWidth = MeasureText(timeText, timeSize, WindowSkin.Face.Display, true).x;
         Text(new Rect(x, row.y, timeWidth + S(4), row.height), timeText, timeSize, Text1, WindowSkin.Face.Display, true);
         x += timeWidth + S(14);
 
+        // 先量好两头要多宽（2026-12-14 用户截图：加了 3 倍速和按键开关后，右边那组图标压在「下一处失误」上）：
+        // 放不下时失误按钮只留图标（悬停显示名字），还放不下再收窄倍速档位
+        var prevText = Lang.T("上一处失误");
+        var nextText = Lang.T("下一处失误");
+        var exitText = Lang.T("退出回放");
+        var exitWidth = MeasureText(exitText, Font(12.5f)).x + S(42);
+        var fixedRight = exitWidth + S(20) + S(6) + S(20) + ToggleGroupWidth;
+        var room = row.xMax - x - S(12);
+        var fullChips = ChipWidth(prevText) + S(6) + ChipWidth(nextText);
+        var compactChips = (CompactChip * 2) + S(6);
+        var cell = SpeedCell;
+        var compact = fullChips + fixedRight + (cell * ReplayPlayer.Speeds.Length) > room;
+        if (compact)
+        {
+            cell = Mathf.Clamp((room - compactChips - fixedRight) / ReplayPlayer.Speeds.Length, S(32), SpeedCell);
+        }
+
         // 上一处 / 下一处失误（2026-12-09 用户：紧跟在时间右边）
-        x = Chip(new Vector2(x, row.center.y), Lang.T("上一处失误"), "prev", true, () => JumpMistake(analysis, -1), "[") + S(6);
-        Chip(new Vector2(x, row.center.y), Lang.T("下一处失误"), "next", false, () => JumpMistake(analysis, 1), "]");
+        x = Chip(new Vector2(x, row.center.y), prevText, "prev", true, () => JumpMistake(analysis, -1), "[", compact) + S(6);
+        Chip(new Vector2(x, row.center.y), nextText, "next", false, () => JumpMistake(analysis, 1), "]", compact);
 
         // 右边：倍速档位 | 退出回放
         var right = row.xMax;
-        var exitText = Lang.T("退出回放");
-        var exitWidth = MeasureText(exitText, Font(12.5f)).x + S(42);
         var exit = new Rect(right - exitWidth, row.center.y - S(16), exitWidth, S(32));
         Button(exit, exitText, "exit", ReplayPlayer.Exit);
         right = exit.x - S(10);
         WindowSkin.Fill(new Rect(right - 1, row.center.y - S(10), 1, S(20)), new Color(1, 1, 1, 0.1f));
         right -= S(10);
-        right = DrawSpeeds(right, row.center.y, recording) - S(10);
+        right = DrawSpeeds(right, row.center.y, recording, cell) - S(10);
 
         // 太鼓条、下落面板的临时开关（2026-12-09 用户：只针对回放界面；不改设置，退出回放就恢复，见 PanelOverride）
         WindowSkin.Fill(new Rect(right - 1, row.center.y - S(10), 1, S(20)), new Color(1, 1, 1, 0.1f));
         right -= S(10);
         var s = Main.Settings;
-        var lanes = new Rect(right - S(34), row.center.y - S(17), S(34), S(34));
+        // 按键面板的开关和它们放在一起（2026-12-14 用户）；它记进设置，下次回放沿用
+        var keys = new Rect(right - S(34), row.center.y - S(17), S(34), S(34));
+        var lanes = new Rect(keys.x - S(6) - S(34), keys.y, S(34), S(34));
         var taiko = new Rect(lanes.x - S(6) - S(34), lanes.y, S(34), S(34));
+        if (ToggleButton(keys, "keyboard", s.ShowReplayKeys, Lang.T("按键")))
+        {
+            s.ShowReplayKeys = !s.ShowReplayKeys;
+            s.Save(Main.Mod);
+        }
+
         if (ToggleButton(taiko, "drum", PanelOverride.Taiko(s), Lang.T("太鼓条")))
         {
             PanelOverride.ToggleTaiko(s);
@@ -674,11 +725,21 @@ internal sealed partial class ReplayHud : MonoBehaviour
         return Clicked(r);
     }
 
-    /// <summary>倍速档位，右边贴着 right。返回左边缘。</summary>
-    private float DrawSpeeds(float right, float centerY, ReplayRecording recording)
+    /// <summary>倍速档位一格的宽度（放得下时）。</summary>
+    private float SpeedCell => S(46);
+
+    /// <summary>太鼓条、下落面板、按键三个开关一共多宽。</summary>
+    private float ToggleGroupWidth => (S(34) * 3) + (S(6) * 2);
+
+    /// <summary>只留图标时失误按钮的宽度。</summary>
+    private float CompactChip => S(36);
+
+    private float ChipWidth(string text) => MeasureText(text, Font(12.5f)).x + S(40);
+
+    /// <summary>倍速档位，右边贴着 right，每格宽 cell。返回左边缘。</summary>
+    private float DrawSpeeds(float right, float centerY, ReplayRecording recording, float cell)
     {
         var speeds = ReplayPlayer.Speeds;
-        var cell = S(46);
         var width = (cell * speeds.Length) + S(6);
         var r = new Rect(right - width, centerY - S(16), width, S(32));
         WindowSkin.Fill(r, new Color(0, 0, 0, 0.28f), S(11));
@@ -736,20 +797,31 @@ internal sealed partial class ReplayHud : MonoBehaviour
         return speed < 1 ? Math.Min(lead, Math.Max(0.6, 4 * speed)) : lead;
     }
 
-    /// <summary>带图标的小按钮（上一处失误、下一处失误）；返回右边缘。</summary>
-    private float Chip(Vector2 leftCenter, string text, string icon, bool iconFirst, Action action, string? key = null)
+    /// <summary>带图标的小按钮（上一处失误、下一处失误）；compact 时只留图标，悬停显示名字。返回右边缘。</summary>
+    private float Chip(Vector2 leftCenter, string text, string icon, bool iconFirst, Action action, string? key = null, bool compact = false)
     {
         var size = Font(12.5f);
-        var w = MeasureText(text, size).x + S(40);
+        var w = compact ? CompactChip : ChipWidth(text);
         var r = new Rect(leftCenter.x, leftCenter.y - S(16), w, S(32));
         WindowSkin.Fill(r, Hover(r) ? Tint2 : Tint, S(10));
-        var iconX = iconFirst ? r.x + S(16) : r.xMax - S(16);
-        WindowSkin.Icon(new Vector2(iconX, r.center.y), S(14), icon, Hover(r) ? Text1 : Text2);
-        var textX = iconFirst ? r.x + S(28) : r.x + S(12);
-        Text(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
-        if (key != null && Hover(r))
+        if (compact)
         {
-            Tip(r, key, true);
+            WindowSkin.Icon(r.center, S(14), icon, Hover(r) ? Text1 : Text2);
+            if (Hover(r))
+            {
+                Tip(r, key != null ? text + "  " + key : text, false);
+            }
+        }
+        else
+        {
+            var iconX = iconFirst ? r.x + S(16) : r.xMax - S(16);
+            WindowSkin.Icon(new Vector2(iconX, r.center.y), S(14), icon, Hover(r) ? Text1 : Text2);
+            var textX = iconFirst ? r.x + S(28) : r.x + S(12);
+            Text(new Rect(textX, r.y, w - S(40), r.height), text, size, Hover(r) ? Text1 : Text2);
+            if (key != null && Hover(r))
+            {
+                Tip(r, key, true);
+            }
         }
 
         if (Clicked(r))
@@ -773,11 +845,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
     private static string Speed(float speed) => speed.ToString("0.##", CultureInfo.InvariantCulture) + "×";
 
-    private static string Clock(double seconds)
+    /// <param name="fine">到毫秒（暂停时）；否则到 0.1 秒。</param>
+    private static string Clock(double seconds, bool fine = false)
     {
         seconds = Math.Max(0, seconds);
         var minutes = (int)(seconds / 60);
-        return minutes.ToString(CultureInfo.InvariantCulture) + ":" + (seconds - (minutes * 60)).ToString("00.0", CultureInfo.InvariantCulture);
+        return minutes.ToString(CultureInfo.InvariantCulture) + ":" + (seconds - (minutes * 60)).ToString(fine ? "00.000" : "00.0", CultureInfo.InvariantCulture);
     }
 
     private static bool Hover(Rect r) => r.Contains(Event.current.mousePosition);

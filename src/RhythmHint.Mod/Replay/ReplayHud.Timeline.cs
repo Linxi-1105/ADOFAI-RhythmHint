@@ -29,6 +29,12 @@ internal sealed partial class ReplayHud
             WindowSkin.Fill(new Rect(px, line.y, end - px, line.height), new Color(0, 0, 0, 0.35f));
         }
 
+        if (recording.Result.StartsWith("died", StringComparison.Ordinal))
+        {
+            // 红线标死亡时刻（2026-12-14 用户），播放头之后的部分已压暗
+            WindowSkin.Fill(new Rect(end - S(1), line.y - S(2), S(2), line.height + S(4)), DeathColor);
+        }
+
         Text(new Rect(line.x + S(8), line.y + S(2), S(60), S(14)), Lang.T("偏快"), Font(9), Text3);
         Text(new Rect(line.x + S(8), line.yMax - S(16), S(60), S(14)), Lang.T("偏慢"), Font(9), Text3);
 
@@ -63,11 +69,12 @@ internal sealed partial class ReplayHud
         WindowSkin.Glow(new Rect(px - S(12), line.y - S(8), S(24), S(24)), new Color(Accent.r, Accent.g, Accent.b, 0.9f));
         WindowSkin.Circle(new Vector2(px, line.y + S(4)), S(hover ? 7 : 5.5f), Color.white);
 
-        if (_hoverTime is double t)
-        {
-            DrawMagnifier(line, analysis, recording, t);
-        }
+        // 放大图留到最后画（ReplayHud.Draw），盖在按键面板、右侧卡片上面（2026-12-14 用户：放大图被按键面板挡住）
+        _magnifierAt = _hoverTime is double t ? (line, t) : null;
     }
+
+    /// <summary>这一帧要画的悬停放大图：进度条的位置和悬停的时间。</summary>
+    private (Rect Line, double T)? _magnifierAt;
 
     private static double TimeAt(Rect line, float x, double start, double length) => start + (Math.Max(0, Math.Min(1, (x - line.x) / line.width)) * (length - start));
 

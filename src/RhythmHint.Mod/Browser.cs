@@ -25,6 +25,30 @@ internal static class Browser
     }
 
     /// <summary>
+    /// 在资源管理器里打开文件所在的文件夹并选中这个文件（回放库的「在文件夹中显示」）；不是 Windows、explorer 起不来时只打开文件夹。
+    /// file 由调用处核对过（回放文件夹里的回放文件）。
+    /// </summary>
+    internal static void Reveal(string file)
+    {
+        var folder = System.IO.Path.GetDirectoryName(file) ?? file;
+        if (Application.platform != RuntimePlatform.WindowsPlayer)
+        {
+            Application.OpenURL(new Uri(folder).AbsoluteUri);
+            return;
+        }
+
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = false });
+        }
+        catch (Win32Exception ex)
+        {
+            Main.Mod.Logger.Warning($"用 explorer.exe 选中 {file} 失败，改为打开文件夹：{ex.Message}");
+            Application.OpenURL(new Uri(folder).AbsoluteUri);
+        }
+    }
+
+    /// <summary>
     /// 交给 explorer.exe 打开网页地址或本地文件夹（理由见类说明）；不是 Windows、explorer 起不来时改用 Application.OpenURL(fallbackUrl)。
     /// explorer.exe 也能运行程序，target 由调用处核对过（网页只开 https，本地只开 Mod 自己的文件夹或 Mod 在文档里建的文件夹）。
     /// </summary>

@@ -97,6 +97,12 @@ public sealed class ReplayRecording
     /// <summary>玩家标了「保留」（2026-12-09 用户：回放每一局都存，要能把重要的留下来）：自动清理旧回放时不删。只加的字段，老版本读到时忽略。</summary>
     public bool Keep { get; set; }
 
+    /// <summary>
+    /// 录制时这一关的估算难度（TUF 档位名，如 U4，见 <see cref="DifficultyTiers"/>；本 Mod 按砖块估的，不是 TUF 官方评级），估不出来时为空。
+    /// 设置窗口的回放库在关卡旁画档位图标（2026-12-14 用户）。只加的字段，老版本读到时忽略。
+    /// </summary>
+    public string Difficulty { get; set; } = string.Empty;
+
     public List<ReplayKey> Keys { get; set; } = new();
 
     public List<ReplayHit> Hits { get; set; } = new();
@@ -123,7 +129,46 @@ public sealed class ReplayRecording
             throw new InvalidDataException($"回放文件来自更新的版本（schemaVersion = {value.SchemaVersion}）");
         }
 
+        value.RemoveKeys(key => IsPauseKey(key.Label)); // 之前录下的回放里有暂停键，读进来时去掉
         return value;
+    }
+
+    /// <summary>
+    /// 暂停键（Esc，SkyHook 的键名 Escape）：打到一半按 Esc 暂停时这一下也进了异步输入。它不是打砖的键，
+    /// 重演时注入给游戏会让游戏暂停，继续后对不上、重演中断（2026-12-14 用户），所以不录、不重演、不显示。
+    /// </summary>
+    public static bool IsPauseKey(string label) => string.Equals(label, "Escape", StringComparison.Ordinal);
+
+    /// <summary>去掉 drop 认出的按键事件，判定记的按键序号（<see cref="ReplayHit.KeyIndex"/>）跟着改；指向被去掉的那一下的改成 -1。返回去掉了几个。</summary>
+    public int RemoveKeys(Func<ReplayKey, bool> drop)
+    {
+        var map = new int[Keys.Count];
+        var kept = new List<ReplayKey>(Keys.Count);
+        for (var i = 0; i < Keys.Count; i++)
+        {
+            if (drop(Keys[i]))
+            {
+                map[i] = -1;
+                continue;
+            }
+
+            map[i] = kept.Count;
+            kept.Add(Keys[i]);
+        }
+
+        var removed = Keys.Count - kept.Count;
+        if (removed == 0)
+        {
+            return 0;
+        }
+
+        Keys = kept;
+        foreach (var hit in Hits)
+        {
+            hit.KeyIndex = hit.KeyIndex >= 0 && hit.KeyIndex < map.Length ? map[hit.KeyIndex] : -1;
+        }
+
+        return removed;
     }
 
     public void Save(string path)

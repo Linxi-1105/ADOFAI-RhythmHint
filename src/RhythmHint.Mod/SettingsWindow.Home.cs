@@ -162,7 +162,7 @@ internal sealed partial class SettingsWindow
         new Problem(Lang.T("键位不顺手"), Lang.T("键位 按键 换键 键盘"), Category.Keys,
             Lang.T("可选择使用的键数，并点击按键框录入自己的按键。"), new[] { "keycaps", "keyn" }),
         new Problem(Lang.T("查看刚才的失误"), Lang.T("出错 失误 死亡 回放 重看"), Category.Replay,
-            Lang.T("死亡或通关后按观看回放的快捷键，可在游戏中重看刚才这一局；回放库列出已保存的每一局。"), new[] { "replaylib", "watchlast" }),
+            Lang.T("死亡或通关后按观看回放的快捷键，可在游戏中重看刚才这一局；回放库按关卡列出已保存的每一局，可从死亡前几秒开始观看。"), new[] { "replaylib", "watchlast" }),
         new Problem(Lang.T("提示没有出现"), Lang.T("不显示 没有出现 消失 失效 报错"), Category.General,
             Lang.T("运行状态中列出 Mod 当前的状态与原因。"), new[] { "status" }),
     };
@@ -479,6 +479,14 @@ internal sealed partial class SettingsWindow
 
     // ---------- 搜索 ----------
 
+    private static string ReplayStartName(Settings s) => s.ReplayStartSeconds switch
+    {
+        <= 0 => Lang.T("从头"),
+        5 => Lang.T("死亡前 5 秒"),
+        10 => Lang.T("死亡前 10 秒"),
+        var n => Lang.T("死亡前 {0} 秒", n),
+    };
+
     /// <summary>可搜索的设置。名字和详情页里一样，Keys 是常见的别的说法（空格隔开）。</summary>
     private static Entry[] Catalog() => new[]
     {
@@ -522,12 +530,14 @@ internal sealed partial class SettingsWindow
         new Entry("rebuild", Category.Rules, Lang.T("重新排键"), Lang.T("刷新 重排 重算 没变化 不更新")),
         new Entry("usecustom", Category.Custom, Lang.T("使用专属手序"), Lang.T("手序 专属 文件"), s => s.UseCustomFingering, (s, v) => s.UseCustomFingering = v),
         new Entry("edit", Category.Custom, Lang.T("编辑本关手序"), Lang.T("编辑器 手序 改键 文件夹 快捷方式")),
-        new Entry("replaylib", Category.Replay, Lang.T("回放库"), Lang.T("回放 重看 失误 死亡 记录")),
+        new Entry("replaylib", Category.Replay, Lang.T("回放库"), Lang.T("回放 重看 失误 死亡 记录 搜索 关卡 难度 TUF 评级")),
         new Entry("autosave", Category.Replay, Lang.T("自动保存回放"), Lang.T("回放 保存 录制"), s => s.AutoSaveReplays, (s, v) => s.AutoSaveReplays = v),
         new Entry("replayhotkey", Category.Replay, Lang.T("观看回放的快捷键"), Lang.T("回放 快捷键 F7"), Value: s => KeyBindings.Display(s.ReplayHotkey.Trim())),
+        new Entry("replaystart", Category.Replay, Lang.T("打开回放时从哪里开始"), Lang.T("回放 开始 起点 死亡前 从头 暂停 快捷键 播放键"), Value: ReplayStartName),
         new Entry("replaybutton", Category.Replay, Lang.T("在结算画面显示观看按钮"), Lang.T("回放 观看 按钮 结算 死亡 通关 挡住 隐藏"), s => s.ShowReplayButton, (s, v) => s.ShowReplayButton = v),
         new Entry("replayfolder", Category.Replay, Lang.T("回放文件夹"), Lang.T("回放 文件夹 文件")),
         new Entry("replaykeep", Category.Replay, Lang.T("每关保留最近的回放"), Lang.T("回放 清理 删除 保留 数量")),
+        new Entry("replaydelete", Category.Replay, Lang.T("删除回放"), Lang.T("回放 删除 回收站 文件 不要")),
         new Entry("offset", Category.Calib, Lang.T("画面偏移"), Lang.T("偏移 对不上 延迟 不同步 早 晚"), Value: s => Signed(s.VisualOffsetMs)),
         new Entry("preview", Category.Calib, Lang.T("关卡外播放演示"), Lang.T("演示 预览"), s => s.ShowPreview, (s, v) => s.ShowPreview = v),
         new Entry("sound", Category.Calib, Lang.T("无音乐时播放提示音"), Lang.T("声音 提示音"), s => s.PreviewSound, (s, v) => s.PreviewSound = v),

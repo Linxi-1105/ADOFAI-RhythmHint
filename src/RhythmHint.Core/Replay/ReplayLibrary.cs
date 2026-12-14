@@ -46,6 +46,12 @@ public sealed class ReplaySummary
     /// <summary>标了「保留」，自动清理时不删。</summary>
     public bool Keep { get; set; }
 
+    /// <summary>录制时这一关的估算难度（TUF 档位名，见 <see cref="ReplayRecording.Difficulty"/>）；以前的回放没有，为空。</summary>
+    public string Difficulty { get; set; } = string.Empty;
+
+    /// <summary>估算难度的档位（1–60）；没有或认不出时为 0。</summary>
+    public int Tier => DifficultyTiers.Parse(Difficulty);
+
     public bool Won => Result == "won";
 
     public bool Died => Result.StartsWith("died", StringComparison.Ordinal);
@@ -73,6 +79,7 @@ public sealed class ReplaySummary
         Accuracy = recording.Accuracy,
         SongLength = recording.SongLength,
         Keep = recording.Keep,
+        Difficulty = recording.Difficulty,
     };
 }
 
@@ -296,6 +303,7 @@ public static class ReplayLibrary
                 case "accuracy": s.Accuracy = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
                 case "songLength": s.SongLength = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
                 case "keep": s.Keep = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+                case "difficulty": s.Difficulty = value as string ?? string.Empty; break;
                 default: break; // 以后加的字段
             }
         }

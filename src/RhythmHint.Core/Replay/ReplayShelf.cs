@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace RhythmHint.Core;
+
+/// <summary>回放库里的一关：关卡文件、显示的名字、这一关的每一局（新的在前）、估算难度。</summary>
+public sealed class ReplayLevel
+{
+    public ReplayLevel(string levelPath, string title, IReadOnlyList<ReplaySummary> runs, bool current, int tier)
+    {
+        LevelPath = levelPath;
+        Title = title;
+        Runs = runs;
+        Current = current;
+        Tier = tier;
+    }
+
+    public string LevelPath { get; }
+
+    public string Title { get; }
+
+    /// <summary>这一关的每一局，新的在前。</summary>
+    public IReadOnlyList<ReplaySummary> Runs { get; }
+
+    /// <summary>就是现在所在的关卡。</summary>
+    public bool Current { get; }
+
+    /// <summary>估算难度的档位（1–60）；哪一局都没记、也不在这一关里时为 0。</summary>
+    public int Tier { get; }
+
+    /// <summary>通关过的局里准确率最高的一局；没通关过为 null。</summary>
+    public ReplaySummary? BestWon => Runs.Where(r => r.Won).OrderByDescending(r => r.Accuracy).FirstOrDefault();
+
+    /// <summary>死亡的局里打得最远的一局；没有为 null。</summary>
+    public ReplaySummary? Farthest => Runs.Where(r => r.Died).OrderByDescending(r => r.EndFloor).FirstOrDefault();
+}
+
+/// <summary>回放库的筛选（设置窗口回放页中间一栏）。</summary>
+public enum ReplayFilter
+{
+    All,
+    Won,
+    Died,
+    Kept,
+}
+
+/// <summary>回放库的排序。</summary>
+public enum ReplaySort
+{
+    Newest,
+
+    /// <summary>通关的在前，再按准确率从高到低。</summary>
+    Accuracy,
+}
+
+/// <summary>
+/// 设置窗口回放页的数据整理（2026-12-14 回放页重做）：按关卡分组、搜索关卡、筛选和排序每一局。只整理，不读文件。
+/// </summary>
+public static class ReplayShelf
+{
+    /// <summary>
+    /// 按关卡文件分组（不分大小写）：现在所在的关卡排第一，其余按最近一局的时间，新的在前。
+    /// 难度：在这一关里时用正在显示的估算（<paramref name="currentTier"/>），否则用最近一局记下的。
+    /// </summary>
+    public static List<ReplayLevel> Group(IEnumerable<ReplaySummary> runs, string currentLevel = "", int currentTier = 0)
+    {
+        var levels = new List<ReplayLevel>();
+        foreach (var group in runs.GroupBy(r => r.LevelPath, StringComparer.OrdinalIgnoreCase))
+        {
+            var list = group.OrderByDescending(r => r.RecordedAt).ToList();
+            var title = list.Select(r => r.DisplayTitle).FirstOrDefault(t => t.Length > 0) ?? FileTitle(group.Key);
+            var current = currentLevel.Length > 0 && string.Equals(group.Key, currentLevel, StringComparison.OrdinalIgnoreCase);
+            var tier = current && currentTier > 0 ? currentTier : list.Select(r => r.Tier).FirstOrDefault(t => t > 0);
+            levels.Add(new ReplayLevel(group.Key, title, list, current, tier));
+        }
+
+        return levels.OrderByDescending(l => l.Current).ThenByDescending(l => l.Runs[0].RecordedAt).ToList();
+    }
+
+    /// <summary>搜索关卡：按空格分词，每个词都要出现在关卡名或关卡文件名里（不分大小写）。空的查询返回全部。</summary>
+    public static List<ReplayLevel> Search(IEnumerable<ReplayLevel> levels, string query)
+    {
+        var words = query.Split(new[] { ' ', '　' }, StringSplitOptions.RemoveEmptyEntries);
+        return levels.Where(level => words.All(word =>
+            level.Title.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0
+            || FileTitle(level.LevelPath).IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+    }
+
+    /// <summary>一关里按筛选留下的局，再按排序排好。</summary>
+    public static List<ReplaySummary> Runs(ReplayLevel level, ReplayFilter filter, ReplaySort sort)
+    {
+        var runs = level.Runs.Where(r => filter switch
+        {
+            ReplayFilter.Won => r.Won,
+            ReplayFilter.Died => r.Died,
+            ReplayFilter.Kept => r.Keep,
+            _ => true,
+        });
+        return (sort == ReplaySort.Accuracy
+            ? runs.OrderByDescending(r => r.Won).ThenByDescending(r => r.Accuracy).ThenByDescending(r => r.RecordedAt)
+            : runs).ToList(); // Runs 本来就是新的在前
+    }
+
+    /// <summary>关卡文件名（不带扩展名）；游戏自带关卡存的是编号，原样返回。</summary>
+    public static string FileTitle(string levelPath)
+    {
+        try
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(levelPath);
+            return string.IsNullOrEmpty(name) ? levelPath : name;
+        }
+        catch (ArgumentException)
+        {
+            return levelPath; // 路径里有不能用的字符（不是文件路径）
+        }
+    }
+}

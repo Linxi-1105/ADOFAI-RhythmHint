@@ -12,7 +12,7 @@ namespace RhythmHint;
 internal static class ReplayPlayer
 {
     /// <summary>控制栏上的倍速档位（第四版原型）。</summary>
-    public static readonly float[] Speeds = { 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f };
+    public static readonly float[] Speeds = { 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f }; // 3 倍：2026-12-14 用户
 
     private static readonly Stopwatch RestartWatch = new();
 
@@ -165,7 +165,8 @@ internal static class ReplayPlayer
     /// 开始播一局。origin：这一关是回放自己载入的时，载入前玩家所在的地方（菜单、选关界面、自制关卡列表，或在别的关卡里点了 F8 回放库）；
     /// 就在这一关里开始时为 null。
     /// </summary>
-    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null)
+    /// <param name="startAt">从这个歌曲时间开始并暂停在那里（观看刚才这一局时从死亡前几秒开始，见 ReplayPlan.StartNearEnd）；null 从头开始。</param>
+    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null)
     {
         if (!Active)
         {
@@ -182,11 +183,22 @@ internal static class ReplayPlayer
         ReplayApi.LockOtherInputs(true);
         Speed = (float)recording.Speed;
         Main.Mod.Logger.Log($"回放：开始（{recording.DisplayTitle}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}）");
+        if (startAt is double at)
+        {
+            _arrive = at;
+            RestartAt(ReplayPlan.SeekFloor(recording, at), at, RestartReason.Start);
+            return;
+        }
+
+        _arrive = null;
         RestartAt(recording.StartFloor, recording.Hits.Count > 0 ? recording.Hits[0].T : 0, RestartReason.Start);
     }
 
-    /// <summary>跳到某个歌曲时间：从它之前最后一块被打到的砖重开（游戏会先放几拍预备）。</summary>
-    public static void SeekTo(double songTime)
+    /// <summary>
+    /// 跳到某个歌曲时间：从它之前最后一块被打到的砖重开（游戏会先放几拍预备）。pauseThere：播到这个时间后暂停
+    /// （往回逐下、从死亡前几秒开始）。停点在重开完成后才生效：跳转被排队时（上一次重开还在擦黑）不会被清掉。
+    /// </summary>
+    public static void SeekTo(double songTime, bool pauseThere = false)
     {
         if (!Active || Recording == null)
         {
@@ -194,8 +206,13 @@ internal static class ReplayPlayer
         }
 
         var target = Math.Max(0, Math.Min(songTime, Recording.EndT));
+        _arrive = pauseThere ? target : null;
         RestartAt(ReplayPlan.SeekFloor(Recording, target), target, RestartReason.Seek);
     }
+
+    /// <summary>重开完成后要播到并暂停的歌曲时间（见 <see cref="SeekTo"/>）。</summary>
+    private static double? _arrive;
+
 
     public static void SetSpeed(float speed)
     {
@@ -275,9 +292,7 @@ internal static class ReplayPlayer
         }
         else if (current > 0)
         {
-            var target = Analysis.Presses[current - 1].T;
-            SeekTo(target);
-            _stepTarget = target; // 重开后播到上一下停住（RestartAt 会清掉之前的停点）
+            SeekTo(Analysis.Presses[current - 1].T, pauseThere: true); // 重开后播到上一下停住
         }
     }
 
@@ -425,6 +440,12 @@ internal static class ReplayPlayer
                     _queued = null;
                     RestartAt(next.Floor, next.Time, next.Reason);
                     return;
+                }
+
+                if (_arrive is double arrive)
+                {
+                    _arrive = null;
+                    _stepTarget = arrive;
                 }
             }
         }

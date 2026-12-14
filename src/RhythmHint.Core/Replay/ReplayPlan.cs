@@ -46,6 +46,21 @@ public static class ReplayPlan
     }
 
     /// <summary>
+    /// 用快捷键或死亡画面的按钮观看刚才这一局时从哪里开始（2026-12-14 用户）：死了的局从死亡前 seconds 秒开始（不早于第一下），
+    /// 回放打开后暂停在那里；seconds 为 0（设成从头）或没有死（通关、中途退出）时为 null，照旧从头开始。
+    /// </summary>
+    public static double? StartNearEnd(ReplayRecording recording, int seconds)
+    {
+        if (seconds <= 0 || !recording.Result.StartsWith("died", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var first = recording.Hits.Count > 0 ? recording.Hits[0].T : 0;
+        return Math.Max(first, recording.EndT - seconds);
+    }
+
+    /// <summary>
     /// 往回跳到某个歌曲时间时，从哪块砖重开：取在这个时间之前、离它至少 lead 秒的最后一块被打到的砖
     /// （游戏从检查点开始还会先放几拍预备，所以不用再往前多留）。找不到时从录制起点开始。
     /// </summary>

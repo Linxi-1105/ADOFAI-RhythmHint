@@ -192,6 +192,24 @@ public sealed class ReplayLibraryTests : IDisposable
     }
 
     [Fact]
+    public void DifficultyIsReadIntoTheSummaryAndOldFilesHaveNone()
+    {
+        var recording = Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0));
+        recording.Difficulty = "U4";
+        var path = Save(recording);
+        var old = Path.Combine(_folder, "20261209-090000 old.json");
+        File.WriteAllText(old, "{\"format\":\"rhythmhint-replay\",\"schemaVersion\":1,\"levelPath\":\"a\",\"recordedAt\":\"2026-12-09T09:00:00\",\"keys\":[],\"hits\":[]}");
+
+        Assert.Equal("U4", ReplayLibrary.Summary(path)!.Difficulty);
+        Assert.Equal(DifficultyTiers.Parse("U4"), ReplayLibrary.Summary(path)!.Tier);
+        Assert.Equal("U4", ReplaySummary.Of(recording).Difficulty);
+        Assert.Equal(string.Empty, ReplayLibrary.Summary(old)!.Difficulty);
+        Assert.Equal(0, ReplayLibrary.Summary(old)!.Tier);
+        Assert.True(ReplayLibrary.SetKeep(path, true));
+        Assert.Equal("U4", ReplayLibrary.Load(path).Difficulty); // 改保留标记时不丢
+    }
+
+    [Fact]
     public void DisplayTitleIsNotWrittenIntoTheFile()
     {
         var json = Recording(" - Song", "a", new DateTime(2026, 12, 9, 10, 0, 0)).ToJson();

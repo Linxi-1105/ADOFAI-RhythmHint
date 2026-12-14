@@ -20,7 +20,7 @@ internal static class DifficultyBadge
             return;
         }
 
-        var icon = Icon(tier);
+        var icon = IconFor(tier);
         var size = 84 * scale;
         var r = new Rect(box.x + (18 * scale), box.y + (10 * scale), size, size);
         if (icon != null)
@@ -37,7 +37,8 @@ internal static class DifficultyBadge
         Painter.FitText(label, Lang.T("估算"), Mathf.RoundToInt(14 * scale), new Color(0.78f, 0.84f, 0.95f), false);
     }
 
-    private static Texture2D? Icon(int tier)
+    /// <summary>档位的图标（读过一次就缓存）；资源缺失时 null。设置窗口回放库也用它。</summary>
+    internal static Texture2D? IconFor(int tier)
     {
         if (Icons.TryGetValue(tier, out var cached))
         {

@@ -57,6 +57,11 @@ internal sealed class Ui
     private readonly Stack<Group> _groups = new();
     private readonly Stack<(string Key, float Top, float Width, Rect Art)> _splits = new();
 
+    // 套在别的滚动区里、内容比可见区高的滚动区（回放页的关卡列表、每一局列表）的屏幕位置和层数：上一遍画的（_nested）、这一遍画的（_nestedNext）。
+    // 鼠标在这样的里层上滚动时外层不接滚轮，交给里层（滚轮事件里外层先画，只能用上一遍记下的位置判断）
+    private readonly List<(Rect Screen, int Depth)> _nested = new();
+    private readonly List<(Rect Screen, int Depth)> _nestedNext = new();
+
     /// <summary>当前这一栏的左边、宽度和游标（往下排）。</summary>
     public float X { get; set; }
 
@@ -465,6 +470,9 @@ internal sealed class Ui
         _groups.Clear();
         _blocks.Clear();
         _splits.Clear();
+        _nested.Clear();
+        _nested.AddRange(_nestedNext);
+        _nestedNext.Clear();
         Pointed = OverlayPart.None;
         Point = OverlayPart.None;
         FlashContentY = null;
@@ -514,7 +522,14 @@ internal sealed class Ui
         _measured.TryGetValue(key + ":target", out var target);
         var max = Mathf.Max(0, content - viewport.height);
         var e = Event.current;
-        if (e.type == EventType.ScrollWheel && Over(viewport))
+        var depth = _groups.Count;
+        if (depth > 0 && max > 0)
+        {
+            var min = GUIUtility.GUIToScreenPoint(viewport.min);
+            _nestedNext.Add((new Rect(min, GUIUtility.GUIToScreenPoint(viewport.max) - min), depth));
+        }
+
+        if (e.type == EventType.ScrollWheel && Over(viewport) && !InnerTakesWheel(depth))
         {
             target += e.delta.y * 18;
             e.Use();
@@ -536,6 +551,13 @@ internal sealed class Ui
         X = padX;
         Width = viewport.width - (padX * 2);
         Y = padTop - shown;
+    }
+
+    /// <summary>鼠标停在比 depth 更里层、还能滚动的滚动区上（上一遍画时记下的位置）。</summary>
+    private bool InnerTakesWheel(int depth)
+    {
+        var p = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+        return _nested.Exists(n => n.Depth > depth && n.Screen.Contains(p));
     }
 
     public void EndScroll(float padBottom)
@@ -712,6 +734,23 @@ internal sealed class Ui
     /// <summary>让滚动区滚到内容里的 y（下一帧起平滑滚过去）。</summary>
     public void ScrollTo(string id, float y) => _measured["scroll:" + id + ":target"] = Mathf.Max(0, y);
 
+    /// <summary>让内容里 top–bottom 这一段出现在高 view 的可见区里：已经看得见就不动，否则滚最少的距离（键盘上下选中时用）。</summary>
+    public void ScrollIntoView(string id, float top, float bottom, float view)
+    {
+        var key = "scroll:" + id + ":target";
+        _measured.TryGetValue(key, out var target);
+        if (top < target)
+        {
+            target = top;
+        }
+        else if (bottom > target + view)
+        {
+            target = bottom - view;
+        }
+
+        _measured[key] = Mathf.Max(0, target);
+    }
+
     /// <summary>一行：名字和滑块。窄的地方（两列、拼板）滑块跟着缩短，名字至少留四成宽。</summary>
     public float Slider(string id, string? icon, string title, string? sub, float value, float min, float max, float step, Func<float, string> format)
     {
@@ -864,6 +903,13 @@ internal sealed class Ui
                 Stroke(body, Border2, 1, 8);
                 text = Text;
                 break;
+        }
+
+        if (label.Length == 0 && icon != null)
+        {
+            // 只有图标的按钮：图标放正中（原来按「图标 + 文字」排，偏左 4 像素，2026-12-14 用户截图里回放库的文件夹按钮）
+            Icon(body.center, 17, icon, kind is ButtonKind.Normal ? Text2 : text);
+            return clicked;
         }
 
         var size = big ? 16 : 14;

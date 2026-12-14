@@ -172,6 +172,21 @@ public sealed partial class Settings
     /// </summary>
     public bool ShowReplayButton = true;
 
+    /// <summary>回放画面上显示按键面板（本局按过的每个键一行；2026-12-14 用户）。回放控制栏里的开关改它，下次回放沿用。默认开。</summary>
+    public bool ShowReplayKeys = true;
+
+    /// <summary>
+    /// 按键面板常驻（2026-12-14 用户：按键面板也应能控制是否常驻，右上角放钉子）：开着时控制栏收起后面板仍显示、滑到控制栏的位置；
+    /// 关着时跟着控制栏一起淡出。面板右上角的钉子改它，下次回放沿用。默认开。
+    /// </summary>
+    public bool PinReplayKeys = true;
+
+    /// <summary>
+    /// 用快捷键或死亡画面的按钮观看刚才这一局时，从死亡前几秒开始并暂停在那里（2026-12-14 用户）；0 = 从头开始。
+    /// 设置窗口里可选 0、5、10，默认 10。通关、重演中断以外的局从头开始。
+    /// </summary>
+    public int ReplayStartSeconds = 10;
+
     /// <summary>界面语言代码（见 Core 的 Languages.All）；空 = 跟随游戏的语言。</summary>
     public string Language = string.Empty;
 
@@ -515,6 +530,12 @@ public sealed partial class Settings
             changed.Add(nameof(ReplaysPerLevel));
         }
 
+        if (ReplayStartSeconds < 0 || ReplayStartSeconds > 60)
+        {
+            ReplayStartSeconds = d.ReplayStartSeconds;
+            changed.Add(nameof(ReplayStartSeconds));
+        }
+
         Language = Fix(nameof(Language), Language, d.Language, changed);
         LatestVersion = Fix(nameof(LatestVersion), LatestVersion, d.LatestVersion, changed);
         FingeringChoices = Fix(nameof(FingeringChoices), FingeringChoices, d.FingeringChoices, changed);
@@ -653,7 +674,7 @@ public sealed partial class Settings
         NativeFramePacing = d.NativeFramePacing; // 2.0.0 起「对齐屏幕刷新」放在通用这一类
     }
 
-    /// <summary>回放：自动保存、每关保留几局、观看刚才这一局的按键、结算画面的观看按钮。</summary>
+    /// <summary>回放：自动保存、每关保留几局、观看刚才这一局的按键和从哪里开始、结算画面的观看按钮、按键面板。</summary>
     public void ResetReplay()
     {
         var d = new Settings();
@@ -661,6 +682,9 @@ public sealed partial class Settings
         ReplaysPerLevel = d.ReplaysPerLevel;
         ReplayHotkey = d.ReplayHotkey;
         ShowReplayButton = d.ShowReplayButton;
+        ShowReplayKeys = d.ShowReplayKeys;
+        PinReplayKeys = d.PinReplayKeys;
+        ReplayStartSeconds = d.ReplayStartSeconds;
     }
 
     /// <summary>

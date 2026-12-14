@@ -120,6 +120,7 @@ internal sealed partial class SettingsWindow
         _hotkeyPicker.Close();
         _recordingReplayKey = false;
         GameInputBlock.Capturing = false;
+        ResetReplaySelection();
         SettingsPointer.Target = OverlayPart.None;
         GUIUtility.keyboardControl = 0;
         Main.Settings.Save(Main.Mod);
@@ -334,6 +335,7 @@ internal sealed partial class SettingsWindow
         _ui.Hue = Accent;
         Fill(whole, Backdrop, Corner);
         SearchKeys();
+        ReplayKeys();
         Header(s, overlay, whole.width);
         var body = new Rect(0, HeaderHeight, whole.width, whole.height - HeaderHeight);
         if (_wizard >= 0)

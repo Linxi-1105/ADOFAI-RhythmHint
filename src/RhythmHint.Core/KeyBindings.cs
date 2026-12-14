@@ -130,4 +130,38 @@ public static class KeyBindings
         "Mouse4" => "MouseX2",
         _ => unityKey,
     };
+
+    /// <summary>反过来：游戏异步输入的键名换回 Unity 的 KeyCode 名字（回放按键面板显示键名用，再交给 <see cref="Display"/> 缩写）。</summary>
+    public static string FromAsyncLabel(string label) => label switch
+    {
+        "Grave" => "BackQuote",
+        "Equal" => "Equals",
+        "LeftBrace" => "LeftBracket",
+        "RightBrace" => "RightBracket",
+        "Apostrophe" => "Quote",
+        "Enter" => "Return",
+        "Dot" => "Period",
+        "LShift" => "LeftShift",
+        "RShift" => "RightShift",
+        "LControl" => "LeftControl",
+        "RControl" => "RightControl",
+        "LAlt" => "LeftAlt",
+        "RAlt" => "RightAlt",
+        "Super" => "LeftWindows",
+        "PrintScreen" => "Print",
+        "PauseBreak" => "Pause",
+        "ArrowUp" => "UpArrow",
+        "ArrowDown" => "DownArrow",
+        "ArrowLeft" => "LeftArrow",
+        "ArrowRight" => "RightArrow",
+        "KeypadSlash" => "KeypadDivide",
+        "KeypadAsterisk" => "KeypadMultiply",
+        "KeypadDot" => "KeypadPeriod",
+        "MouseLeft" => "Mouse0",
+        "MouseRight" => "Mouse1",
+        "MouseMiddle" => "Mouse2",
+        "MouseX1" => "Mouse3",
+        "MouseX2" => "Mouse4",
+        _ => label,
+    };
 }

@@ -609,6 +609,15 @@ internal static class WindowSkin
     public static void Icon(Vector2 center, float size, string name, Color c) =>
         Icon(new Rect(center.x - (size / 2), center.y - (size / 2), size, size), name, c);
 
+    /// <summary>画一张彩色图片（不染色，跟着窗口淡入淡出），比如回放库里的难度档位图标。</summary>
+    public static void Picture(Rect r, Texture2D? texture)
+    {
+        if (Repaint && texture != null)
+        {
+            GUI.DrawTexture(r, texture, ScaleMode.ScaleToFit, true, 0f, Fade(Color.white), 0f, 0f);
+        }
+    }
+
     // ---------- 颜色 ----------
 
     public static Color Fade(Color c) => new(c.r, c.g, c.b, c.a * Alpha);

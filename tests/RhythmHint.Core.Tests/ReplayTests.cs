@@ -47,6 +47,20 @@ public class ReplayTests
         Assert.Equal(20.0, ReplayTiming.OffsetMs(10.020, entry, 1.0), 6);
     }
 
+    [Theory]
+    [InlineData("died", 10, 30.0, 20.0)]
+    [InlineData("died", 5, 30.0, 25.0)]
+    [InlineData("died", 10, 5.0, 1.0)] // 短局：从第一下开始
+    [InlineData("died", 0, 30.0, null)] // 设成从头
+    [InlineData("won", 10, 30.0, null)] // 通关的局从头
+    public void HotkeyReplayStartsShortlyBeforeDeath(string result, int seconds, double end, double? expected)
+    {
+        // 2026-12-14 用户：观看刚才这一局时从死亡前几秒开始，暂停在那里
+        var recording = new ReplayRecording { Result = result, EndT = end };
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, Advanced = true });
+        Assert.Equal(expected, ReplayPlan.StartNearEnd(recording, seconds));
+    }
+
     private static ReplayRecording Sample()
     {
         var recording = new ReplayRecording { StartFloor = 0, Pitch = 1 };
@@ -72,6 +86,25 @@ public class ReplayTests
             new ReplayHit { Floor = 5, T = 2.50, Ms = 30, Margin = "LatePerfect", Advanced = true, KeyIndex = 8 },
         });
         return recording;
+    }
+
+    [Fact]
+    public void PauseKeyIsDroppedWhenLoadingAndHitIndexesFollow()
+    {
+        // 2026-12-14 用户：打到一半按 Esc 暂停，录进回放后重演时游戏也暂停、之后中断
+        var recording = new ReplayRecording { Result = "died" };
+        recording.Keys.Add(new ReplayKey { T = 1.0, Down = true, Label = "D" });
+        recording.Keys.Add(new ReplayKey { T = 1.1, Down = false, Label = "D" });
+        recording.Keys.Add(new ReplayKey { T = 2.0, Down = true, Label = "Escape" });
+        recording.Keys.Add(new ReplayKey { T = 3.0, Down = true, Label = "J" });
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, KeyIndex = 0 });
+        recording.Hits.Add(new ReplayHit { Floor = 2, T = 3.0, KeyIndex = 3 });
+
+        var loaded = ReplayRecording.FromJson(recording.ToJson());
+
+        Assert.Equal(new[] { "D", "D", "J" }, loaded.Keys.Select(k => k.Label));
+        Assert.Equal(new[] { 0, 2 }, loaded.Hits.Select(h => h.KeyIndex));
+        Assert.Equal("J", loaded.Keys[loaded.Hits[1].KeyIndex].Label);
     }
 
     [Fact]

@@ -89,4 +89,17 @@ public class KeyBindingTests
         // 2026-12-13 用户：按打开设置的快捷键时游戏会收到一次按键。异步输入队列里要按 SkyHook 的键名认出这个键
         Assert.Equal(label, KeyBindings.AsyncLabel(unity));
     }
+
+    [Theory]
+    [InlineData("Grave", "BackQuote")]
+    [InlineData("Enter", "Return")]
+    [InlineData("ArrowLeft", "LeftArrow")]
+    [InlineData("MouseX1", "Mouse3")]
+    [InlineData("F8", "F8")]
+    [InlineData("Semicolon", "Semicolon")]
+    public void AsyncLabelsMapBackToUnityNames(string label, string unity)
+    {
+        // 回放按键面板的键名：录下的是 SkyHook 的键名，显示时换回 Unity 的名字再缩写（同按键框）
+        Assert.Equal(unity, KeyBindings.FromAsyncLabel(label));
+    }
 }

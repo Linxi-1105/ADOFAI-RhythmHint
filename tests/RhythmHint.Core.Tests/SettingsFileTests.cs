@@ -206,6 +206,30 @@ public sealed class SettingsFileTests : IDisposable
     }
 
     [Fact]
+    public void NewReplayAndDirectionSettingsHaveDefaultsForOldFiles()
+    {
+        // 2026-12-14 加的四项：老文件里没有，读进来是默认值（从上往下、显示按键面板、按键面板常驻、从死亡前 10 秒开始）
+        var load = SettingsFile.Load<Settings>(Copy("v1.5.0/custom.xml"), Now);
+        Assert.Equal(SettingsReadResult.Read, load.Result);
+        Assert.False(load.Value.NotesUpward);
+        Assert.True(load.Value.ShowReplayKeys);
+        Assert.True(load.Value.PinReplayKeys);
+        Assert.Equal(10, load.Value.ReplayStartSeconds);
+    }
+
+    [Theory]
+    [InlineData(-1, 10)]
+    [InlineData(0, 0)]
+    [InlineData(5, 5)]
+    [InlineData(61, 10)]
+    public void ReplayStartSecondsStaysInRange(int value, int expected)
+    {
+        var s = new Settings { ReplayStartSeconds = value };
+        s.Normalize();
+        Assert.Equal(expected, s.ReplayStartSeconds);
+    }
+
+    [Fact]
     public void ElementNamesAndOrderOnlyGrow()
     {
         // 现在写出的元素 = 已发布各版的元素按原顺序都在，新加的只能接在后面或插在中间，不能少、不能改名
