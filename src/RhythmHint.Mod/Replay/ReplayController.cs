@@ -83,6 +83,13 @@ internal sealed class ReplayController : MonoBehaviour
 
     private void UpdateBody()
     {
+        // 回放库读不了、跳过的文件（Core 不引用日志库，攒着由这里在主线程写出；每个文件只记一次，没有时不分配）
+        var problems = Core.ReplayLibrary.TakeProblems();
+        for (var i = 0; i < problems.Count; i++) // 按下标取：每帧都走这里，不经接口枚举器
+        {
+            Main.Mod.Logger.Warning(problems[i]);
+        }
+
         if (_disabled || !ReplayPatches.RecordReady)
         {
             return;
