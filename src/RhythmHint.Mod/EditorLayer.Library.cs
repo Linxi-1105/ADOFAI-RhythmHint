@@ -249,7 +249,7 @@ internal sealed partial class EditorLayer
         // 选中的分页下面一道带光的线，弹簧滑过去
         var target = _libTab == 0 ? r.x + 44 + Measure(Lang.T("手序编辑器"), 18, Face.Display).x + 56 : x - 34 - (Measure(tabs[1].Item1, 15, Face.Body, true).x + Measure(tabs[1].Item2.ToString(), 12, Face.Mono).x + 10);
         var uw = Measure(tabs[_libTab].Item1, 15, Face.Body, true).x;
-        var ux = Motion.Spring("ed:ltabx", target, 4, 0.75f);
+        var ux = Motion.Reduced ? target : Motion.Spring("ed:ltabx", target, 4, 0.75f); // 精简动效时下划线直接到位
         Glow(new Rect(ux - 10, r.y + 40, uw + 20, 14), With(Ok, 0.45f));
         Fill(new Rect(ux, r.y + 45, uw, 3), Ok, 2);
 
@@ -302,7 +302,7 @@ internal sealed partial class EditorLayer
             e.Use();
         }
 
-        var wheel = Motion.Spring("ed:wheel", _libSelected, 3.2f, 0.85f);
+        var wheel = Motion.Reduced ? _libSelected : Motion.Spring("ed:wheel", _libSelected, 3.2f, 0.85f); // 精简动效时列表直接跳到选中的一行
         var centerY = r.y + (r.height * 0.46f);
         var first = Mathf.Max(0, Mathf.FloorToInt(wheel - (r.height / RowStep / 2) - 1));
         var last = Mathf.Min(_entries.Count - 1, Mathf.CeilToInt(wheel + (r.height / RowStep / 2) + 1));
