@@ -1,0 +1,29 @@
+{
+  "timeout": 300,
+  "output": "",
+  "steps": [
+    { "do": "waitReady", "timeout": 150 },
+    {
+      "do": "intro",
+      "firstRun": true,
+      "shots": [
+        { "at": 2.0, "name": "intro-02.0s" },
+        { "at": 5.0, "name": "intro-05.0s" },
+        { "at": 8.5, "name": "intro-08.5s" },
+        { "at": 10.5, "name": "intro-10.5s" },
+        { "at": 13.2, "name": "intro-13.2s" }
+      ]
+    },
+    { "do": "settings", "page": "overview" },
+    { "do": "shot", "name": "settings-overview" },
+    { "do": "settings", "page": "display" },
+    { "do": "shot", "name": "settings-display" },
+    { "do": "closeSettings" },
+    { "do": "editorLibrary" },
+    { "do": "shot", "name": "editor-library" },
+    { "do": "editorOpenLevel", "path": "{Documents}\\A Dance of Fire and Ice\\Worlds\\CE-TX(无双押)\\main.adofai" },
+    { "do": "editorSelectNote", "note": 24 },
+    { "do": "shot", "name": "editor-edit" },
+    { "do": "quit" }
+  ]
+}
