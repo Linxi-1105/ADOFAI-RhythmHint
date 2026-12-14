@@ -199,20 +199,86 @@ internal static class ReplayPatches
     private static MethodBase Need(MethodBase? method, string name) => method ?? throw new MissingMethodException(name);
 }
 
-/// <summary>补丁的处理方法。参数名要和游戏方法的参数名一样（Harmony 按名字传）。出错只记日志、不往游戏里抛。</summary>
+/// <summary>
+/// 补丁的处理方法。参数名要和游戏方法的参数名一样（Harmony 按名字传）。出错只记日志、不往游戏里抛。
+/// 打歌时每帧、每次判定都会走到这里：不录制、不回放时直接返回；要做事时用不捕获变量的 static lambda（编译器缓存成一个委托）加参数，
+/// 判定名按枚举值缓存（2026-12-14 验收：原来每帧分配闭包和委托，每次判定还有一次 HitMargin.ToString()，不录制时也一样）。
+/// </summary>
 internal static class ReplayHooks
 {
-    internal static void ProcessKeyInputsPrefix(long eventTick) => Guard(() => ReplayRecorder.OnKeyInputs(eventTick));
+    internal static void ProcessKeyInputsPrefix(long eventTick)
+    {
+        if (ReplayRecorder.IsRecording) // 游戏每帧至少调一次
+        {
+            Guard(static tick => ReplayRecorder.OnKeyInputs(tick), eventTick);
+        }
+    }
 
-    internal static void SwitchChosenPrefix(scrPlanet __instance, long? hitTick) => Guard(() => ReplayRecorder.BeginHit(__instance, hitTick));
+    internal static void SwitchChosenPrefix(scrPlanet __instance, long? hitTick)
+    {
+        if (ReplayRecorder.IsRecording)
+        {
+            Guard(static hit => ReplayRecorder.BeginHit(hit.Planet, hit.Tick), (Planet: __instance, Tick: hitTick));
+        }
+    }
 
-    internal static void SwitchChosenPostfix(scrPlanet __result) => Guard(() => ReplayRecorder.EndHit(__result));
+    internal static void SwitchChosenPostfix(scrPlanet __result)
+    {
+        if (ReplayRecorder.HitPending || ReplayPlayer.ForcedMargin != null) // 前置里开了一次判定（录制中）或钉了判定（回放中）才要收尾
+        {
+            Guard(static planet => ReplayRecorder.EndHit(planet), __result);
+        }
+    }
 
-    internal static void AddHitPostfix(HitMargin hit) => Guard(() => ReplayRecorder.OnMargin(hit.ToString()));
+    internal static void AddHitPostfix(HitMargin hit)
+    {
+        if (ReplayRecorder.WantsMargin)
+        {
+            Guard(static margin => ReplayRecorder.OnMargin(MarginName(margin)), hit);
+        }
+    }
 
-    internal static void OnPlayerDiedPostfix(bool overload, bool multipress) => Guard(() => ReplayRecorder.OnDied(overload, multipress));
+    internal static void OnPlayerDiedPostfix(bool overload, bool multipress) =>
+        Guard(static died => ReplayRecorder.OnDied(died.Overload, died.Multipress), (Overload: overload, Multipress: multipress));
 
-    internal static void UpdateInputPrefix() => Guard(ReplayPlayer.Inject);
+    internal static void UpdateInputPrefix()
+    {
+        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard) // 不在回放、也不在退出回放后挡按键的那一会儿时不用管
+        {
+            Guard(ReplayPlayer.Inject);
+        }
+    }
+
+    /// <summary>判定种类的名字（录进回放、和录制的比），按枚举值缓存；认不出的值（游戏以后加的）现取。</summary>
+    private static string MarginName(HitMargin margin)
+    {
+        var names = _marginNames ??= MarginNames();
+        var index = (int)margin;
+        return index >= 0 && index < names.Length && names[index] is { } name ? name : margin.ToString();
+    }
+
+    private static string[]? _marginNames;
+
+    private static string[] MarginNames()
+    {
+        var values = (HitMargin[])Enum.GetValues(typeof(HitMargin));
+        var size = 0;
+        foreach (var value in values)
+        {
+            size = Math.Max(size, (int)value + 1);
+        }
+
+        var names = new string[Math.Min(size, 256)]; // 游戏的判定是从 0 连着排的十几个值
+        foreach (var value in values)
+        {
+            if ((int)value >= 0 && (int)value < names.Length)
+            {
+                names[(int)value] = value.ToString();
+            }
+        }
+
+        return names;
+    }
 
     /// <summary>返回 false 时不执行游戏原来的 Show。</summary>
     internal static bool PauseMenuShowPrefix() => !ReplayPlayer.SuppressPauseMenu;
@@ -230,7 +296,7 @@ internal static class ReplayHooks
         {
             if (Enum.TryParse<HitMargin>(forced, out var margin))
             {
-                ReplayPlayer.NoteForced(__result.ToString() != forced);
+                ReplayPlayer.NoteForced(MarginName(__result) != forced);
                 __result = margin;
             }
         }
@@ -258,12 +324,8 @@ internal static class ReplayHooks
     internal static bool DiePrefix() => !ReplayPlayer.HoldsDeath;
 
     /// <summary>回放中镜头事件只快进自己开的动画（见 <see cref="CameraScrub"/>）；出错时照游戏原样快进。</summary>
-    internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t)
-    {
-        var original = true;
-        Guard(() => original = CameraScrub.Run(__instance, t));
-        return original;
-    }
+    internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t) =>
+        !ReplayPlayer.Active || Guard(static scrub => CameraScrub.Run(scrub.Fx, scrub.T), (Fx: __instance, T: t), true); // 不在回放里照游戏原样
 
     /// <summary>游戏按自定义帧率拷图之后，记下这时的摄像机（标记按它换算）。</summary>
     internal static void CustomFramePostfix(scrCamera __instance)
@@ -323,6 +385,8 @@ internal static class ReplayHooks
 
     private static bool _reported;
 
+    // 下面几个 Guard 接住一切异常：补丁里的意外错误不能让游戏的方法跟着出错，只记一次日志（Failed），之后静默。
+    // 传参数而不是捕获变量的写法让调用处不分配（见类的说明）
     private static void Guard(Action action)
     {
         try
@@ -331,12 +395,42 @@ internal static class ReplayHooks
         }
         catch (Exception ex)
         {
-            // 补丁里的意外错误不能让游戏的方法跟着出错：只记一次日志，之后静默
-            if (!_reported)
-            {
-                _reported = true;
-                Main.Mod.Logger.Error($"回放：补丁处理出错（之后不再记录）：{ex}");
-            }
+            Failed(ex);
+        }
+    }
+
+    private static void Guard<T>(Action<T> action, T arg)
+    {
+        try
+        {
+            action(arg);
+        }
+        catch (Exception ex)
+        {
+            Failed(ex);
+        }
+    }
+
+    /// <summary>出错时返回 fallback。</summary>
+    private static TResult Guard<T, TResult>(Func<T, TResult> func, T arg, TResult fallback)
+    {
+        try
+        {
+            return func(arg);
+        }
+        catch (Exception ex)
+        {
+            Failed(ex);
+            return fallback;
+        }
+    }
+
+    private static void Failed(Exception ex)
+    {
+        if (!_reported)
+        {
+            _reported = true;
+            Main.Mod.Logger.Error($"回放：补丁处理出错（之后不再记录）：{ex}");
         }
     }
 }

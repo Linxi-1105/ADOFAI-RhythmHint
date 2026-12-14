@@ -55,6 +55,15 @@ internal static class ReplayRecorder
 
     private static bool Recording => Current != null || ReplayPlayer.Active;
 
+    /// <summary>在录（平时录新的一局，或回放中录重演）：补丁据此在不录时直接返回，打歌时不为它分配（见 ReplayHooks）。</summary>
+    public static bool IsRecording => Recording;
+
+    /// <summary>SwitchChosen 前置开了一次判定、还没收尾（见 <see cref="EndHit"/>）。</summary>
+    public static bool HitPending => _pending != null;
+
+    /// <summary>正在等这一次判定的种类（AddHit 补丁只在这时取判定名）。</summary>
+    public static bool WantsMargin => _pending != null && _pending.Margin.Length == 0;
+
     public static void Begin(ReplayRecording recording)
     {
         _run = ++_runs;
