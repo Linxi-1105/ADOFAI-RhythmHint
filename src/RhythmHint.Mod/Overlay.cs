@@ -306,7 +306,7 @@ internal sealed class Overlay : MonoBehaviour
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮
             // 引导动画播放时、手序编辑器盖满屏幕时整屏都挡（点编辑器里的按钮不会点到后面的选关、菜单）
-            _shield.Cover(Intro.Blocking || EditorLayer.Covering ? new Rect(0, 0, Screen.width, Screen.height) : _window.ScreenRect);
+            _shield.Cover(Intro.Blocking || EditorLayer.Covering || LoadingScreen.Active ? new Rect(0, 0, Screen.width, Screen.height) : _window.ScreenRect);
         }
         catch (Exception ex)
         {
@@ -388,7 +388,7 @@ internal sealed class Overlay : MonoBehaviour
 
         try
         {
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking && !EditorLayer.Covering) // 引导动画、手序编辑器盖着时 F8 不开设置窗口
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking && !EditorLayer.Covering && !LoadingScreen.Active) // 引导动画、手序编辑器、加载界面盖着时 F8 不开设置窗口
             {
                 _window.Toggle();
             }

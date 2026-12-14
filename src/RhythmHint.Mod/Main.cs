@@ -93,7 +93,7 @@ public static class Main
                 {
                     _host.AddComponent<ReplayController>();
                     _host.AddComponent<ReplayHud>();
-                    _host.AddComponent<ReplayCoverLayer>();
+                    _host.AddComponent<LoadingLayer>();
                 }
             }
         }
