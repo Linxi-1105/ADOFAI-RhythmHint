@@ -563,19 +563,9 @@ internal static class WindowSkin
     /// 窗口的底和氛围（2026-12-14 外观升级，照手序编辑器示意页 v2）：深底色，右上一团 hue、右下一团 hue2 的柔光，底部压暗。
     /// 柔光贴图是预先画好的（<see cref="GlowTexture"/>），不做实时模糊。色晕放在离四角较远的地方，圆角外面不漏色。
     /// </summary>
-    public static void Wash(Rect r, Color hue, Color hue2, float radius, Texture? backdrop = null)
+    public static void Wash(Rect r, Color hue, Color hue2, float radius)
     {
-        if (backdrop != null && Repaint)
-        {
-            // 磨砂玻璃（Backdrop）：后方画面的模糊小图拉满窗口，再叠一层半透明的深色底，透出后面的颜色和明暗
-            GUI.DrawTexture(r, backdrop, ScaleMode.StretchToFill, false, 0f, Fade(Color.white), 0f, Radius(r, radius));
-            Fill(r, With(Base, 0.8f), radius);
-        }
-        else
-        {
-            Fill(r, Base, radius);
-        }
-
+        Fill(r, Base, radius);
         Glow(new Rect(r.x + (r.width * 0.42f), r.y - (r.height * 0.18f), r.width * 0.62f, r.height * 0.78f), With(hue, 0.26f));
         Glow(new Rect(r.x + (r.width * 0.6f), r.y + (r.height * 0.55f), r.width * 0.5f, r.height * 0.62f), With(hue2, 0.16f));
         FadeUp(new Rect(r.x, r.y + (r.height * 0.6f), r.width, r.height * 0.4f), With(Base, 0.7f), radius);

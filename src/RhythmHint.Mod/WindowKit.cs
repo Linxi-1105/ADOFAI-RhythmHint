@@ -167,6 +167,8 @@ internal sealed class Ui
         return Interactive && Clip.Contains(m) && r.Contains(m);
     }
 
+    private float _cardGapAt = float.NaN; // 最近一张卡片（或两列卡片）后面那段间距的结束位置
+
     // ---------- 快捷键提示 ----------
 
     /// <summary>鼠标停多久才出快捷键提示（秒）。</summary>
@@ -454,6 +456,7 @@ internal sealed class Ui
 
         _measured[b.Key] = height;
         Gap(CardGap);
+        _cardGapAt = Y; // 卡片后面跟着的那段间距：滚动区收尾时如果最后就是它，不算进底部留白（见 EndScroll）
         if (b.Staggered)
         {
             PopStagger();
@@ -541,6 +544,7 @@ internal sealed class Ui
         X = _colX;
         Width = _colWidth;
         _columns = string.Empty;
+        _cardGapAt = Y; // 两列的最后都是卡片，底下同样跟着一段卡片间距
     }
 
     /// <summary>
@@ -799,6 +803,13 @@ internal sealed class Ui
         }
 
         var shown = Motion.Ease(key, target, 0.14f);
+        if (shown > max)
+        {
+            // 内容变短了（收起「更多设置」）：滚动位置马上跟到新的底，不慢慢追，免得底下先空出一大块再收回去
+            Motion.Set(key, max);
+            shown = max;
+        }
+
         _groups.Push(new Group(key, X, Y, Clip, Alpha, viewport.position, shown) { Width = Width, Viewport = viewport, Max = max, OriginY = _originY });
         _originY = 0;
         _scrolled = shown;
@@ -816,11 +827,16 @@ internal sealed class Ui
         return _nested.Exists(n => n.Depth > depth && n.Screen.Contains(p));
     }
 
+    /// <summary>
+    /// 滚动区收尾。padBottom 是滚到底时最后一样东西下面的留白：最后是卡片（或两列卡片）时不再加卡片后面那段间距，
+    /// 留白正好是 padBottom（2026-12-14 用户：滚到底时下面的留白要和左右边距一样，展开、收起都不变）。
+    /// </summary>
     public void EndScroll(float padBottom)
     {
         var g = _groups.Pop();
         var shown = g.T;
-        _measured[g.Key] = Y + shown + padBottom;
+        var end = Mathf.Approximately(Y, _cardGapAt) ? Y - CardGap : Y;
+        _measured[g.Key] = end + shown + padBottom;
         DrawScrollbar(g);
         _originY = g.OriginY;
         GUI.EndGroup();

@@ -65,8 +65,8 @@ internal sealed partial class SettingsWindow
         ProblemRow();
         SectionLabel(Lang.T("全部设置"));
         _ui.PopStagger();
-        // 分区用可见区里剩下的高度：减去上边留白（14）、上面已经排的、下边留白（EndScroll 的 28）
-        Zones(s, overlay, viewHeight - 14 - (_ui.Y - top) - 28);
+        // 分区用可见区里剩下的高度：减去上边留白（14）、上面已经排的、下边留白（HomeBottom，和左右边距一样）
+        Zones(s, overlay, viewHeight - 14 - (_ui.Y - top) - HomeBottom);
     }
 
     // ---------- 当前关卡和三个数值 ----------

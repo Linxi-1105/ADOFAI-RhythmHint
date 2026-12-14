@@ -92,8 +92,8 @@ internal sealed partial class SettingsWindow
         var tw = Measure(title, 15, Face.Body, true).x;
         Label(new Rect(tile.xMax + 10, head.y, tw + 4, head.height), title, 15, Text, bold: true);
 
-        // 当前值的胶囊：放不下的不画（窄窗口、长译文）
-        var right = head.xMax - Ui.Pad;
+        // 当前值的胶囊：放不下的不画（窄窗口、长译文）；最右边是展开箭头（同「更多设置」）
+        var right = FoldChevron("replaySettings", head, hover, open) - 14;
         var x = tile.xMax + 10 + tw + 16;
         foreach (var chip in ReplayChips(s))
         {

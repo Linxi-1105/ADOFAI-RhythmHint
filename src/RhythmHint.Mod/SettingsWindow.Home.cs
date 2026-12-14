@@ -53,7 +53,7 @@ internal sealed partial class SettingsWindow
             Overview(s, overlay, body.height, top);
         }
 
-        _ui.EndScroll(28);
+        _ui.EndScroll(HomeBottom);
         _ui.Scope = string.Empty;
         _ui.EndStagger();
         Alpha = saved;
@@ -91,6 +91,9 @@ internal sealed partial class SettingsWindow
     /// <summary>
     /// 标题栏里的搜索框（2026-12-14 外观升级：从首页挪到标题栏，哪一页都能搜）：半透明底，获得焦点时描边和外圈变成主色。返回左边界。
     /// </summary>
+    /// <summary>总览、搜索结果最下面的留白：和左右边距一样是 40（2026-12-14 用户：底部留白要和左右一致；原来 28）。</summary>
+    private const float HomeBottom = 40;
+
     private float SearchField(Rect r)
     {
         var hover = _ui.Hover("search", r);

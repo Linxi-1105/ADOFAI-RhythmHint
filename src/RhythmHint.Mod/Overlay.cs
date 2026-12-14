@@ -322,7 +322,6 @@ internal sealed class Overlay : MonoBehaviour
 
             Tick();
             NativePacing.Update(_pacing);
-            Backdrop.Update(); // 设置窗口的磨砂底：窗口开着时每帧在相机上准备后方画面的模糊图
             FrameLog.Step(_playing, _logController, _logSong, _logSmooth, Frame.Now); // 临时：只在测试版里记
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮

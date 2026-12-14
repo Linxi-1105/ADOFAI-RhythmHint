@@ -192,8 +192,7 @@ internal sealed partial class SettingsWindow
             * Matrix4x4.Translate(pivot + new Vector3(0, (1 - motion) * 10, 0))
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
-        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）。磨砂玻璃：告诉 Backdrop 窗口在屏幕上的范围，下一帧照它准备后方画面的模糊图
-        Backdrop.Request(new Rect(_rect.x * scale, _rect.y * scale, _rect.width * scale, _rect.height * scale));
+        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
         var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
@@ -505,7 +504,7 @@ internal sealed partial class SettingsWindow
         _ui.Scope = string.Empty;
         _ui.Hue = Accent;
         var (hue, hue2) = PageHues();
-        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner, Backdrop.Image);
+        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner);
         SearchKeys();
         ReplayKeys();
         Header(s, overlay, whole.width);
