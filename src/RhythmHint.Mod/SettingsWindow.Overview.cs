@@ -19,7 +19,7 @@ internal sealed partial class SettingsWindow
 {
     private const float ZoneGap = 16;
     private const float HeroHeight = 164;
-    private const float FlyTime = 0.46f;
+    private const float FlyTime = 0.5f;
 
     // 七个分区的悬停键（按 Category 的顺序，预先拼好）
     private static readonly string[] ZoneKeys = { "zoneLook", "zoneKeys", "zoneRules", "zoneCustom", "zoneReplay", "zoneCalib", "zoneGeneral" };
@@ -41,19 +41,21 @@ internal sealed partial class SettingsWindow
 
     /// <summary>换页时内容所在的区域：往右边的标签页走时从右边滑进来，往左从左边（精简动效时不滑）。</summary>
     private Rect PageArea(Rect body, float appear) =>
-        new(body.x + Motion.Move(36 * _slideDir * (1 - appear)), body.y, body.width, body.height);
-
-    /// <summary>不分左右换页（从别处进来、开始搜索）时从下面浮上来多少。</summary>
-    private float PageRise(float appear) => _slideDir == 0 ? Motion.Move(14 * (1 - appear)) : 0;
+        new(body.x + Motion.Move(12 * _slideDir * (1 - appear)), body.y, body.width, body.height);
 
     /// <param name="viewHeight">总览可见区的高度。</param>
     /// <param name="top">滚动区里内容从哪里排起（上面留白之后）。</param>
     private void Overview(Settings s, Overlay overlay, float viewHeight, float top)
     {
+        // 换页时上面一排、遇到问题、每个分区各算一块，错开出现（_ui.PushStagger）
+        _ui.PushStagger();
         OverviewHero(s, overlay);
+        _ui.PopStagger();
         _ui.Gap(16);
+        _ui.PushStagger();
         ProblemRow();
         SectionLabel(Lang.T("全部设置"));
+        _ui.PopStagger();
         // 分区用可见区里剩下的高度：减去上边留白（14）、上面已经排的、下边留白（EndScroll 的 28）
         Zones(s, overlay, viewHeight - 14 - (_ui.Y - top) - 28);
     }
@@ -61,19 +63,18 @@ internal sealed partial class SettingsWindow
     // ---------- 当前关卡和三个数值 ----------
 
     /// <summary>
-    /// 上面一排：左边当前关卡，右边三张小卡片：下落速度（大号数字加减），画面偏移、换手间隔（原来的示意动画和滑条）。
-    /// 2026-12-14 用户：画面偏移和换手间隔保留原来的滑条，换手间隔连同节奏分界色带的动画一起保留；三张做成一排的小卡片。
+    /// 上面一排：左边当前关卡，右边两张小卡片：下落速度（大号数字加减）、换手间隔（原来的节奏分界色带动画和滑条）。
+    /// 2026-12-14 用户：换手间隔保留原来的滑条和色带动画；画面偏移的卡片和下面的校准分区重复，去掉（偏移的加减放在校准分区里）。
     /// </summary>
     private void OverviewHero(Settings s, Overlay overlay)
     {
         const float gap = 12;
         var row = _ui.Take(HeroHeight);
-        var cardW = Mathf.Clamp((row.width - 340 - (gap * 2) - 24) / 3, 210, 250);
-        var x = row.xMax - (cardW * 3) - (gap * 2);
+        var cardW = Mathf.Clamp((row.width - 360 - gap - 24) / 2, 240, 300);
+        var x = row.xMax - (cardW * 2) - gap;
         LevelIdentity(s, overlay, new Rect(row.x, row.y, x - row.x - 24, row.height));
         SpeedCard(s, new Rect(x, row.y, cardW, row.height));
-        OffsetCard(s, new Rect(x + cardW + gap, row.y, cardW, row.height));
-        GapCard(s, new Rect(x + ((cardW + gap) * 2), row.y, cardW, row.height));
+        GapCard(s, new Rect(x + cardW + gap, row.y, cardW, row.height));
     }
 
     /// <summary>
@@ -84,11 +85,6 @@ internal sealed partial class SettingsWindow
     {
         var hover = _ui.Hover("tune:" + id, r);
         var card = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
-        if (hover > 0.01f)
-        {
-            Shadow(card, 10, 0.4f * hover, 8);
-        }
-
         Fill(card, With(Color.white, 0.04f + (0.02f * hover)), 20);
         Glow(new Rect(card.xMax - (card.width * 0.72f), card.y - 12, card.width * 0.76f, card.height * 0.8f), With(color, 0.2f + (0.1f * hover)));
         Stroke(card, Mix(With(Color.white, 0.06f), With(color, 0.4f), hover), 1, 20);
@@ -166,16 +162,7 @@ internal sealed partial class SettingsWindow
         Label(new Rect(num.xMax, num.y + 14, 40, 40), unit, 14, Text3, Face.Mono);
     }
 
-    /// <summary>画面偏移：右上当前值，中间原来校准页的偏移示意（提前、推后显示），底下原来的滑条（带加减）。</summary>
-    private void OffsetCard(Settings s, Rect r)
-    {
-        var card = TuneCard("offset", r, Lang.T("画面偏移"), Signed(s.VisualOffsetMs), Teal);
-        _ui.Hue = Teal;
-        SettingsArt.Offset(new Rect(card.x + 16, card.y + 48, card.width - 32, 52), s.VisualOffsetMs, Lang.T("提前显示"), Lang.T("推后显示"));
-        s.VisualOffsetMs = Mathf.Clamp(Mathf.RoundToInt(_ui.Slider("tileOffset", new Rect(card.x + 12, card.yMax - 44, card.width - 24, 36), s.VisualOffsetMs,
-            -200, 200, 1, v => Signed(Mathf.RoundToInt(v)), valueBox: false)), -200, 200);
-        _ui.Hue = Accent;
-    }
+    private const int OffsetNudge = 5; // 校准分区里画面偏移每按一下加减多少毫秒（细调在校准页的滑条）
 
     /// <summary>换手间隔：右上当前值，中间原来的节奏分界色带（带动画），底下原来的滑条（带加减）。</summary>
     private void GapCard(Settings s, Rect r)
@@ -309,15 +296,23 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private void Zone(Rect r, Category c, Action<Rect> content)
     {
+        _ui.PushStagger();
+        try
+        {
+            ZoneBody(r, c, content);
+        }
+        finally
+        {
+            _ui.PopStagger();
+        }
+    }
+
+    private void ZoneBody(Rect r, Category c, Action<Rect> content)
+    {
         var (icon, title, _, color) = Info(c);
         _ui.Hue = color;
         var hover = _ui.Hover(ZoneKeys[(int)c], r);
         var z = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
-        if (hover > 0.01f)
-        {
-            Shadow(z, 12, 0.45f * hover, 10);
-        }
-
         Fill(z, With(Color.white, 0.035f + (0.02f * hover)), 22);
         Glow(new Rect(z.x - 90, z.y - 110, Mathf.Min(360, z.width * 1.1f), 240), With(color, 0.2f + (0.08f * hover)));
         Stroke(z, Mix(With(Color.white, 0.055f), With(color, 0.4f), hover), 1, 22);
@@ -388,6 +383,12 @@ internal sealed partial class SettingsWindow
         var arrows = new[] { "↓", "↑" };
         var dir = TileRow(new Rect(r.x, 0, half, 0), y + 46, 36, Lang.T("音符方向"), Ui.SegmentedWidth(arrows));
         s.NotesUpward = _ui.Segmented("tileDir", dir, arrows, s.NotesUpward ? 1 : 0) == 1;
+
+        // 面板缩放（2026-12-14 用户：音符方向右边这块空着，放一条整体的缩放条）：同一行左边名字，右边一条不带加减的滑条、最右写当前倍数
+        var scale = TileRow(new Rect(r.x + half + 28, 0, half, 0), y + 46, 36, Lang.T("面板缩放"), half - 84);
+        Label(new Rect(scale.xMax - 46, scale.y, 46, scale.height), Times(s.UiScale), 12, Text, Face.Mono, true, TextAnchor.MiddleRight);
+        s.UiScale = _ui.Slider("tileScale", new Rect(scale.x, scale.y, scale.width - 54, scale.height), s.UiScale, 0.5f, 2f, 0.05f, Times, compact: true,
+            valueBox: false);
     }
 
     private void KeysZone(Settings s, Overlay overlay, Rect r)
@@ -441,11 +442,29 @@ internal sealed partial class SettingsWindow
         }
     }
 
+    /// <summary>校准分区：画面偏移（右边两颗加减圆按钮，每下 <see cref="OffsetNudge"/> 毫秒）、关卡外播放演示。</summary>
     private void CalibZone(Settings s, Rect r)
     {
+        var step = 0;
+        if (RoundButton("dial-:offset", new Rect(r.xMax - 60, r.y + 3, 28, 28), "minus", Teal))
+        {
+            step = -1;
+        }
+
+        if (RoundButton("dial+:offset", new Rect(r.xMax - 28, r.y + 3, 28, 28), "plus", Teal))
+        {
+            step = 1;
+        }
+
+        if (step != 0)
+        {
+            s.VisualOffsetMs = Mathf.Clamp(s.VisualOffsetMs + (step * OffsetNudge), -200, 200);
+        }
+
         var value = Signed(s.VisualOffsetMs);
-        Label(new Rect(r.x, r.y, r.width - 70, 34), Lang.T("画面偏移"), 14, Text2);
-        Label(new Rect(r.x, r.y, r.width, 34), value, 15, Text, Face.Mono, true, TextAnchor.MiddleRight);
+        var vw = Measure(value, 15, Face.Mono, true).x;
+        Label(new Rect(r.x, r.y, r.width - 76 - vw, 34), Ellipsize(Lang.T("画面偏移"), 14, r.width - 76 - vw), 14, Text2);
+        Label(new Rect(r.x, r.y, r.width - 70, 34), value, 15, Text, Face.Mono, true, TextAnchor.MiddleRight);
         var sw = new Rect(r.xMax - 46, r.y + 54, 46, 26);
         Label(new Rect(r.x, r.y + 50, r.width - 56, 34), Ellipsize(Lang.T("关卡外播放演示"), 14, r.width - 56), 14, Text2);
         s.ShowPreview = _ui.SwitchControl("tilePreview", sw, new Rect(r.x, r.y + 50, r.width, 34), s.ShowPreview);
@@ -512,7 +531,9 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，字号在 18 号和 40 号之间缩放，0.46 秒，先快后慢。
+    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，字号在 18 号和 40 号之间缩放，0.5 秒。
+    /// 曲线是标准缓动 cubic-bezier(0.4, 0, 0.2, 1)：起步平缓、中段快、到位前慢慢收住（2026-12-14 用户：飞来飞去不够顺；
+    /// 原来是 1 − (1 − p)^4，一开始就是最快的速度，起步像跳了一下）。
     /// 字按 40 号排一次，用 GUI.matrix 以字的左上角为中心缩放（字号不随动画一档一档地跳）。
     /// GUI.matrix 作用在加上窗口位置以后的坐标上，缩放中心要加上窗口的位置（原来只用标题在窗口里的位置，飞行途中偏到窗口左上方，2026-12-14 用户截图）。
     /// </summary>
@@ -523,8 +544,8 @@ internal sealed partial class SettingsWindow
             return;
         }
 
-        var p = (Time.unscaledTime - _flyStart) / FlyTime;
-        var e = 1 - Mathf.Pow(1 - p, 4);
+        var p = Mathf.Clamp01((Time.unscaledTime - _flyStart) / FlyTime);
+        var e = Bezier(0.4f, 0f, 0.2f, 1f, p);
         var at = Vector2.Lerp(_flyFrom, _flyTo, e);
         const float small = 18f / 40f;
         var scale = _flyBack ? Mathf.Lerp(1f, small, e) : Mathf.Lerp(small, 1f, e);
@@ -533,6 +554,26 @@ internal sealed partial class SettingsWindow
         GUI.matrix = saved * Matrix4x4.Translate(pivot) * Matrix4x4.Scale(new Vector3(scale, scale, 1)) * Matrix4x4.Translate(-pivot);
         Label(new Rect(at.x, at.y, 900, 56), _flyText, 40, Text, Face.Display, true);
         GUI.matrix = saved;
+    }
+
+    /// <summary>CSS 那样的 cubic-bezier(x1, y1, x2, y2) 缓动：按时间 x 求进度 y（牛顿法解 x，几步就准）。</summary>
+    private static float Bezier(float x1, float y1, float x2, float y2, float x)
+    {
+        static float Curve(float a, float b, float t) => ((((1 - (3 * b) + (3 * a)) * t) + ((3 * b) - (6 * a))) * t + (3 * a)) * t;
+        static float Slope(float a, float b, float t) => (3 * (1 - (3 * b) + (3 * a)) * t * t) + (2 * ((3 * b) - (6 * a)) * t) + (3 * a);
+        var u = x;
+        for (var i = 0; i < 6; i++)
+        {
+            var d = Slope(x1, x2, u);
+            if (Mathf.Abs(d) < 1e-5f)
+            {
+                break;
+            }
+
+            u = Mathf.Clamp01(u - ((Curve(x1, x2, u) - x) / d));
+        }
+
+        return Curve(y1, y2, u);
     }
 
     private static string Plain(string text) => Regex.Replace(text ?? string.Empty, "<[^>]*>", string.Empty).Trim();

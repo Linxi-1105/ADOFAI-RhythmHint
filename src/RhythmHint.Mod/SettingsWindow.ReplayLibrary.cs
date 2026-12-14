@@ -130,22 +130,11 @@ internal sealed partial class SettingsWindow
         return saved ? null : ReplaySummary.Of(last);
     }
 
-    /// <summary>一栏的底：圆角卡片底色和细边框。</summary>
-    private static void Pane(Rect r)
-    {
-        Fill(r, Surface, 12);
-        Stroke(r, Border, 1, 12);
-    }
+    /// <summary>一栏的底：半透明的玻璃块（后面的色晕透过来），同设置窗口别处的卡片。</summary>
+    private static void Pane(Rect r) => Glass(r, 16);
 
-    /// <summary>选中框：主色浅底加细边，a 是显示多少（淡入淡出）。</summary>
-    private void SelectionBox(Rect r, float a)
-    {
-        if (a > 0.01f)
-        {
-            Fill(r, With(_ui.Hue, 0.11f * a), 10);
-            Stroke(r, With(_ui.Hue, 0.55f * a), 1, 10);
-        }
-    }
+    /// <summary>选中框：主色从左往右淡去的底、细边、左边一道亮条，a 是显示多少（淡入淡出）。</summary>
+    private void SelectionBox(Rect r, float a) => Chosen(r, _ui.Hue, a, 12);
 
     /// <summary>回放库是空的：占满三栏的位置，说明怎样才有回放；自动保存关着时给一个开启的按钮。</summary>
     private void EmptyLibrary(Settings s, Rect r)
@@ -249,8 +238,8 @@ internal sealed partial class SettingsWindow
             Stroke(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), With(_ui.Hue, 0.16f * focus), 3, 13);
         }
 
-        Fill(r, Mix(Well, Surface2, hover * 0.5f), 10);
-        Stroke(r, Mix(Mix(Border, Border2, hover), With(_ui.Hue, 0.8f), focus), 1, 10);
+        Fill(r, With(Color.white, 0.04f + (0.02f * Mathf.Max(hover * 0.5f, focus))), 10);
+        Stroke(r, Mix(With(Color.white, 0.07f), With(_ui.Hue, 0.8f), focus), 1, 10);
         Icon(new Vector2(r.x + 18, r.center.y), 15, "search", Mix(Text3, _ui.HueLight, focus));
         var clear = new Rect(r.xMax - 6 - 26, r.center.y - 13, 26, 26);
         var field = new Rect(r.x + 34, r.y + 6, clear.x - 4 - (r.x + 34), r.height - 12);
@@ -518,7 +507,7 @@ internal sealed partial class SettingsWindow
         }
 
         var play = new Rect(box.xMax - 10 - 32, box.center.y - 16 + (playPressed ? 1 : 0), 32, 32);
-        Circle(play.center, 16 + (1.5f * playHover), Mix(Mix(Surface3, Border2, hover), _ui.Hue, playHover));
+        Circle(play.center, 16 + (1.5f * playHover), Mix(With(Color.white, 0.07f + (0.05f * hover)), _ui.Hue, playHover));
         Icon(new Vector2(play.center.x + 1, play.center.y), 13, "play", Mix(Text2, Ink, playHover));
 
         var x = box.x + 12;

@@ -34,11 +34,13 @@ internal sealed partial class SettingsWindow
     private void Home(Settings s, Overlay overlay, Rect body)
     {
         _ui.Hue = Accent;
-        var appear = Motion.Ease("page:in", 1, 0.5f);
+        // 换页同详情页：一块一块错开出现
+        var appear = Motion.Ease("page:in", 1, 0.8f);
         var saved = Alpha;
-        Alpha *= appear;
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        _ui.BeginStagger(appear, _slideDir);
         _ui.Scope = "home:";
-        _ui.BeginScroll(Searching ? "search" : "home", PageArea(body, appear), 40, 14 + PageRise(appear), _pageChanged);
+        _ui.BeginScroll(Searching ? "search" : "home", PageArea(body, appear), 40, 14, _pageChanged);
         _pageChanged = false;
         var top = _ui.Y;
         SettingsNoticeCard();
@@ -53,6 +55,7 @@ internal sealed partial class SettingsWindow
 
         _ui.EndScroll(28);
         _ui.Scope = string.Empty;
+        _ui.EndStagger();
         Alpha = saved;
     }
 
@@ -104,6 +107,19 @@ internal sealed partial class SettingsWindow
         // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
         var clear = new Rect(r.xMax - 8 - 26, r.center.y - 13, 26, 26);
         var field = new Rect(r.x + 38, r.y + 6, clear.x - 4 - (r.x + 38), r.height - 12);
+        // 空着、没在打字时右边写着快捷键 Ctrl F（照示意页），提示文字让开它
+        var hint = _query.Length == 0 && focus < 0.5f ? 1 - focus : 0;
+        var kbdW = Measure("Ctrl F", 11, Face.Mono, true).x + 12;
+        if (hint > 0.01f && field.width > kbdW + 80)
+        {
+            var kbd = new Rect(r.xMax - 10 - kbdW, r.center.y - 10, kbdW, 20);
+            var savedAlpha = Alpha;
+            Alpha *= hint;
+            Fill(kbd, With(Color.white, 0.07f), 5);
+            Label(kbd, "Ctrl F", 11, Text3, Face.Mono, true, TextAnchor.MiddleCenter);
+            Alpha = savedAlpha;
+            field.width = Mathf.Max(0, kbd.x - 8 - field.x);
+        }
         if (_ui.Click(clear) && _query.Length > 0)
         {
             _query = string.Empty;
@@ -116,7 +132,7 @@ internal sealed partial class SettingsWindow
         else if (Input.compositionString.Length == 0)
         {
             // 输入法正在拼字时（拼音还没上屏）不画提示文字，免得两行字叠在一起
-            Label(field, Ellipsize(Lang.T("搜索设置或遇到的问题"), 14, field.width), 14, Text3);
+            Label(field, Ellipsize(Lang.T("搜索设置或问题"), 14, field.width), 14, Text3);
         }
 
         if (_focusSearch && _ui.Interactive)

@@ -169,8 +169,7 @@ internal sealed partial class SettingsWindow
         for (var i = 0; i < stats.Length; i++)
         {
             var cell = new Rect(r.x + ((i % 2) * (cw + 8)), r.y + ((i / 2) * 62), cw, 54);
-            Fill(cell, Well, 10);
-            Stroke(cell, Border, 1, 10);
+            Glass(cell, 12);
             Label(new Rect(cell.x + 10, cell.y + 6, cell.width - 20, 18), stats[i].Item1, 12, Text3);
             Label(new Rect(cell.x + 10, cell.y + 24, cell.width - 20, 24), Ellipsize(stats[i].Item2, 15, cell.width - 20, Face.Mono, true), 15, Text, Face.Mono, true);
         }

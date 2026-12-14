@@ -7,7 +7,7 @@ namespace RhythmHint;
 
 /// <summary>
 /// 第一次进入时的引导动画（2026-12-14 用户：第一次进入时有一个炫酷的进入引导动画；看过示意页第二版第 1 节后定完整版，约 13 秒）。
-/// 分镜：七色色带领着深色幕布从左往右扫过，标志四根竖条依次长出、名字浮上来；竖条变成下落面板的四条轨道，音符落下；
+/// 分镜：七色色带领着深色幕布从左往右扫过，标志四根竖条依次长出、名字浮上来；竖条拉成屏幕左边下落面板的四条轨道，换成真实的面板，音符落下；
 /// 太鼓条和 BPM 框从上面滑进来；一颗 F8 键帽按下、展开成设置窗口（总览，标签页下划线一路扫到回放）；回放页按「观看这一局」，
 /// 偏差曲线框放大成回放画面；收回成标志，标志飞到设置窗口标题栏的位置，打开设置向导，幕布扫走。旁边四段说明依次出现。
 /// 整段是时间的纯函数（每帧按时间重画），Esc 或右下角「跳过」直接到收尾（只跳过动画，之后照常打开设置向导，用户定的）。
@@ -39,8 +39,19 @@ internal static partial class Intro
     // 标志、下落面板在舞台上的位置（照示意页）
     private static readonly Rect LogoBox = new(565, 186, 150, 136);
 
+    private const int WarmSamples = 30;     // 预画时把整段动画按这么多个时刻各画一遍（每帧一个）
+    private const float CalmFrame = 0.05f;  // 帧时间在这以内算平稳
+    private const float CalmSeconds = 1f;
+    private const float MaxWait = 8f;
+
     private static float _t = -1;
     private static int _frame = -1;
+    private static bool _wantWarm;      // 这次要播：开始预画
+    private static bool _replayPending; // 通用页点了重播：预画完就开始
+    private static int _warmed;         // 已经预画了几个时刻
+    private static float _readySince = -1;
+    private static float _calmSince = -1;
+    private static int _slowLogs;
     private static bool _replay;        // 从通用页重播：放完回到设置窗口的通用页，不走向导
     private static bool _opened;        // 收尾时已经打开了设置窗口
     private static bool _tried;         // 这次运行已经自动播过（或判断过不播）
@@ -58,22 +69,65 @@ internal static partial class Intro
     public static bool Blocking => Active && !_opened;
 
     /// <summary>
-    /// 每帧调用（Overlay）：该播而还没播时开始。关卡外、进游戏 4 秒以后、加载提示和设置窗口预排都完成、设置窗口没开着时才播；这次运行只判断一次。
+    /// 每帧调用（Overlay）：该播而还没播时开始。关卡外、进游戏 4 秒以后、加载提示和设置窗口预排都完成、设置窗口没开着时，
+    /// 先把整段动画预画一遍（<see cref="WarmStep"/>），再等帧率平稳下来才播：游戏刚启动时别的 Mod 还在载入，帧时间忽长忽短
+    /// （2026-12-14 用户：开局的动画有些小卡顿；录屏里开场一段每 83 毫秒才出一帧，日志里同时有别的 Mod 在初始化）。
+    /// 连续 <see cref="CalmSeconds"/> 秒每帧都在 <see cref="CalmFrame"/> 秒以内才开始，最多多等 <see cref="MaxWait"/> 秒。这次运行只播一次。
     /// </summary>
     public static void Tick(SettingsWindow window, bool inLevel, bool ready)
     {
         _window = window;
-        if (Active || _tried || _failed || inLevel || !ready || window.Visible || Time.unscaledTime < 4f)
+        if (_replayPending && !Active && (_warmed >= WarmSamples || _failed))
         {
+            _replayPending = false;
+            Start(true);
             return;
         }
 
-        _tried = true;
-        if (Main.Settings.IntroVersion < IntroRevision)
+        if (Active || _tried || _failed || inLevel || !ready || window.Visible || Time.unscaledTime < 4f)
         {
+            _readySince = -1;
+            return;
+        }
+
+        if (Main.Settings.IntroVersion >= IntroRevision)
+        {
+            _tried = true;
+            return;
+        }
+
+        _wantWarm = true;
+        var now = Time.unscaledTime;
+        if (_readySince < 0)
+        {
+            _readySince = now;
+            _calmSince = now;
+        }
+
+        if (Time.unscaledDeltaTime > CalmFrame)
+        {
+            _calmSince = now;
+        }
+
+        if ((_warmed >= WarmSamples && now - _calmSince >= CalmSeconds) || now - _readySince >= MaxWait)
+        {
+            _tried = true;
+            Main.Mod.Logger.Log($"引导动画：预画 {_warmed} 个时刻，等了 {now - _readySince:0.00} 秒");
             Start(false);
         }
     }
+
+    /// <summary>
+    /// 从通用页重播：这次运行还没预画过时先预画（每帧画 <see cref="ReplayWarmPerFrame"/> 个时刻，几帧就完），再开始，
+    /// 同第一次自动播放一样不在开头卡。
+    /// </summary>
+    public static void Replay()
+    {
+        _replayPending = true;
+        _wantWarm = true;
+    }
+
+    private const int ReplayWarmPerFrame = 6;
 
     /// <summary>开始播放。replay：从通用页重播（放完回到设置窗口）。开始时就记下看过，中途退出游戏下次不再自动播。</summary>
     public static void Start(bool replay)
@@ -86,6 +140,7 @@ internal static partial class Intro
         Main.Settings.IntroVersion = IntroRevision;
         Main.Settings.Save(Main.Mod);
         PrepareTexts();
+        EnsureDemo(Main.Settings, true); // 预画时演示谱走过一遍：从头再来
         GameInputBlock.Capturing = true;
         Main.Mod.Logger.Log(replay ? "引导动画：重播" : "引导动画：开始播放");
     }
@@ -145,32 +200,61 @@ internal static partial class Intro
     }
 
     /// <summary>
-    /// 预加载（设置窗口后台预画的最后一步、画进临时贴图时调用）：按引导动画的缩放把几档大字排一遍、画一遍（透明度 0，看不见），
-    /// 开场时字体贴图不用现做（2026-12-14 用户：预加载要考虑各种东西）。这次不会播时不做。
+    /// 预画（<see cref="IntroLayer"/> 每帧调用，要播而还没开始时）：每帧把整段动画的一个时刻画进一张临时贴图（屏幕上看不到），
+    /// 共 <see cref="WarmSamples"/> 个时刻。每一段字（各种字号）、圆角形状、下落面板和太鼓条第一次画时要现做字形和网格，
+    /// 放到播放时做会卡一下（2026-12-14 录屏：说明出现、设置窗口出现、回放画面放大时各停了 50–480 毫秒）。
     /// </summary>
-    internal static void Warm()
+    internal static void WarmStep()
     {
-        if (Main.Settings.IntroVersion >= IntroRevision || !Repaint)
+        if (!_wantWarm || Active || _failed || _warmed >= WarmSamples || Event.current.type != EventType.Repaint)
         {
             return;
         }
 
+        for (var i = _replayPending ? ReplayWarmPerFrame : 1; i > 0 && _warmed < WarmSamples && !_failed; i--)
+        {
+            WarmOne();
+        }
+    }
+
+    private static void WarmOne()
+    {
         var savedMatrix = GUI.matrix;
         var savedAlpha = Alpha;
+        var savedPainter = Painter.Alpha;
+        var savedTarget = RenderTexture.active;
+        var target = RenderTexture.GetTemporary(Math.Max(1, Screen.width), Math.Max(1, Screen.height), 0);
+        RenderTexture.active = target;
         try
         {
+            Ensure();
+            if (_warmed == 0)
+            {
+                PrepareTexts();
+                EnsureDemo(Main.Settings, true);
+            }
+
+            _t = (_warmed + 0.5f) * End / WarmSamples;
+            TickDemo();
             GUI.matrix = Stage();
-            Alpha = 0;
-            Say(Lang.T("全节奏提示"), 0, 0, 56, Text, Face.Display, true);
-            Say(Lang.T("下落面板") + Lang.T("太鼓条与 BPM 框") + Lang.T("设置窗口") + Lang.T("回放"), 0, 0, 44, Text, Face.Display, true);
-            Say(Lang.T("接下来完成基础设置"), 0, 0, 34, Text, Face.Display, true);
-            Say("0123456789", 0, 0, 28, Text, Face.Display, true);
-            Say("RHYTHMHINT 01 / 04", 0, 0, 15, Text, Face.Mono, true);
+            Alpha = 1;
+            Scene();
+            _warmed++;
+        }
+        catch (Exception ex) when (ex is not ExitGUIException)
+        {
+            // 只是提速：出错就不再预画，播的时候照常现画
+            _warmed = WarmSamples;
+            Main.Mod.Logger.Warning($"引导动画预画失败，播放时再画：{ex.Message}");
         }
         finally
         {
+            _t = -1;
             GUI.matrix = savedMatrix;
             Alpha = savedAlpha;
+            Painter.Alpha = savedPainter;
+            RenderTexture.active = savedTarget;
+            RenderTexture.ReleaseTemporary(target);
         }
     }
 
@@ -190,6 +274,14 @@ internal static partial class Intro
         }
 
         _t += Mathf.Min(Time.unscaledDeltaTime, MaxStep);
+        TickDemo();
+        if (Time.unscaledDeltaTime > CalmFrame && _slowLogs < 20)
+        {
+            // 播放时还卡的话，下次看日志就知道卡在哪一段、有没有垃圾回收
+            _slowLogs++;
+            Main.Mod.Logger.Log($"引导动画：第 {_t:0.00} 秒一帧用了 {Time.unscaledDeltaTime * 1000:0} 毫秒，垃圾回收 {GC.CollectionCount(0)} 次");
+        }
+
         if (!_opened)
         {
             GameInputBlock.Capturing = true;
@@ -221,10 +313,7 @@ internal static partial class Intro
             return false;
         }
 
-        var scale = ScreenScale;
-        var mouse = new Vector2(Input.mousePosition.x / scale, (Screen.height - Input.mousePosition.y) / scale);
-        var stage = (mouse - _o) / _k;
-        return SkipRect().Contains(stage);
+        return SkipRect().Contains(MouseStage());
     }
 
     private static Rect SkipRect() => new(_screen.xMax - 150, _screen.yMax - 58, 118, 36);
@@ -243,14 +332,20 @@ internal static partial class Intro
         Ambient();
         Opening();
         Playfield();
+        // 说明放在它介绍的东西旁边（2026-12-14 用户：字挪到更合适的位置、可以动起来）：下落面板一段紧挨面板右边，
+        // 太鼓条一段在太鼓条下面；从上一段的方向移过来，往下一段的方向离开
+        var panel = PanelStage();
+        var nearPanel = new Vector2(panel.xMax + 72, 300);
+        var underRow = new Vector2(panel.xMax + 72, RowStageBottom() + 64);
+        var besideWindow = new Vector2(740, 262);
         Caption("01 / 04", Lang.T("下落面板"), Lang.T("音符落到判定线时，按下这条轨道的按键。"),
-            Lang.T("单押为橙色，双押为蓝色，三押与四押为紫色。"), Accent, 3.3f, 5.35f, null);
+            Lang.T("单押为橙色，双押为蓝色，三押与四押为紫色。"), Accent, 3.3f, 5.35f, null, nearPanel, new Vector2(44, 0), underRow - nearPanel);
         Caption("02 / 04", Lang.T("太鼓条与 BPM 框"), Lang.T("太鼓条按时间顺序列出即将到来的音符。"),
-            Lang.T("BPM 框显示当前速度与剩余时间。"), Accent, 5.55f, 7.5f, null);
+            Lang.T("BPM 框显示当前速度与剩余时间。"), Accent, 5.55f, 7.5f, null, underRow, nearPanel - underRow, new Vector2(-60, 0));
         Caption("03 / 04", Lang.T("设置窗口"), _hotkeyLine,
-            Lang.T("总览放置常调的数值，七类设置各占一个标签页。"), Text2, 8.4f, 9.75f, null);
+            Lang.T("总览放置常调的数值，七类设置各占一个标签页。"), Text2, 8.4f, 9.75f, null, besideWindow, new Vector2(44, 0), new Vector2(0, -28));
         Caption("04 / 04", Lang.T("回放"), Lang.T("关卡结束后可观看刚才的一局。"),
-            Lang.T("保存的记录位于设置窗口的回放库中。"), Gold, 10.2f, 11.5f, Lang.T("试验性"));
+            Lang.T("保存的记录位于设置窗口的回放库中。"), Gold, 10.2f, 11.5f, Lang.T("试验性"), besideWindow, new Vector2(44, 0), new Vector2(0, -28));
         SettingsScene();
         Outro();
         Chrome();
@@ -334,6 +429,7 @@ internal static partial class Intro
 
         var bar = LogoBox.width / 5.2f;
         var gap = (LogoBox.width - (bar * 4)) / 3;
+        var panel = PanelStage();
         var wave = Mathf.Sin(Mathf.PI * Seg(1.55f, 2.4f)) * 0.9f;
         for (var i = 0; i < 4; i++)
         {
@@ -349,11 +445,11 @@ internal static partial class Intro
             var m = InOutCubic(Seg(2.45f + (i * 0.035f), 3.05f + (i * 0.035f)));
             var wv = 1 - (wave * 0.28f * (0.5f + (0.5f * Mathf.Sin((_t * 7.8f) - (i * 1.6f)))));
             var startH = bh * g * wv;
-            var x = Mathf.Lerp(bx, PanelBox.x + (i * (PanelBox.width / 4)), m);
-            var w = Mathf.Lerp(bar, PanelBox.width / 4, m);
-            var y = Mathf.Lerp(by + bh - startH, PanelBox.y, m);
-            var h = Mathf.Lerp(startH, PanelBox.height, m);
-            var color = Mix(LogoColors[i], PanelInk, Mathf.Clamp01((m - 0.3f) / 0.65f));
+            var x = Mathf.Lerp(bx, panel.x + (i * (panel.width / 4)), m);
+            var w = Mathf.Lerp(bar, panel.width / 4, m);
+            var y = Mathf.Lerp(by + bh - startH, panel.y, m);
+            var h = Mathf.Lerp(startH, panel.height, m);
+            var color = Mix(LogoColors[i], Painter.PanelColor, Mathf.Clamp01((m - 0.3f) / 0.65f));
             Alpha = Mathf.Clamp01(g * 3) * (1 - Seg(3.1f, 3.25f));
             Fill(new Rect(x, y, w + (m > 0.9f ? 0.6f : 0), h), color, Mathf.Lerp(bar * 0.4f, 0, m));
         }
@@ -407,28 +503,34 @@ internal static partial class Intro
     // ---------- 说明 ----------
 
     /// <summary>
-    /// 右边的一段说明：编号和一道短线淡入，标题从下面被裁着露出来，两句说明依次浮上来；tOut 起往上淡出。说明按 500 宽换行。
+    /// 一段说明，左上角在 at（舞台坐标）：整段从 enterFrom 那边移过来（偏移 enterFrom，0.55 秒先快后慢地收住），
+    /// 编号和一道短线淡入，标题从一道裁剪线下面露出来，两句说明依次淡入；tOut 起整段往 exitTo 的方向移走一小段、淡出。
+    /// 说明按 500 宽换行。
     /// </summary>
-    private static void Caption(string no, string title, string line1, string line2, Color color, float tIn, float tOut, string? tag)
+    private static void Caption(string no, string title, string line1, string line2, Color color, float tIn, float tOut, string? tag,
+        Vector2 at, Vector2 enterFrom, Vector2 exitTo)
     {
-        if (_t < tIn || _t > tOut + 0.2f)
+        if (_t < tIn || _t > tOut + 0.26f)
         {
             return;
         }
 
-        const float x = 740;
-        const float y = 262;
-        var keep = 1 - Seg(tOut, tOut + 0.16f);
-        var dy = -10 * OutCubic(1 - keep);
+        var keep = 1 - Seg(tOut, tOut + 0.24f);
+        var arrive = OutQuint(Seg(tIn, tIn + 0.55f));
+        var leave = InCubic(1 - keep);
+        // 移过来最多 90、离开最多 48 个舞台像素：方向对着上一段、下一段的位置，距离不跟着拉满
+        var off = (enterFrom.normalized * Mathf.Min(90, enterFrom.magnitude) * (1 - arrive)) + (exitTo.normalized * Mathf.Min(48, exitTo.magnitude) * leave);
+        var x = at.x + off.x;
+        var y = at.y + off.y;
         var a1 = OutCubic(Seg(tIn, tIn + 0.3f));
         Alpha = a1 * keep;
-        Say(no, x, y + ((1 - a1) * 10) + dy, 14, color, Face.Mono, true);
-        Fill(new Rect(x, y + 18 + dy, 30 * a1, 2), color);
+        Say(no, x, y, 14, color, Face.Mono, true);
+        Fill(new Rect(x, y + 18, 30 * a1, 2), color);
 
         // 标题：裁剪框里从下往上露出来
-        var a2 = OutQuint(Seg(tIn + 0.06f, tIn + 0.46f));
+        var a2 = OutQuint(Seg(tIn + 0.06f, tIn + 0.5f));
         Alpha = keep;
-        var clip = new Rect(x - 4, y + 30 + dy, 540, 62);
+        var clip = new Rect(x - 4, y + 30, 540, 62);
         GUI.BeginGroup(clip);
         Say(Ellipsize(title, 44, 530, Face.Display, true), 4, 32 + ((1 - a2) * 56), 44, Text, Face.Display, true);
         GUI.EndGroup();
@@ -437,22 +539,29 @@ internal static partial class Intro
             var tw = Mathf.Min(Measure(title, 44, Face.Display, true).x, 530);
             Alpha = keep * Seg(tIn + 0.3f, tIn + 0.5f);
             var tagW = Measure(tag, 13, Face.Body, true).x + 22;
-            Fill(new Rect(x + tw + 14, y + 52 + dy, tagW, 24), With(Warn, 0.16f), 6);
-            Say(tag, x + tw + 14 + (tagW / 2), y + 64 + dy, 13, Warn, Face.Body, true, 0);
+            Fill(new Rect(x + tw + 14, y + 52, tagW, 24), With(Warn, 0.16f), 6);
+            Say(tag, x + tw + 14 + (tagW / 2), y + 64, 13, Warn, Face.Body, true, 0);
         }
 
-        var ly = y + 104 + dy;
+        var ly = y + 104;
         for (var i = 0; i < 2; i++)
         {
             var line = i == 0 ? line1 : line2;
-            var a = OutCubic(Seg(tIn + 0.18f + (i * 0.06f), tIn + 0.5f + (i * 0.06f)));
+            var a = OutCubic(Seg(tIn + 0.2f + (i * 0.08f), tIn + 0.55f + (i * 0.08f)));
             var h = WrappedHeight(line, 19, 500);
             Alpha = a * keep;
-            Label(new Rect(x, ly + ((1 - a) * 12), 500, h + 4), line, 19, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+            Label(new Rect(x, ly, 500, h + 4), line, 19, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
             ly += h + 8;
         }
 
         Alpha = 1;
+    }
+
+    /// <summary>太鼓条那一行的下沿（舞台坐标）：说明的第二段放在它下面。</summary>
+    private static float RowStageBottom()
+    {
+        var l = new OverlayLayout(Main.Settings, Lanes.Count, DemoPose(Main.Settings, 1));
+        return _screen.y + (l.RowHeight / ScreenScale / _k);
     }
 
     // ---------- 收尾 ----------
@@ -505,7 +614,10 @@ internal static partial class Intro
         Alpha = 1;
     }
 
-    /// <summary>右下角「跳过 Esc」按钮和左下角四段进度（每段一种颜色）。收尾前淡出。</summary>
+    /// <summary>
+    /// 右下角：「跳过 Esc」按钮，左边四段进度（每段一种颜色）。2026-12-14 用户：进度原来在左下角，和 4K 面板的按键框重叠；
+    /// 「跳过」的底色太深不好看，改成很淡的玻璃底、细边，鼠标移上去变亮。收尾前淡出。
+    /// </summary>
     private static void Chrome()
     {
         var a = Seg(0.55f, 0.8f) * (1 - Seg(12.3f, 12.45f));
@@ -516,24 +628,35 @@ internal static partial class Intro
 
         Alpha = a;
         var skip = SkipRect();
+        var hover = Motion.Ease("intro:skip", skip.Contains(MouseStage()) ? 1 : 0, 0.15f);
         var label = Lang.T("跳过");
-        Fill(skip, new Color(34 / 255f, 37 / 255f, 43 / 255f, 0.85f), 10);
-        Stroke(skip, Border2, 1, 10);
-        Say(Ellipsize(label, 14, skip.width - 66), skip.x + 16, skip.center.y, 14, Text2);
+        Fill(skip, With(Color.white, 0.06f + (0.06f * hover)), 10);
+        Stroke(skip, With(Color.white, 0.1f + (0.1f * hover)), 1, 10);
+        Say(Ellipsize(label, 14, skip.width - 66), skip.x + 16, skip.center.y, 14, Mix(Text2, Text, hover));
         var key = new Rect(skip.xMax - 52, skip.y + 7, 40, 22);
-        Fill(key, Surface3, 5);
-        Say("Esc", key.center.x, key.center.y, 12, Text2, Face.Mono, true, 0);
+        Fill(key, With(Color.white, 0.08f + (0.04f * hover)), 5);
+        Say("Esc", key.center.x, key.center.y, 12, Mix(Text3, Text2, hover), Face.Mono, true, 0);
 
         var parts = ChromeParts;
+        const float segW = 36;
+        const float segGap = 6;
+        var x0 = skip.x - 28 - (parts.Length * segW) - ((parts.Length - 1) * segGap);
         for (var i = 0; i < parts.Length; i++)
         {
-            var x = _screen.x + 40 + (i * 50);
-            var y = _screen.yMax - 40;
-            Fill(new Rect(x, y, 44, 3), With(Color.white, 0.12f));
-            Fill(new Rect(x, y, 44 * Seg(parts[i].From, parts[i].To), 3), parts[i].Color);
+            var bar = new Rect(x0 + (i * (segW + segGap)), skip.center.y - 1.5f, segW, 3);
+            Fill(bar, With(Color.white, 0.12f), 1.5f);
+            Fill(new Rect(bar.x, bar.y, segW * Seg(parts[i].From, parts[i].To), 3), parts[i].Color, 1.5f);
         }
 
         Alpha = 1;
+    }
+
+    /// <summary>鼠标在舞台上的位置。</summary>
+    private static Vector2 MouseStage()
+    {
+        var scale = ScreenScale;
+        var mouse = new Vector2(Input.mousePosition.x / scale, (Screen.height - Input.mousePosition.y) / scale);
+        return (mouse - _o) / _k;
     }
 
     // ---------- 小工具 ----------
@@ -557,6 +680,13 @@ internal static partial class Intro
     {
         x = Mathf.Clamp01(x);
         return x < 0.5f ? 4 * x * x * x : 1 - (Mathf.Pow((-2 * x) + 2, 3) / 2);
+    }
+
+    /// <summary>两头都平滑的 S 形（smootherstep）：起步和到位时速度都是 0，用于位移、伸缩这类在画面里走一段路的动作。</summary>
+    private static float Smooth(float x)
+    {
+        x = Mathf.Clamp01(x);
+        return x * x * x * ((x * ((6 * x) - 15)) + 10);
     }
 
     private static float OutQuint(float x)
@@ -600,6 +730,7 @@ internal sealed class IntroLayer : MonoBehaviour
     private void OnGUI()
     {
         GUI.depth = 80;
+        Intro.WarmStep();
         Intro.Draw();
     }
 }
