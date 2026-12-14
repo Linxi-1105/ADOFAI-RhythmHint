@@ -291,7 +291,7 @@ public sealed class ReplayLibraryTests : IDisposable
     [Fact]
     public void ListReusesTheLastResultWhileTheFolderIsUnchanged()
     {
-        // 设置窗口每秒列一次回放库：文件夹没变时不再逐个读文件的修改时间（2026-12-14 验收：每次最多 1000 个，都在主线程）
+        // 设置窗口定时列一次回放库：文件夹没变时不再逐个读文件的修改时间（2026-12-14 验收：每次最多 1000 个，都在主线程）
         var path = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
         var settled = DateTime.UtcNow.AddHours(-1); // 文件夹早就改完了（刚改过的几秒内每次都重新列，见 ReplayLibrary.Racy）
         Directory.SetLastWriteTimeUtc(_folder, settled);
