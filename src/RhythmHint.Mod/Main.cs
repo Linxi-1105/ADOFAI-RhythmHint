@@ -105,6 +105,7 @@ public static class Main
         else if (_host != null)
         {
             ReplayPlayer.Stop();
+            ReplayPlayer.Forget(); // 不留待换回的练习速度（补丁马上撤掉，没人再换回）
             if (_replayLoaded)
             {
                 ReplayPatches.Remove();

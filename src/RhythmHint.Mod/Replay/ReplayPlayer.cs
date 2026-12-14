@@ -50,6 +50,13 @@ internal static class ReplayPlayer
     /// </summary>
     private static (float Restore, float Left)? _practiceSpeedAfter;
 
+    /// <summary>
+    /// 关掉 Mod 时（Main.OnToggle，在 <see cref="Stop"/> 之后）：清掉回放结束后还挂着、等游戏下一次重开才处理的东西（待换回的练习速度）。
+    /// 补丁随后撤掉，没人再换回；不清的话重新打开 Mod 后第一次看回放会把它当成回放前的练习速度。
+    /// 练习速度这时停在回放的倍速（这一局的砖块、pitch 和判定彼此一致），玩家可以在练习时间轴上自己改回。
+    /// </summary>
+    public static void Forget() => _practiceSpeedAfter = null;
+
     /// <summary>取走回放结束后要换回的练习速度（游戏重开关卡时调一次）；不用换回时 null。</summary>
     public static float? TakePracticeSpeed()
     {
