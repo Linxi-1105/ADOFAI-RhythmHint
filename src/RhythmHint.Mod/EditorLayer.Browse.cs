@@ -191,7 +191,7 @@ internal sealed partial class EditorLayer
     /// <summary>浏览面板：背后压暗，面板由略小、由淡到实地出现；列表一行行进来。</summary>
     private void DrawBrowser(Rect whole)
     {
-        var p = OutQuart(Phase(_browseAt, 0, 0.3f));
+        var p = Settle(Phase(_browseAt, 0, 0.3f));
         var saved = Alpha;
         Alpha = saved * p;
         Fill(whole, With(Color.black, 0.72f));
@@ -343,7 +343,7 @@ internal sealed partial class EditorLayer
             e.Use();
         }
 
-        var scroll = Motion.Reduced ? _browseScroll : Motion.Ease("ed:bscroll", _browseScroll, 0.12f);
+        var scroll = Motion.Reduced ? _browseScroll : Motion.Animate("ed:bscroll", _browseScroll, Motion.Feedback);
         var clip = _ui.Clip;
         GUI.BeginGroup(r);
         _ui.Clip = new Rect(0, 0, r.width, r.height);

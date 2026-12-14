@@ -170,7 +170,7 @@ internal sealed partial class EditorLayer
         Fill(r, With(Color.white, 0.04f + (0.06f * hover) + (pressed ? 0.06f : 0)), 9);
         Icon(new Vector2(r.x + 16, r.center.y), 15, icon, Mix(Text2, Text, hover));
         Label(new Rect(r.x + 30, r.y, w, r.height), label, 13, Mix(Text2, Text, hover));
-        Tip("act" + id, box, key);
+        _ui.KeyTip("act" + id, box, key);
         if (clicked)
         {
             run();
@@ -227,7 +227,7 @@ internal sealed partial class EditorLayer
             }
 
             // 勾选框：勾上、取消时颜色和勾缓过去
-            var on = Motion.Ease("ed:eye:" + key, shown ? 1 : 0, 0.15f);
+            var on = Motion.Animate("ed:eye:" + key, shown ? 1 : 0, Motion.Feedback);
             Fill(eye, Color.Lerp(With(Color.white, 0.08f), With(Accent, 0.85f), on), 6);
             if (on > 0.02f)
             {

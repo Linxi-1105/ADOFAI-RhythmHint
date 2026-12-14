@@ -49,8 +49,8 @@ internal sealed partial class EditorLayer
         var blockX = body.x + ((body.width - (fieldW + columnGap + InspectorWidth)) / 2);
         if (!Motion.Reduced)
         {
-            fieldW = Motion.Ease("ed:fieldw", fieldW, 0.3f);
-            blockX = Motion.Ease("ed:blockx", blockX, 0.3f);
+            fieldW = Motion.Animate("ed:fieldw", fieldW, Motion.Panel);
+            blockX = Motion.Animate("ed:blockx", blockX, Motion.Panel);
         }
 
         var field = new Rect(blockX, body.y, fieldW, body.height);
@@ -91,7 +91,7 @@ internal sealed partial class EditorLayer
     }
 
     private static Color EaseColor(string id, Color target) =>
-        new(Motion.Ease(id + "r", target.r, 0.5f), Motion.Ease(id + "g", target.g, 0.5f), Motion.Ease(id + "b", target.b, 0.5f), 1);
+        new(Motion.Animate(id + "r", target.r, Motion.Page), Motion.Animate(id + "g", target.g, Motion.Page), Motion.Animate(id + "b", target.b, Motion.Page), 1);
 
     // ---------- 顶栏 ----------
 
@@ -104,7 +104,7 @@ internal sealed partial class EditorLayer
         var hover = _ui.Hover("back", back);
         Fill(back, With(Color.white, 0.05f + (0.06f * hover)), 20);
         Icon(back.center, 18, "prev", Mix(Text2, Text, hover));
-        Tip("back", back, "Esc");
+        _ui.KeyTip("back", back, "Esc");
         if (_ui.Click(back))
         {
             ShowLibrary(fromEdit: true);
@@ -149,7 +149,7 @@ internal sealed partial class EditorLayer
             _drawer = !_drawer;
         }
 
-        Tip("info", info, Lang.T("手序信息与快捷键"));
+        _ui.KeyTip("info", info, Lang.T("手序信息与快捷键"));
 
         x = info.x - 12;
         var saveLabel = Lang.T("保存");
@@ -160,7 +160,7 @@ internal sealed partial class EditorLayer
             Save(s);
         }
 
-        Tip("save", saveRect, "Ctrl S");
+        _ui.KeyTip("save", saveRect, "Ctrl S");
 
         x = saveRect.x - 12;
 
@@ -172,7 +172,7 @@ internal sealed partial class EditorLayer
             StartTrial(s);
         }
 
-        Tip("trial", trialRect, "T");
+        _ui.KeyTip("trial", trialRect, "T");
 
         x = trialRect.x - 12;
 
@@ -186,7 +186,7 @@ internal sealed partial class EditorLayer
             Fill(rr, With(Warn, 0.13f + (0.06f * h)), 12);
             Stroke(rr, With(Warn, 0.35f), 1, 12);
             Label(new Rect(rr.x + 14, rr.y, w, rr.height), label, 14, Warn, bold: true);
-            Tip("review", rr, "N");
+            _ui.KeyTip("review", rr, "N");
             if (_ui.Click(rr))
             {
                 NextReview(s);
@@ -201,7 +201,7 @@ internal sealed partial class EditorLayer
             Redo(s);
         }
 
-        Tip("redo", redo, "Ctrl Y");
+        _ui.KeyTip("redo", redo, "Ctrl Y");
 
         var undo = new Rect(redo.x - 42, r.y + 7, 38, 38);
         if (IconButton("undo", undo, "reset", tab.History.CanUndo))
@@ -209,7 +209,7 @@ internal sealed partial class EditorLayer
             Undo(s);
         }
 
-        Tip("undo", undo, "Ctrl Z");
+        _ui.KeyTip("undo", undo, "Ctrl Z");
 
         x = undo.x - 18;
         var changed = doc.Stats().Changed;

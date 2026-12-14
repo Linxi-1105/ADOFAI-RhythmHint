@@ -32,7 +32,7 @@ internal sealed partial class EditorLayer
         }
 
         _drawerWas = _drawer;
-        var shown = Motion.Ease("ed:drawer", _drawer ? 1 : 0, 0.22f);
+        var shown = Motion.Animate("ed:drawer", _drawer ? 1 : 0, Motion.Page);
         if (shown < 0.002f)
         {
             return;

@@ -11,7 +11,7 @@ namespace RhythmHint;
 /// 做法：
 /// - 开关：一道主色的光带领着深色幕布从右往左扫过（和回放的加载过渡同一种手法），幕布扫过的地方才露出编辑器；关上时幕布带着光带往左收回。
 /// - 每一页分批搭起来：先是骨架和背景，再是内容，最后是颜色和光；列表一行行从侧面滑进来，标题从左往右擦出来，数字往上数，
-///   封面由大到正常、由淡到实。到位都是先快后慢（四次方缓出），不回弹。
+///   封面由大到正常、由淡到实。到位都是全 Mod 统一的弹簧（Settle = Motion.SpringEase；交互触发的用 Motion.Animate 和预设），不回弹。
 /// - 换页时留一个不动的锚点：曲库的封面飞到编辑页顶栏的小封面，返回时飞回去。
 /// - 音符换键时键从原来的轨道滑到新轨道，选中时外面扩一圈光。
 /// 界面动效设为「精简」（Motion.Reduced）时去掉位移、缩放和飞行，只留很短的淡入淡出。
@@ -42,18 +42,11 @@ internal sealed partial class EditorLayer
     // 界面动画的时钟：每帧最多走 1/30 秒（Motion.Now），卡一帧时幕布、换页、封面飞行不会一下跳过一大截（同设置窗口，2026-12-14）
     private static float Now => Motion.Now;
 
-    /// <summary>四次方缓出：一开始快，越来越慢地停住（不回弹）。</summary>
-    private static float OutQuart(float t) => 1 - Mathf.Pow(1 - Mathf.Clamp01(t), 4);
-
-    private static float OutExpo(float t) => t >= 1 ? 1 : 1 - Mathf.Pow(2, -10 * Mathf.Clamp01(t));
-
-    private static float InOutCubic(float t)
-    {
-        t = Mathf.Clamp01(t);
-        return t < 0.5f ? 4 * t * t * t : 1 - (Mathf.Pow((-2 * t) + 2, 3) / 2);
-    }
-
-    private static float InCubic(float t) => Mathf.Pow(Mathf.Clamp01(t), 3);
+    /// <summary>
+    /// 按时间编排的动画到位的曲线（换页错开进来、幕布、封面飞行、弹窗、数字往上数）：全 Mod 统一的苹果式弹簧阶跃响应（Motion.SpringEase，不过冲；
+    /// 2026-12-14 用户定：所有动画曲线换成同一套弹簧），时间轴不变。原来的四次方、指数、三次方缓出和缓入缓出都换成它。
+    /// </summary>
+    private static float Settle(float t) => Motion.SpringEase(Mathf.Clamp01(t));
 
     /// <summary>
     /// 从 since 起过了 delay 秒开始、duration 秒走完的进度（0–1，没缓动）。精简动效时不等、0.12 秒走完。
@@ -65,7 +58,7 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>这一页第 order 批内容的进度（缓出后）：批与批之间差 stagger 秒。</summary>
-    private static float Build(float since, float delay, float duration = 0.5f) => OutQuart(Phase(since, delay, duration));
+    private static float Build(float since, float delay, float duration = 0.5f) => Settle(Phase(since, delay, duration));
 
     /// <summary>
     /// 把一块内容挪开 (dx, dy)、乘上透明度后画（分批搭建时用）：用一个大的 GUI 组平移坐标，鼠标跟着一起算。
@@ -138,11 +131,11 @@ internal sealed partial class EditorLayer
 
         if (_visible)
         {
-            var c = OutQuart(Mathf.Clamp01((Now - _openedAt) / CurtainIn));
+            var c = Settle(Mathf.Clamp01((Now - _openedAt) / CurtainIn));
             return c >= 1 ? null : new Rect(_width * (1 - c), 0, _width * c, _height);
         }
 
-        var k = InCubic(Mathf.Clamp01((Now - _closedAt) / CurtainOut));
+        var k = Settle(Mathf.Clamp01((Now - _closedAt) / CurtainOut));
         return new Rect(0, 0, _width * (1 - k), _height);
     }
 
@@ -202,7 +195,7 @@ internal sealed partial class EditorLayer
     private static Rect EditThumb => new(Margin + 92, HeaderTop + 4, 44, 44);
 
     /// <summary>封面还在飞：飞到哪了（0–1，缓入缓出）；不在飞为 -1。</summary>
-    private float Flight => _flightAt < 0 ? -1 : Now - _flightAt > 0.55f ? -1 : InOutCubic((Now - _flightAt) / 0.55f);
+    private float Flight => _flightAt < 0 ? -1 : Now - _flightAt > 0.55f ? -1 : Settle((Now - _flightAt) / 0.55f);
 
     /// <summary>画飞行中的封面（最上层）：位置、大小、圆角一起从起点变到终点，途中带一点阴影。</summary>
     private void DrawFlight(Rect heroTarget)
@@ -412,7 +405,7 @@ internal sealed partial class EditorLayer
             return lane;
         }
 
-        var p = OutQuart((Now - move.At) / 0.22f);
+        var p = Settle((Now - move.At) / 0.22f);
         if (p >= 1 || index >= move.From.Count)
         {
             if (p >= 1)
@@ -445,6 +438,6 @@ internal sealed partial class EditorLayer
         }
 
         var t = (Now - _rippleAt) / 0.35f;
-        return t >= 1 ? null : (OutQuart(t) * 14, 0.7f * (1 - t));
+        return t >= 1 ? null : (Settle(t) * 14, 0.7f * (1 - t));
     }
 }

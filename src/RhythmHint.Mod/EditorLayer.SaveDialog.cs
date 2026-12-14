@@ -96,7 +96,7 @@ internal sealed partial class EditorLayer
     {
         RefreshSaveName(s);
         var doc = s.Tab.Doc;
-        var p = OutQuart(Phase(_savingAt, 0, 0.28f));
+        var p = Settle(Phase(_savingAt, 0, 0.28f));
         var saved = Alpha;
         Alpha = saved * p;
         Fill(whole, With(Color.black, 0.72f));
@@ -156,7 +156,7 @@ internal sealed partial class EditorLayer
             var sw = Ui.ButtonWidth(saveLabel, "save", true) + 36;
             var saveRect = new Rect(r.xMax - 36 - sw, by, sw, 46);
             _ui.Hue = Ok;
-            Tip("savedlg", saveRect, "Enter");
+            _ui.KeyTip("savedlg", saveRect, "Enter");
             if (_ui.Button("savedlg", saveRect, saveLabel, "save", ButtonKind.Primary, true))
             {
                 _ui.Hue = Accent;
@@ -168,7 +168,7 @@ internal sealed partial class EditorLayer
             var cancel = Lang.T("取消");
             var cw = Ui.ButtonWidth(cancel, "close") + 16;
             var cancelRect = new Rect(saveRect.x - 12 - cw, by + 3, cw, 40);
-            Tip("savecancel", cancelRect, "Esc");
+            _ui.KeyTip("savecancel", cancelRect, "Esc");
             if (_ui.Button("savecancel", cancelRect, cancel, "close", ButtonKind.Ghost))
             {
                 CancelSave();

@@ -60,12 +60,15 @@ internal sealed partial class EditorLayer
         var pivot = TrackRenderer.Locate(scene.Time, t) % 2 == 0 ? red : blue;
         if (Motion.Reduced || float.IsNaN(_trackCamera.x) || (_trackCamera - pivot).sqrMagnitude > scene.Step * scene.Step * 400)
         {
-            _trackCamera = pivot; // 第一次、精简动效、跳得很远：直接到位
+            // 第一次、精简动效、跳得很远：直接到位
+            _trackCamera = pivot;
+            Motion.Set("ed:trackcamx", pivot.x);
+            Motion.Set("ed:trackcamy", pivot.y);
         }
-        else if (Event.current.type == EventType.Repaint)
+        else
         {
-            // 一帧里 OnGUI 会跑好几遍（布局、重画），只在重画时往前追，速度才和帧率无关
-            _trackCamera = Vector2.Lerp(_trackCamera, pivot, 1 - Mathf.Exp(-10 * Time.unscaledDeltaTime));
+            // 镜头跟星球：全 Mod 统一的弹簧（换目标时保留速度，播放时跟得顺）
+            _trackCamera = new Vector2(Motion.Animate("ed:trackcamx", pivot.x, Motion.Page), Motion.Animate("ed:trackcamy", pivot.y, Motion.Page));
         }
 
         // 滚轮缩放（0.4–3 倍）

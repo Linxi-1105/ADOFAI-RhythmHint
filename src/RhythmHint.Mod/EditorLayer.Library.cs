@@ -400,7 +400,7 @@ internal sealed partial class EditorLayer
         }
 
         // 背景：这一关封面颜色的几团柔光铺满整个窗口，换关卡时交叉淡化；左边列表那一栏平滑地压暗（示意页 .bgart + .bgshade）
-        var swap = OutQuart(Phase(_heroAt, 0, 0.5f));
+        var swap = Settle(Phase(_heroAt, 0, 0.5f));
         Fill(whole, Base);
         if (_heroPrev != null && swap < 1)
         {
@@ -486,7 +486,7 @@ internal sealed partial class EditorLayer
             if (folder != null)
             {
                 // 常用文件夹的分页：悬停显示完整路径，右上角一个小叉可移除（只是不再列，文件不动）
-                Tip("ltab" + i, tr, folder);
+                _ui.KeyTip("ltab" + i, tr, folder);
                 var x2 = new Rect(tr.xMax - 8, tr.y - 4, 16, 16);
                 if (hover > 0.3f)
                 {
@@ -519,8 +519,8 @@ internal sealed partial class EditorLayer
         EstimateAll(new Rect(fx + 12, cy - 20, 0, 40));
 
         // 选中的分页下面一道带光的绿线，换分页时滑过去、宽度跟着变
-        var ux = Motion.Reduced ? onX : Motion.Spring("ed:ltabx", onX, 4, 0.9f);
-        var uw = Motion.Reduced ? onW : Motion.Spring("ed:ltabw", onW, 4, 0.9f);
+        var ux = Motion.Reduced ? onX : Motion.Animate("ed:ltabx", onX, Motion.Page);
+        var uw = Motion.Reduced ? onW : Motion.Animate("ed:ltabw", onW, Motion.Page);
         Glow(new Rect(ux - 12, cy + 12, uw + 24, 16), With(Ok, 0.5f));
         Fill(new Rect(ux, cy + 17, uw, 3), Ok, 2);
     }
@@ -564,7 +564,7 @@ internal sealed partial class EditorLayer
         Fill(body, With(Color.white, 0.06f * hover), 12);
         Icon(new Vector2(body.x + 21, body.center.y), 17, "exit", Mix(Text2, Text, hover));
         Label(new Rect(body.x + 12 + 18 + 10, body.y, bw, body.height), back, 14, Mix(Text2, Text, hover));
-        Tip("lback", br, "Esc");
+        _ui.KeyTip("lback", br, "Esc");
         if (pressed)
         {
             Close();
@@ -578,12 +578,12 @@ internal sealed partial class EditorLayer
             OpenShortcuts();
         }
 
-        Tip("lkeys", keys, Lang.T("快捷键"));
+        _ui.KeyTip("lkeys", keys, Lang.T("快捷键"));
 
         // 搜索框（示意页 .searchmini：340×44；快捷键 Ctrl F 悬停时提示）
         var search = new Rect(keys.x - 20 - 340, cy - 22, 340, 44);
         var focused = GUI.GetNameOfFocusedControl() == SearchField;
-        var lit = Motion.Ease("ed:searchlit", focused ? 1 : 0, 0.2f);
+        var lit = Motion.Animate("ed:searchlit", focused ? 1 : 0, Motion.Feedback);
         var sh = _ui.Hover("lsearch", search);
         Fill(search, With(Color.white, 0.05f + (0.02f * sh) + (0.02f * lit)), 14);
         Stroke(search, Color.Lerp(With(Color.white, 0.07f + (0.04f * sh)), With(Ok, 0.7f), lit), 1, 14);
@@ -605,7 +605,7 @@ internal sealed partial class EditorLayer
             _libQuery = q;
         }
 
-        Tip("lsearch", search, "Ctrl F");
+        _ui.KeyTip("lsearch", search, "Ctrl F");
     }
 
     /// <summary>
@@ -626,7 +626,7 @@ internal sealed partial class EditorLayer
             e.Use();
         }
 
-        var wheel = Motion.Reduced ? _libSelected : Motion.Spring("ed:wheel", _libSelected, 3.2f, 0.92f);
+        var wheel = Motion.Reduced ? _libSelected : Motion.Animate("ed:wheel", _libSelected, Motion.Page);
         var center = area.y + (area.height * 0.366f);
         var first = Mathf.Max(0, Mathf.FloorToInt(wheel - 6));
         var last = Mathf.Min(_entries.Count - 1, Mathf.CeilToInt(wheel + 8));
@@ -715,9 +715,9 @@ internal sealed partial class EditorLayer
         if (Main.Settings.ShowDifficulty)
         {
             var icon = Mathf.Lerp(46, 64, focus);
-            // 刚估算出来的难度：图标从小到大淡入（Motion.Ease 新 id 直接在目标值，早就有难度的不动）
+            // 刚估算出来的难度：图标从小到大淡入（Motion.Animate 新 id 直接在目标值，早就有难度的不动）
             var tier = TierOf(entry);
-            var shown = Motion.Reduced ? 1 : Motion.Ease("ed:tierin:" + entry.Path, tier > 0 ? 1 : 0, 0.3f);
+            var shown = Motion.Reduced ? 1 : Motion.Animate("ed:tierin:" + entry.Path, tier > 0 ? 1 : 0, Motion.Toggle);
             var grow = tier > 0 ? Mathf.Lerp(0.6f, 1, shown) : 1;
             var saved = Alpha;
             Alpha = saved * (tier > 0 ? Mathf.Lerp(0.3f, 1, shown) : 1);

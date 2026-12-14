@@ -317,7 +317,7 @@ internal sealed partial class EditorLayer
         var bx = card.center.x - ((ew + aw + 14) / 2);
         _ui.Hue = Ok;
         var editRect = new Rect(bx, card.yMax - 78, ew, 50);
-        Tip("tedit", editRect, "Esc");
+        _ui.KeyTip("tedit", editRect, "Esc");
         if (_ui.Button("tedit", editRect, edit, "edit", ButtonKind.Primary, true))
         {
             EndTrial(returnToEditor: true);
@@ -325,7 +325,7 @@ internal sealed partial class EditorLayer
 
         _ui.Hue = Accent;
         var againRect = new Rect(bx + ew + 14, card.yMax - 78, aw, 50);
-        Tip("tagain", againRect, "R");
+        _ui.KeyTip("tagain", againRect, "R");
         if (_ui.Button("tagain", againRect, again, "refresh", ButtonKind.Normal, true))
         {
             RetryTrial();

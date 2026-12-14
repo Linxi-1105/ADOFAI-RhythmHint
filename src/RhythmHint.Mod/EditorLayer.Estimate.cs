@@ -35,7 +35,7 @@ internal sealed partial class EditorLayer
             var bar = new Rect(r.x + 14, cy - 2, 140, 4);
             Fill(bar, With(Color.white, 0.1f), 2);
             var k = _estimator.Total > 0 ? (float)_estimator.Done / _estimator.Total : 1;
-            var shown = Motion.Reduced ? k : Motion.Ease("ed:estbar", k, 0.25f);
+            var shown = Motion.Reduced ? k : Motion.Animate("ed:estbar", k, Motion.Feedback);
             Fill(new Rect(bar.x, bar.y, bar.width * shown, bar.height), Ok, 2);
             Label(new Rect(bar.xMax + 12, r.y, lw + 4, r.height), label, 13, Text2);
             if (_estimator.Running)
@@ -43,7 +43,7 @@ internal sealed partial class EditorLayer
                 var x = new Rect(r.xMax - 34, cy - 12, 24, 24);
                 var h = _ui.Hover("estx", x);
                 Icon(x.center, 13, "close", Mix(Text3, Danger, h));
-                Tip("estx", x, Lang.T("取消估算"));
+                _ui.KeyTip("estx", x, Lang.T("取消估算"));
                 if (_ui.Click(x))
                 {
                     _estimator.Cancel();
@@ -77,7 +77,7 @@ internal sealed partial class EditorLayer
         Fill(body, With(Color.white, 0.06f * hover), 12);
         Icon(new Vector2(body.x + 21, body.center.y), 16, "gauge", Mix(Text2, Text, hover));
         Label(new Rect(body.x + 38, body.y, w - 38, body.height), text, 14, Mix(Text2, Text, hover));
-        Tip("estall", b, Lang.T("在后台估算 {0} 首尚未估算的关卡，可照常浏览和编辑", _unestimated.Count));
+        _ui.KeyTip("estall", b, Lang.T("在后台估算 {0} 首尚未估算的关卡，可照常浏览和编辑", _unestimated.Count));
         if (clicked)
         {
             _estimator.Start(_unestimated);

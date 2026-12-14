@@ -170,7 +170,7 @@ internal sealed partial class EditorLayer
             y += 58;
         }
 
-        var pt = live ? OutQuart(Phase(since, 0.12f, 0.55f)) : 1;
+        var pt = live ? Settle(Phase(since, 0.12f, 0.55f)) : 1;
         if (second != null)
         {
             var ty = y;
@@ -212,7 +212,7 @@ internal sealed partial class EditorLayer
         y += 26 + 30;
 
         // 数字：往上数
-        var count = live ? OutExpo(Phase(since, 0.24f, 0.9f)) : 1;
+        var count = live ? Settle(Phase(since, 0.24f, 0.9f)) : 1;
         var ps = B(0.22f, 0.5f);
         var sy = y;
         Shifted(0, 0, ps, () =>
@@ -314,7 +314,7 @@ internal sealed partial class EditorLayer
     private void FingeringCard(LibEntry entry, FingeringCandidate file, Rect r, bool selected, bool live)
     {
         var hover = live ? _ui.Hover("card" + file.Name, r) : 0;
-        var lit = live ? Motion.Ease("ed:card:" + file.Name, selected ? 1 : 0, 0.2f) : (selected ? 1 : 0);
+        var lit = live ? Motion.Animate("ed:card:" + file.Name, selected ? 1 : 0, Motion.Feedback) : (selected ? 1 : 0);
         Fill(r, With(Color.white, (0.045f + (0.025f * hover)) * (1 - lit)), 20);
         if (lit > 0.01f)
         {
@@ -413,7 +413,7 @@ internal sealed partial class EditorLayer
     private void NewCard(Rect r, bool selected, bool live)
     {
         var hover = live ? _ui.Hover("cardnew", r) : 0;
-        var lit = live ? Motion.Ease("ed:card:new", selected ? 1 : 0, 0.2f) : (selected ? 1 : 0);
+        var lit = live ? Motion.Animate("ed:card:new", selected ? 1 : 0, Motion.Feedback) : (selected ? 1 : 0);
         Fill(r, With(Color.white, (0.03f * hover) + (0.04f * lit)), 20);
         Stroke(r, Color.Lerp(With(Color.white, 0.12f + (0.06f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1.5f, 20);
         var c = new Vector2(r.center.x, r.y + 44);
@@ -455,7 +455,7 @@ internal sealed partial class EditorLayer
             Label(new Rect(body.x + 34, body.y, textW + 4, body.height), label, 18, Ink, Face.Display);
             if (live)
             {
-                Tip("lstart", cta, "Enter");
+                _ui.KeyTip("lstart", cta, "Enter");
             }
 
             if (clicked)

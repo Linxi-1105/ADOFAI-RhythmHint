@@ -732,7 +732,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
                 DrawModal(whole, _modal);
             }
 
-            DrawTip(whole);
+            _ui.DrawKeyTip(whole);
         }
         finally
         {
@@ -766,7 +766,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         var w = Mathf.Min(whole.width - 80, tw + 74 + aw);
         // 从中间往两边展开（不是往下掉）；收起时原地淡出
         var r = new Rect(whole.center.x - (w / 2), 22, w, 46);
-        var open = OutQuart(Mathf.Clamp01(age / 0.3f));
+        var open = Settle(Mathf.Clamp01(age / 0.3f));
         var matrix = GUI.matrix;
         if (open < 1 && !Motion.Reduced)
         {
@@ -801,7 +801,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         }
 
         // 背后压暗，卡片由略小、由淡到实地出现
-        var p = OutQuart(Phase(_modalAt, 0, 0.3f));
+        var p = Settle(Phase(_modalAt, 0, 0.3f));
         var savedAlpha = Alpha;
         Alpha = savedAlpha * p;
         var matrix = GUI.matrix;

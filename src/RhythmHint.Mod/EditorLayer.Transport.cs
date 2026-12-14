@@ -59,7 +59,7 @@ internal sealed partial class EditorLayer
         var id = GUIUtility.GetControlID(FocusType.Passive);
         var dragging = GUIUtility.hotControl == id;
         var over = _ui.Interactive && new Rect(r.x - 8, r.y - 4, r.width + 16, r.height + 8).Contains(e.mousePosition);
-        var lift = Motion.Reduced ? (over || dragging ? 1 : 0) : Motion.Ease("ed:barlift", over || dragging ? 1 : 0, 0.15f);
+        var lift = Motion.Reduced ? (over || dragging ? 1 : 0) : Motion.Animate("ed:barlift", over || dragging ? 1 : 0, Motion.Feedback);
         var trackY = r.yMax - 8;
         var trackH = Mathf.Lerp(6, 8, lift);
         var track = new Rect(r.x, trackY - (trackH / 2), r.width, trackH);
@@ -184,7 +184,7 @@ internal sealed partial class EditorLayer
         Glow(new Rect(play.x - 14, play.y - 10, play.width + 28, play.height + 26), With(Ok, 0.25f + (0.15f * hover)));
         Fill(play, Color.Lerp(Ok, Color.white, 0.15f * hover), 22);
         Icon(play.center, 20, _player.Playing ? "pause" : "play", Ink);
-        Tip("play", play, Lang.T("空格"));
+        _ui.KeyTip("play", play, Lang.T("空格"));
         if (_ui.Click(play))
         {
             TogglePlay(s);
