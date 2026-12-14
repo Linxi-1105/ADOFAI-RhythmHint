@@ -818,10 +818,14 @@
   "加入常用文件夹": "Add to your folders",
   "已将 {0} 加入常用文件夹，其中的关卡将列在「自制关卡」中。": "Added {0} to your folders. Its levels are listed under Custom levels.",
   "在关卡中或在关卡编辑器中试玩时按 {0}，可直接编辑当前关卡。": "Press {0} in a level, or while play-testing in the level editor, to edit the current level directly.",
-  "打开文件": "Open file",
-  "可点击「打开文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。": "Click Open file to choose a level in any folder and add the folder to your folders, or subscribe to Workshop levels.",
   "曲库": "Library",
   "正在准备本关的手序": "Preparing this level's fingering",
   "正在打开曲库": "Opening the library",
-  "从第 {0} 块开始试玩": "Test play from tile {0}"
+  "从第 {0} 块开始试玩": "Test play from tile {0}",
+  "可点击「打开关卡文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。": "Click Open a level file to choose a level in any folder and add the folder to your folders, or subscribe to Workshop levels.",
+  "保存手序": "Save fingering",
+  "作者和说明会写进手序文件，分享给他人时对方可以看到。": "The author and notes are written into the fingering file and are visible to anyone you share it with.",
+  "可不填，例如适用的键位习惯、参考的视频，或尚未改完的段落。": "Optional, for example the key habits it suits, a reference video, or sections not finished yet.",
+  "将保存为 {0}": "Will be saved as {0}",
+  "文件夹中已有其他作者的同名手序，本次将另存为新文件，不会覆盖原文件。": "The folder already has a fingering with the same name by another author. This one will be saved as a new file; the existing file is not overwritten."
 }

@@ -118,6 +118,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         ReadHotkey();
         TickCover();
         TickLoading();
+        TickTrackCamera();
         TickTrial();
         if (LoadingScreen.Active)
         {
@@ -133,6 +134,13 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 BrowseKeys();
             }
+            else if (_saving)
+            {
+                if ((Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && _session != null)
+                {
+                    ConfirmSave(_session); // 保存对话框开着：Enter 保存，编辑页的快捷键不读
+                }
+            }
             else if (_page == Page.Edit && _session != null && !_drawer)
             {
                 EditKeys(_session);
@@ -146,9 +154,31 @@ internal sealed partial class EditorLayer : MonoBehaviour
         {
             _modal = null;
         }
-        else if (_visible && Typing && (Pressed(KeyCode.Escape) || Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
+        else if (_visible && Typing)
         {
-            GUIUtility.keyboardControl = 0; // Esc、Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+            if (Pressed(KeyCode.Escape))
+            {
+                // 搜索框里有字时 Esc 先清空，再按一下离开输入框；其他输入框直接离开（Esc 一层一层往回退）
+                if (GUI.GetNameOfFocusedControl() == SearchField && _libQuery.Length > 0)
+                {
+                    _libQuery = string.Empty;
+                }
+                else
+                {
+                    GUIUtility.keyboardControl = 0;
+                }
+            }
+            else if ((Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
+            {
+                if (_saving && _session != null && GUI.GetNameOfFocusedControl() == SaveAuthorField)
+                {
+                    ConfirmSave(_session); // 保存对话框的作者框里按 Enter 直接保存
+                }
+                else
+                {
+                    GUIUtility.keyboardControl = 0; // Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+                }
+            }
         }
 
         if (_session != null)
@@ -173,7 +203,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
     }
 
     /// <summary>说明框有焦点：Enter 是换行，不当作离开输入框。</summary>
-    private static bool InComment() => GUI.GetNameOfFocusedControl() == CommentField;
+    private static bool InComment() => GUI.GetNameOfFocusedControl() is CommentField or SaveCommentField;
 
     /// <summary>输入框有焦点（打字时）：快捷键不读。</summary>
     private static bool Typing => GUIUtility.keyboardControl != 0;
@@ -285,6 +315,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
         _visible = false;
         _browsing = false;
+        _saving = false;
         _closedAt = Now;
         _blockUntil = Now + CurtainOut + 0.2f;
         _player.Stop();
@@ -303,6 +334,10 @@ internal sealed partial class EditorLayer : MonoBehaviour
         {
             CloseBrowser();
         }
+        else if (_saving)
+        {
+            CancelSave();
+        }
         else if (_refMenu)
         {
             _refMenu = false;
@@ -314,6 +349,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
         else if (_page == Page.Edit && _session != null && _session.Tab.Selected.Count > 0 && _session.Tab.Pick.Count > 0)
         {
             _session.Tab.Pick.Clear();
+        }
+        else if (_page == Page.Edit && _session != null)
+        {
+            // 编辑页：和点左上角返回箭头一样回到曲库（改动照旧随时存进进度，不丢）；在曲库按 Esc 才关闭编辑器
+            // （2026-12-14 用户：按 Esc 应返回上级页面，在选取页面按 Esc 才关闭手序编辑器）
+            ShowLibrary(fromEdit: true);
         }
         else
         {
@@ -642,7 +683,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _ui.BeginFrame();
         Alpha = Presence;
         var whole = new Rect(0, 0, _width, _height);
-        _ui.Interactive = _visible && _modal == null && !_browsing;
+        _ui.Interactive = _visible && _modal == null && !_browsing && !_saving;
         _ui.Clip = whole;
         _ui.Scope = "ed:";
         _ui.Hue = Accent; // 精简动效由 Motion.Reduced 直接读设置
@@ -670,6 +711,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 _ui.Interactive = _visible && _modal == null;
                 DrawBrowser(whole);
+            }
+
+            if (_saving && _page == Page.Edit && _session != null)
+            {
+                _ui.Interactive = _visible && _modal == null;
+                DrawSaveDialog(whole, _session);
             }
 
             DrawFlight(_heroCover);

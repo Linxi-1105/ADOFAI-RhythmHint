@@ -198,7 +198,7 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>编辑页顶栏小封面的位置（飞行的终点、返回曲库时的起点）。</summary>
-    private static Rect EditThumb => new(Margin + 56, HeaderTop + 4, 44, 44);
+    private static Rect EditThumb => new(Margin + 92, HeaderTop + 4, 44, 44);
 
     /// <summary>封面还在飞：飞到哪了（0–1，缓入缓出）；不在飞为 -1。</summary>
     private float Flight => _flightAt < 0 ? -1 : Now - _flightAt > 0.55f ? -1 : InOutCubic((Now - _flightAt) / 0.55f);
@@ -301,11 +301,10 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>
-    /// 曲库的背景（示意页 v2 的 .bgart）：这一关模糊的试听图铺满整个窗口（往外多铺一圈，边上不露底），压暗到六成亮；
-    /// 没有试听图时用这一关的颜色铺两团很大的柔光（左上这一关的颜色、右下偏紫）。左右连成一片，明暗交给 <see cref="BackdropShade"/>。
-    /// 换关卡时上一张淡出、这一张淡入（alpha）。
+    /// 朦胧的背景（曲库、编辑页共用；2026-12-14 用户：背景的渐变不自然）：底色上叠四团很大的柔光，颜色取自封面的左上、右上、左下、右下，
+    /// 互相融成一片，从哪看都没有硬边（原来把几十像素的模糊小图放大铺满，一块块的明暗和硬边都看得出来）。alpha 用于换关卡时交叉淡化。
     /// </summary>
-    private void Backdrop(Rect whole, LibraryLevel? level, Color hue, float alpha)
+    private void Ambient(Rect whole, Color[] palette, float alpha)
     {
         if (alpha <= 0.002f)
         {
@@ -314,52 +313,61 @@ internal sealed partial class EditorLayer
 
         var saved = Alpha;
         Alpha = saved * alpha;
-        var area = new Rect(whole.x - 80, whole.y - 80, whole.width + 160, whole.height + 160);
-        if (level?.Blur is { } blur)
-        {
-            GUI.DrawTexture(area, blur, ScaleMode.ScaleAndCrop, true, 0, Fade(new Color(0.62f, 0.62f, 0.62f)), 0, 0);
-        }
-        else
-        {
-            Color.RGBToHSV(hue, out var h, out var s, out var v);
-            var second = Color.HSVToRGB((h + 0.82f) % 1, Mathf.Clamp01(s * 0.9f), Mathf.Clamp01(v * 0.8f));
-            Glow(new Rect(area.x - (area.width * 0.3f), area.y - (area.height * 0.35f), area.width * 1.1f, area.height * 1.2f), With(hue, 0.55f));
-            Glow(new Rect(area.x + (area.width * 0.35f), area.y + (area.height * 0.2f), area.width * 1f, area.height * 1.2f), With(second, 0.45f));
-        }
-
+        var w = whole.width;
+        var h = whole.height;
+        Glow(new Rect(whole.x - (w * 0.4f), whole.y - (h * 0.55f), w * 0.95f, h * 1.25f), With(palette[0], 0.22f)); // 左上
+        Glow(new Rect(whole.x + (w * 0.3f), whole.y - (h * 0.6f), w * 1.05f, h * 1.35f), With(palette[1], 0.36f)); // 右上
+        Glow(new Rect(whole.x - (w * 0.3f), whole.y + (h * 0.3f), w * 0.95f, h * 1.25f), With(palette[2], 0.24f)); // 左下
+        Glow(new Rect(whole.x + (w * 0.4f), whole.y + (h * 0.25f), w * 0.95f, h * 1.3f), With(palette[3], 0.3f)); // 右下
         Alpha = saved;
     }
 
-    /// <summary>
-    /// 背景上的压暗（示意页 .bgshade）：从左到右 96%、86%（三成处）、35%（六成处）、55%（最右）的底色，底部三成再往下压到 85%。
-    /// 每段的两端都正好是这些值（见 <see cref="Ramp"/>），段与段接得上，中间没有硬线（2026-12-14 用户：中间一条很硬的分界线）。
-    /// </summary>
-    private static void BackdropShade(Rect whole)
+    private Color[] _hueCache = new Color[4];
+    private Color _hueCacheFor = Color.clear;
+
+    /// <summary>这一关背景的四个颜色：有试听图时取它的，没有时由这一关的颜色往两边偏一点色相（不每帧新建数组）。</summary>
+    private Color[] PaletteOf(LibraryLevel? level, Color hue)
     {
-        var w = whole.width;
-        Ramp(new Rect(whole.x, whole.y, w * 0.32f, whole.height), 0.96f, 0.86f);
-        Ramp(new Rect(whole.x + (w * 0.32f), whole.y, w * 0.3f, whole.height), 0.86f, 0.35f);
-        Ramp(new Rect(whole.x + (w * 0.62f), whole.y, w * 0.38f, whole.height), 0.35f, 0.55f);
-        FadeUp(new Rect(whole.x, whole.y + (whole.height * 0.7f), w, whole.height * 0.3f), With(Base, 0.85f));
+        if (level?.Palette is { Length: 4 } palette)
+        {
+            return palette;
+        }
+
+        if (hue != _hueCacheFor)
+        {
+            _hueCacheFor = hue;
+            Color.RGBToHSV(hue, out var h, out var s, out var v);
+            _hueCache = new[]
+            {
+                Color.HSVToRGB((h + 0.94f) % 1, s, v),
+                hue,
+                Color.HSVToRGB((h + 0.1f) % 1, s * 0.9f, v * 0.85f),
+                Color.HSVToRGB((h + 0.05f) % 1, s, v * 0.9f),
+            };
+        }
+
+        return _hueCache;
     }
 
     /// <summary>
-    /// 一段横向的底色渐变，左端不透明度 from、右端 to（两端都准）。WindowSkin.Gradient 是「先铺 right、再叠一层往右淡出的 left」：
-    /// 叠上去后左端是 c + to·(1−c)，取 c = (from − to) / (1 − to) 正好等于 from。往右变暗的段左右翻过来画。
+    /// 曲库的压暗：左边列表那一栏暗一些，往右平滑地变亮（照示意页 .bgshade 的走向），底部再压一点。
+    /// 用一条条细竖条按平滑曲线画，不用几段直线渐变拼接（拼接处会看出折痕）。
     /// </summary>
-    private static void Ramp(Rect r, float from, float to)
+    private static void LibraryShade(Rect whole)
     {
-        var flip = to > from;
-        var (high, low) = flip ? (to, from) : (from, to);
-        var c = (high - low) / Mathf.Max(0.0001f, 1 - low);
-        var matrix = GUI.matrix;
-        if (flip)
+        const int strips = 48;
+        var w = whole.width * 0.7f / strips;
+        for (var i = 0; i < strips; i++)
         {
-            GUIUtility.ScaleAroundPivot(new Vector2(-1, 1), r.center);
+            var t = (i + 0.5f) / strips;
+            var a = 0.78f * (1 - Mathf.SmoothStep(0, 1, t));
+            if (a > 0.004f)
+            {
+                Fill(new Rect(whole.x + (i * w), whole.y, w + 1, whole.height), With(Base, a));
+            }
         }
 
-        Gradient(r, With(Base, c), With(Base, low), 0);
-        GUI.matrix = matrix;
+        FadeUp(new Rect(whole.x, whole.y + (whole.height * 0.62f), whole.width, whole.height * 0.38f), With(Base, 0.7f));
     }
 
     /// <summary>记下这次编辑前每个音符的键（换键后从原来的轨道滑过去）。</summary>

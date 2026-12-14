@@ -194,7 +194,7 @@ internal sealed partial class EditorLayer
         var p = OutQuart(Phase(_browseAt, 0, 0.3f));
         var saved = Alpha;
         Alpha = saved * p;
-        Fill(whole, With(Color.black, 0.55f));
+        Fill(whole, With(Color.black, 0.72f));
         var w = Mathf.Min(1000, whole.width - 160);
         var h = Mathf.Min(760, whole.height - 120);
         var r = new Rect(whole.center.x - (w / 2), whole.center.y - (h / 2), w, h);
@@ -206,8 +206,9 @@ internal sealed partial class EditorLayer
 
         try
         {
-            Fill(r, CardFill, Ui.CardRadius);
-            Stroke(r, CardEdge, 1, Ui.CardRadius);
+            // 不透明的底：底下曲库的封面、标题、列表不透上来（2026-12-14 用户：打开文件的界面有透明度问题）
+            Fill(r, new Color(0.06f, 0.064f, 0.08f, 1f), Ui.CardRadius);
+            Stroke(r, With(Color.white, 0.08f), 1, Ui.CardRadius);
             var x = r.x + 32;
             var iw = r.width - 64;
             Label(new Rect(x, r.y + 24, iw, 36), Lang.T("打开关卡文件"), 25, Text, Face.Display);

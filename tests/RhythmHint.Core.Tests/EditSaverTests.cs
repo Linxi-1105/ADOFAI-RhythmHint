@@ -69,6 +69,18 @@ public sealed class EditSaverTests : IDisposable
     }
 
     [Fact]
+    public void TheTargetNameFollowsTheAuthorTypedInTheSaveDialog()
+    {
+        // 保存对话框按玩家填的作者提前算文件名：别人的同名手序在时另存 (2)，同一位作者直接覆盖；只算不写
+        Put("Artist - Song.json", By("Mika"));
+        var doc = Doc();
+        Assert.Equal("Artist - Song (2).json", EditSaver.TargetName(doc, _folder, "Felix", Now));
+        Assert.Equal("Artist - Song.json", EditSaver.TargetName(doc, _folder, "Mika", Now));
+        Assert.False(File.Exists(Path.Combine(_folder, "Artist - Song (2).json")));
+        Assert.Equal("Felix", doc.Author);
+    }
+
+    [Fact]
     public void TheAuthorsOwnFingeringIsUpdated()
     {
         Put("Artist - Song.json", By("felix "));

@@ -281,56 +281,55 @@ internal sealed partial class EditorLayer
 
     /// <summary>
     /// 一份手序的卡片（示意页 .fc）：头像（作者名首字，颜色按名字定）、作者、键数，文件名，底下一行状态；
-    /// 选中的绿色渐变打底、绿色描边、右上角一个勾；悬停时往上浮一点、底色变亮。
+    /// 选中的绿色渐变打底、绿色描边、右上角一个勾；悬停时底色变亮（不上浮：字按整像素落位，浮两三个像素会一顿一顿）。
     /// </summary>
     private void FingeringCard(LibEntry entry, FingeringCandidate file, Rect r, bool selected, bool live)
     {
         var hover = live ? _ui.Hover("card" + file.Name, r) : 0;
         var lit = live ? Motion.Ease("ed:card:" + file.Name, selected ? 1 : 0, 0.2f) : (selected ? 1 : 0);
-        var box = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
-        Fill(box, With(Color.white, (0.045f + (0.025f * hover)) * (1 - lit)), 20);
+        Fill(r, With(Color.white, (0.045f + (0.025f * hover)) * (1 - lit)), 20);
         if (lit > 0.01f)
         {
             var a = Alpha;
             Alpha = a * lit;
-            Gradient(box, With(Ok, 0.2f), With(Ok, 0.05f), 20);
+            Gradient(r, With(Ok, 0.2f), With(Ok, 0.05f), 20);
             Alpha = a;
         }
 
-        Stroke(box, Color.Lerp(With(Color.white, 0.07f + (0.05f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1 + (0.5f * lit), 20);
+        Stroke(r, Color.Lerp(With(Color.white, 0.07f + (0.05f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1 + (0.5f * lit), 20);
 
         var author = file.File.Author.Length > 0 ? CustomFingering.PlainText(file.File.Author) : Lang.T("未署名");
-        var avatar = new Vector2(box.x + 20 + 17, box.y + 18 + 17);
+        var avatar = new Vector2(r.x + 20 + 17, r.y + 18 + 17);
         Circle(avatar, 17, AvatarColor(author));
         Label(new Rect(avatar.x - 17, avatar.y - 17, 34, 34), author.Substring(0, 1).ToUpperInvariant(), 14, new Color(0.04f, 0.04f, 0.04f), Face.Body, true,
             TextAnchor.MiddleCenter);
         var keys = file.File.Keys + "K";
         var kw = Measure(keys, 12, Face.Mono, true).x + 14;
-        var nameW = box.width - 40 - 34 - 11 - kw - 8;
+        var nameW = r.width - 40 - 34 - 11 - kw - 8;
         Label(new Rect(avatar.x + 17 + 11, avatar.y - 14, nameW, 28), Ellipsize(author, 15, nameW, Face.Body, true), 15, Text, bold: true);
         if (lit < 0.99f)
         {
             var a = Alpha;
             Alpha = a * (1 - lit);
-            LibKey(new Rect(box.xMax - 20 - kw, avatar.y - 11, kw, 22), keys, Text2, With(Color.white, 0.08f));
+            LibKey(new Rect(r.xMax - 20 - kw, avatar.y - 11, kw, 22), keys, Text2, With(Color.white, 0.08f));
             Alpha = a;
         }
 
         if (lit > 0.01f)
         {
-            var tick = new Vector2(box.xMax - 14 - 11, box.y + 14 + 11);
+            var tick = new Vector2(r.xMax - 14 - 11, r.y + 14 + 11);
             Circle(tick, 11 * lit, Ok);
             Icon(tick, 13 * lit, "check", Ink);
         }
 
-        Label(new Rect(box.x + 20, avatar.y + 17 + 10, box.width - 40, 20), Ellipsize(file.Name, 12, box.width - 40), 12, Text3);
+        Label(new Rect(r.x + 20, avatar.y + 17 + 10, r.width - 40, 20), Ellipsize(file.Name, 12, r.width - 40), 12, Text3);
         var (text, color) = CardState(entry, file);
-        var sy = box.yMax - 18 - 10;
-        Circle(new Vector2(box.x + 24, sy), 4, color);
-        Label(new Rect(box.x + 34, sy - 10, box.width - 54 - (lit > 0.5f ? kw : 0), 20), Ellipsize(text, 13, box.width - 60), 13, Text2);
+        var sy = r.yMax - 18 - 10;
+        Circle(new Vector2(r.x + 24, sy), 4, color);
+        Label(new Rect(r.x + 34, sy - 10, r.width - 54 - (lit > 0.5f ? kw : 0), 20), Ellipsize(text, 13, r.width - 60), 13, Text2);
         if (lit > 0.5f)
         {
-            Label(new Rect(box.xMax - 20 - kw, sy - 10, kw, 20), keys, 12, Text3, Face.Mono, true, TextAnchor.MiddleRight);
+            Label(new Rect(r.xMax - 20 - kw, sy - 10, kw, 20), keys, 12, Text3, Face.Mono, true, TextAnchor.MiddleRight);
         }
 
         if (live && _ui.Click(r))
@@ -387,17 +386,16 @@ internal sealed partial class EditorLayer
     {
         var hover = live ? _ui.Hover("cardnew", r) : 0;
         var lit = live ? Motion.Ease("ed:card:new", selected ? 1 : 0, 0.2f) : (selected ? 1 : 0);
-        var box = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
-        Fill(box, With(Color.white, (0.03f * hover) + (0.04f * lit)), 20);
-        Stroke(box, Color.Lerp(With(Color.white, 0.12f + (0.06f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1.5f, 20);
-        var c = new Vector2(box.center.x, box.y + 44);
+        Fill(r, With(Color.white, (0.03f * hover) + (0.04f * lit)), 20);
+        Stroke(r, Color.Lerp(With(Color.white, 0.12f + (0.06f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1.5f, 20);
+        var c = new Vector2(r.center.x, r.y + 44);
         Circle(c, 21, With(Color.white, 0.06f + (0.04f * hover)));
         Icon(c, 18, "plus", Mix(Text2, Text, hover));
-        Label(new Rect(box.x, box.y + 74, box.width, 22), Lang.T("新建手序"), 15, Text2, bold: true, anchor: TextAnchor.MiddleCenter);
-        Label(new Rect(box.x, box.y + 98, box.width, 20), Lang.T("从自动排键开始"), 12, Text3, anchor: TextAnchor.MiddleCenter);
+        Label(new Rect(r.x, r.y + 74, r.width, 22), Lang.T("新建手序"), 15, Text2, bold: true, anchor: TextAnchor.MiddleCenter);
+        Label(new Rect(r.x, r.y + 98, r.width, 20), Lang.T("从自动排键开始"), 12, Text3, anchor: TextAnchor.MiddleCenter);
         if (lit > 0.01f)
         {
-            var tick = new Vector2(box.xMax - 14 - 11, box.y + 14 + 11);
+            var tick = new Vector2(r.xMax - 14 - 11, r.y + 14 + 11);
             Circle(tick, 11 * lit, Ok);
             Icon(tick, 13 * lit, "check", Ink);
         }
@@ -409,7 +407,7 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>
-    /// 主按钮一行（示意页 .ctarow）：「开始编辑 Enter」绿色渐变带光、悬停上浮光变强、按下下沉；旁边两行说明；右边次要操作——
+    /// 主按钮一行（示意页 .ctarow）：「开始编辑 Enter」绿色渐变带光、悬停时光变强、按下下沉；旁边两行说明；右边次要操作——
     /// 在文件夹中显示（选了手序卡片时选中那个文件，否则打开关卡文件夹）、删除（只在选了手序卡片时出现，先确认，移入回收站）。
     /// </summary>
     private void HeroActions(LibEntry entry, Rect r, float p, bool live)
@@ -423,7 +421,7 @@ internal sealed partial class EditorLayer
             var hover = live ? _ui.Hover("lstart", cta) : 0;
             var down = false;
             var clicked = live && _ui.Click(cta, out down);
-            var body = new Rect(cta.x, cta.y - Motion.Move(2 * hover) + (down ? 1 : 0), cta.width, cta.height);
+            var body = new Rect(cta.x, cta.y + (down ? 1 : 0), cta.width, cta.height);
             Glow(new Rect(body.x - 30, body.y - 6, body.width + 60, body.height + 50), With(Ok, (0.3f + (0.16f * hover)) * p));
             Gradient(body, new Color(0.49f, 0.94f, 0.71f), new Color(0.13f, 0.66f, 0.63f), 20);
             Fill(new Rect(body.x + 12, body.y + 1, body.width - 24, 1), With(Color.white, 0.45f));

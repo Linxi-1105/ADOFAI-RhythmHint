@@ -6,7 +6,7 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 编辑页底部（示意页 v2）：一条全曲概览（音符疏密，黄点待检查、绿点改过，框出音符区正看着的一段，点或拖动跳过去），
+/// 编辑页底部（示意页 v2）：一条全曲进度条（轨道、已播放的部分、可拖动的把手，上方是音符疏密和待检查、改过的标记），
 /// 下面居中一条浮动的播放胶囊：播放、时间、速度、打拍声、音量、缩放。
 /// </summary>
 internal sealed partial class EditorLayer
@@ -21,9 +21,11 @@ internal sealed partial class EditorLayer
             return;
         }
 
+        // 进度条从左往右画出来；外层组留出把手的光和上方时间提示的位置
         var over = new Rect(r.x, r.y, r.width, 30);
-        GUI.BeginGroup(new Rect(over.x, over.y - 6, over.width * build, over.height + 12));
-        GUI.BeginGroup(new Rect(-over.x, -(over.y - 6), _width, _height));
+        var reveal = new Rect(over.x - 30, over.y - 36, (over.width * build) + 60, over.height + 48);
+        GUI.BeginGroup(reveal);
+        GUI.BeginGroup(new Rect(-reveal.x, -reveal.y, _width, _height));
         Overview(s, over);
         GUI.EndGroup();
         GUI.EndGroup();
@@ -40,6 +42,12 @@ internal sealed partial class EditorLayer
         GUI.matrix = saved;
     }
 
+    /// <summary>
+    /// 全曲进度条（2026-12-14 用户：下面这个进度条根本看起来不像进度条，玩家不知道能拖）：
+    /// 一条圆角轨道，开头到当前位置填成绿色，当前位置是一个白色的圆形把手（悬停、拖动时变大、发光）；
+    /// 轨道上方是音符疏密（已播放的亮一些），黄点待检查、绿色刻度改过、白线选中，浅色一段是音符区正看着的范围。
+    /// 悬停时在鼠标处显示那里的时间，拖动时显示当前时间。点或拖动轨道上任意处跳过去。
+    /// </summary>
     private void Overview(EditSession s, Rect r)
     {
         var doc = s.Doc;
@@ -47,10 +55,22 @@ internal sealed partial class EditorLayer
         var length = Math.Max(1, s.End + 1 - start);
         float X(double t) => r.x + (float)((t - start) / length * r.width);
 
+        var e = Event.current;
+        var id = GUIUtility.GetControlID(FocusType.Passive);
+        var dragging = GUIUtility.hotControl == id;
+        var over = _ui.Interactive && new Rect(r.x - 8, r.y - 4, r.width + 16, r.height + 8).Contains(e.mousePosition);
+        var lift = Motion.Reduced ? (over || dragging ? 1 : 0) : Motion.Ease("ed:barlift", over || dragging ? 1 : 0, 0.15f);
+        var trackY = r.yMax - 8;
+        var trackH = Mathf.Lerp(6, 8, lift);
+        var track = new Rect(r.x, trackY - (trackH / 2), r.width, trackH);
+        var head = Mathf.Clamp(X(s.ViewTime), r.x, r.xMax);
+
         if (Repaint)
         {
+            // 音符疏密：轨道上方的细条，已播放的部分亮一些
             var density = s.Density(DensityBuckets);
             var bw = r.width / DensityBuckets;
+            var top = track.y - 4;
             for (var i = 0; i < DensityBuckets; i++)
             {
                 if (density[i] <= 0)
@@ -58,51 +78,76 @@ internal sealed partial class EditorLayer
                     continue;
                 }
 
-                var h = Mathf.Max(2, density[i] * (r.height - 10));
-                Fill(new Rect(r.x + (i * bw), r.yMax - 4 - h, Mathf.Max(1, bw - 1), h), With(Color.white, 0.18f));
+                var x = r.x + (i * bw);
+                var h = Mathf.Max(2, density[i] * (top - r.y - 2));
+                Fill(new Rect(x, top - h, Mathf.Max(1, bw - 1), h), With(Color.white, x < head ? 0.26f : 0.11f));
             }
+
+            // 轨道和已播放的部分
+            Fill(track, With(Color.white, 0.1f + (0.05f * lift)), trackH / 2);
+            Fill(new Rect(track.x, track.y, Mathf.Max(trackH, head - track.x), trackH), Ok, trackH / 2);
+
+            // 音符区正看着的一段
+            var (below, above) = _fieldSpan;
+            var v0 = Mathf.Max(r.x, X(s.ViewTime - below));
+            var v1 = Mathf.Min(r.xMax, X(s.ViewTime + above));
+            Fill(new Rect(v0, track.y - 3, Mathf.Max(2, v1 - v0), trackH + 6), With(Color.white, 0.08f), 5);
 
             foreach (var n in doc.Notes)
             {
                 if (n.Changed)
                 {
-                    Fill(new Rect(X(n.HintTime) - 1, r.yMax - 3, 2, 3), Ok);
+                    Fill(new Rect(X(n.HintTime) - 1, track.yMax + 2, 2, 4), Ok);
                 }
             }
 
-            foreach (var id in doc.ReviewList())
+            foreach (var i in doc.ReviewList())
             {
-                Circle(new Vector2(X(doc.Notes[id].HintTime), r.y + 3), 3, Warn);
+                Circle(new Vector2(X(doc.Notes[i].HintTime), r.y + 3), 3, Warn);
             }
 
-            foreach (var id in s.Tab.Selected)
+            foreach (var i in s.Tab.Selected)
             {
-                Fill(new Rect(X(doc.Notes[id].HintTime) - 0.5f, r.y + 6, 1, r.height - 10), With(Color.white, 0.6f));
+                Fill(new Rect(X(doc.Notes[i].HintTime) - 0.5f, r.y + 6, 1, track.y - r.y - 6), With(Color.white, 0.55f));
             }
 
-            var (below, above) = _fieldSpan;
-            var x0 = X(s.ViewTime - below);
-            var x1 = X(s.ViewTime + above);
-            var view = new Rect(Mathf.Max(r.x, x0), r.y, Mathf.Min(r.xMax, x1) - Mathf.Max(r.x, x0), r.height);
-            Fill(view, With(Accent, 0.1f), 4);
-            Stroke(view, With(Accent, 0.55f), 1, 4);
-            Fill(new Rect(X(s.ViewTime) - 1, r.y - 2, 2, r.height + 4), Accent);
+            // 把手
+            var radius = Mathf.Lerp(7, 10, lift);
+            Glow(new Rect(head - 26, trackY - 26, 52, 52), With(Ok, 0.3f + (0.3f * lift)));
+            Circle(new Vector2(head, trackY), radius, Color.white);
+            Circle(new Vector2(head, trackY), radius - 3, Ok);
+
+            // 时间提示：拖动时是当前时间，悬停时是鼠标那里的时间
+            if (dragging || over)
+            {
+                var px = dragging ? head : Mathf.Clamp(e.mousePosition.x, r.x, r.xMax);
+                var t = start + ((px - r.x) / r.width * length);
+                if (!dragging)
+                {
+                    Fill(new Rect(px - 0.5f, r.y, 1, track.yMax - r.y), With(Color.white, 0.35f));
+                }
+
+                var text = EditTimeline.Clock(Math.Max(0, t)).Substring(0, 8);
+                var tw = Measure(text, 12, Face.Mono, true).x + 16;
+                var pill = new Rect(Mathf.Clamp(px - (tw / 2), r.x, r.xMax - tw), r.y - 30, tw, 22);
+                Fill(pill, new Color(0.06f, 0.064f, 0.08f, 0.96f), 11);
+                Stroke(pill, With(Color.white, 0.1f), 1, 11);
+                Label(pill, text, 12, Text, Face.Mono, true, TextAnchor.MiddleCenter);
+            }
         }
 
-        var e = Event.current;
-        var id2 = GUIUtility.GetControlID(FocusType.Passive);
-        switch (e.GetTypeForControl(id2))
+        switch (e.GetTypeForControl(id))
         {
-            case EventType.MouseDown when e.button == 0 && _ui.Interactive && r.Contains(e.mousePosition):
-                GUIUtility.hotControl = id2;
+            case EventType.MouseDown when e.button == 0 && over:
+                GUIUtility.hotControl = id;
                 Scrub(s, r, start, length, e.mousePosition.x, smooth: true);
                 e.Use();
                 break;
-            case EventType.MouseDrag when GUIUtility.hotControl == id2:
+            case EventType.MouseDrag when dragging:
                 Scrub(s, r, start, length, e.mousePosition.x, smooth: false);
                 e.Use();
                 break;
-            case EventType.MouseUp when GUIUtility.hotControl == id2:
+            case EventType.MouseUp when dragging:
                 GUIUtility.hotControl = 0;
                 e.Use();
                 break;

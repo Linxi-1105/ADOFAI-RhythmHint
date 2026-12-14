@@ -138,8 +138,11 @@ internal sealed partial class EditorLayer
             var t0 = l.TimeAt(l.JudgeY + 40);
             var t1 = l.TimeAt(HeadHeight - 20);
 
-            // 轨道底、对照列底（只铺到内容的宽度）
-            Fill(new Rect(l.LanesX - 4, 0, l.LanesW + 8, area.height), With(Color.black, 0.28f), 14);
+            // 整块音符区一张底（和右栏卡片同一种颜色），当前手序的轨道、各列对照只在上面再浅浅分出来
+            // （2026-12-14 用户：当前手序列和对照列底色深浅不一，像几块半透明叠在一起）
+            Fill(new Rect(l.LanesX - 14, 0, l.Right - l.LanesX + 28, area.height), CardFill, 16);
+            Stroke(new Rect(l.LanesX - 14, 0, l.Right - l.LanesX + 28, area.height), CardEdge, 1, 16);
+            Fill(new Rect(l.LanesX - 4, HeadHeight, l.LanesW + 8, area.height - HeadHeight), With(Color.white, 0.025f), 10);
             for (var lane = 1; lane < l.Keys; lane++)
             {
                 Fill(new Rect(l.LaneX(lane), HeadHeight, 1, l.JudgeY - HeadHeight), With(Color.white, l.Keys > 4 && lane * 2 == l.Keys ? 0.1f : 0.035f));
@@ -147,7 +150,7 @@ internal sealed partial class EditorLayer
 
             for (var i = 0; i < l.RefCount; i++)
             {
-                Fill(new Rect(l.RefX(i) - 4, 0, (l.RefLaneW * l.Keys) + 8, area.height), With(Color.black, 0.18f * RefAlpha(refs[i])), 10);
+                Fill(new Rect(l.RefX(i) - 4, HeadHeight, (l.RefLaneW * l.Keys) + 8, area.height - HeadHeight), With(Color.white, 0.018f * RefAlpha(refs[i])), 8);
             }
 
             // 音符只画到判定线（越过判定线半个音符就不画，不压在接收器下面的键名上）
@@ -473,13 +476,16 @@ internal sealed partial class EditorLayer
     /// </summary>
     private void Heads(EditSession s, EditTab tab, in FieldLayout l, List<string> refs)
     {
-        var width = l.Right + 8;
+        // 表头盖在滚动的音符上面：和音符区同一种颜色、更实，下面一段渐隐
+        var x0 = l.LanesX - 13;
+        var width = l.Right - l.LanesX + 26;
+        var band = new Color(CardFill.r, CardFill.g, CardFill.b, 0.97f);
         for (var i = 0; i < 6; i++)
         {
-            Fill(new Rect(0, HeadHeight + (i * 4), width, 4), With(Base, 0.5f - (i * 0.08f)));
+            Fill(new Rect(x0, HeadHeight + (i * 4), width, 4), With(band, 0.6f - (i * 0.1f)));
         }
 
-        Fill(new Rect(0, 0, width, HeadHeight), With(Base, 0.72f));
+        Fill(new Rect(x0, 1, width, HeadHeight - 1), band, 15);
         var author = s.Doc.Author.Length > 0 ? CustomFingering.PlainText(s.Doc.Author) : Lang.T("未署名");
         var current = Lang.T("当前手序");
         Label(new Rect(l.LanesX, 6, l.LanesW, 22), current, 14, Text, bold: true);
