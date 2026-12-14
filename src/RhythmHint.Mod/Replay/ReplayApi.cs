@@ -59,6 +59,56 @@ internal static class ReplayApi
         return editor != null && editor.initialized && !editor.isLoading && editor.floors != null && editor.floors.Count > 1;
     }
 
+    /// <summary>
+    /// 关卡编辑器里玩家选中的那块砖：试玩中是开始试玩前选中的（scnEditor.selectedFloorCached，scnEditor.Play 记下，回到编辑时游戏选中它），
+    /// 编辑中是现在单选的那一块。不在编辑器里、编辑中没有单选一块砖（多选、选的是装饰、什么都没选）时 null。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int? EditorSelection()
+    {
+        var editor = ADOBase.isLevelEditor ? scnEditor.instance : null;
+        if (editor == null)
+        {
+            return null;
+        }
+
+        if (editor.playMode)
+        {
+            return editor.selectedFloorCached;
+        }
+
+        var selected = editor.selectedFloors;
+        return selected != null && selected.Count == 1 && selected[0] != null ? selected[0].seqID : null;
+    }
+
+    /// <summary>
+    /// 把编辑器里选中的砖还原成 floor（回放开始前的，见 <see cref="EditorSelection"/>）：回放在编辑器里重开时要选中起点那块砖再试玩，
+    /// 游戏记下的「开始试玩前选中的砖」就成了回放的起点。还在试玩中时改回它（回到编辑时游戏选中它，同 Esc）；
+    /// 已经回到编辑（试玩中按了 Esc）时直接选中它，同玩家点那块砖（不动镜头）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void RestoreEditorSelection(int floor)
+    {
+        var editor = ADOBase.isLevelEditor ? scnEditor.instance : null;
+        var floors = editor != null ? editor.floors : null;
+        if (editor == null || floors == null || floors.Count == 0)
+        {
+            return;
+        }
+
+        floor = Math.Max(0, Math.Min(floor, floors.Count - 1));
+        if (editor.playMode)
+        {
+            editor.selectedFloorCached = floor;
+            return;
+        }
+
+        if (floors[floor] != null && !(editor.selectedFloors.Count == 1 && editor.selectedFloors[0] == floors[floor]))
+        {
+            editor.SelectFloor(floors[floor], cameraJump: false);
+        }
+    }
+
     /// <summary>编辑器里回到编辑（同试玩中按 Esc，scnEditor.SwitchToEditMode）；不在试玩时什么都不做。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void BackToEditing()

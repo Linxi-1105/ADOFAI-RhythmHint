@@ -134,6 +134,12 @@ internal static class ReplayPlayer
     /// <summary>回放开始前控制器的不死模式；回放照录制时的设（<see cref="Core.ReplayRecording.NoFail"/>），结束后还原。没有记下时为 null。</summary>
     private static bool? _savedNoFail;
 
+    /// <summary>
+    /// 回放开始前关卡编辑器里选中的那块砖（试玩中是开始试玩前选中的，见 ReplayApi.EditorSelection）；结束时选回它，不在编辑器里或认不出时 null。
+    /// 回放在编辑器里重开时选中起点那块砖再试玩，游戏记下的「开始试玩前选中的砖」就成了回放的起点，原来退出后选中的是它，不是玩家原来选的。
+    /// </summary>
+    private static int? _editorSelection;
+
     private static int _forcedCount;
 
     private static int _forcedChanged;
@@ -231,6 +237,7 @@ internal static class ReplayPlayer
             }
 
             _savedNoFail = ReplayApi.NoFail();
+            _editorSelection = ReplayApi.EditorSelection(); // 编辑器里重开要选中起点那块砖，结束时选回玩家原来选的
 
             Origin = origin;
             (_exitLeaves, _exitFloor) = ExitPlan(origin != null);
@@ -476,7 +483,9 @@ internal static class ReplayPlayer
 
         if (ReplayApi.InLevelEditor())
         {
-            // 编辑器里：退出回放就回到编辑（同试玩中按 Esc），回到开始试玩的那块砖
+            // 编辑器里：退出回放就回到编辑（同试玩中按 Esc）。选中的是回放开始前玩家选的那块砖（试玩中开始看的，是开始试玩前选的）：
+            // Stop 先把游戏记下的「开始试玩前选中的砖」改回它，回到编辑时游戏就选中它。原来是回放的起点那块砖。
+            // 开始试玩前选的是装饰时，回到装饰旁的那块砖、不再选中装饰（游戏记装饰的字段是私有的，回放重开时被清掉了）
             Stop(unpause: false);
             ReplayApi.BackToEditing();
             Main.Mod.Logger.Log("回放：退出后回到关卡编辑器的编辑状态");
@@ -914,6 +923,13 @@ internal static class ReplayPlayer
         {
             ReplayApi.SetNoFail(noFail); // 记下的是这个场景的控制器进场景时读的选项（或编辑器的不死按钮）；已经换了场景时新控制器读的也是同一个选项
             _savedNoFail = null;
+        }
+
+        if (_editorSelection is int selection)
+        {
+            // 编辑器里：试玩中（退出回放）改回到编辑时要选的砖；已经回到编辑（试玩中按了 Esc，游戏选中了回放的起点）时直接选回它
+            ReplayApi.RestoreEditorSelection(selection);
+            _editorSelection = null;
         }
 
         _editorRestart = false;
