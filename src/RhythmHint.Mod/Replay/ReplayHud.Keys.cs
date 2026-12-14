@@ -80,7 +80,6 @@ internal sealed partial class ReplayHud
         WindowSkin.Alpha = saved * alpha;
         try
         {
-            SoftShadow(r, S(18), 1.2f);
             WindowSkin.Fill(r, Surface, S(18));
 
             var labelW = S(70);

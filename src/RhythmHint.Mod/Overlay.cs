@@ -223,6 +223,8 @@ internal sealed class Overlay : MonoBehaviour
     /// <summary>设置页每帧调用：设置页开着时播放演示。</summary>
     internal void RequestPreview() => _previewUntil = Time.unscaledTime + 0.6f;
 
+    private bool _windowWasVisible;
+
     /// <summary>打开设置窗口的回放页（从回放库打开的回放退出后回到这里）。</summary>
     internal void OpenReplayPage() => _window.OpenReplay();
 
@@ -299,6 +301,12 @@ internal sealed class Overlay : MonoBehaviour
             {
                 RequestPreview(); // 设置窗口开着时播放演示
             }
+            else if (_windowWasVisible)
+            {
+                _previewUntil = 0; // 窗口一关演示马上收起，不再多放 0.6 秒（2026-12-14 用户：设置页关闭时提示不能及时关闭）
+            }
+
+            _windowWasVisible = _window.Visible;
 
             Tick();
             NativePacing.Update(_pacing);

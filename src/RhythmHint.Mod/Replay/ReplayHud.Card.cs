@@ -59,7 +59,6 @@ internal sealed partial class ReplayHud
         try
         {
             var hover = Hover(handle);
-            SoftShadow(handle, size / 2, 0.6f);
             WindowSkin.Circle(handle.center, size / 2, hover ? Surface2 : Surface);
             WindowSkin.Icon(handle.center, S(14), "next", hover ? Text1 : Text2, 180 * (1 - open));
             if (hover)
@@ -283,7 +282,6 @@ internal sealed partial class ReplayHud
         var w = S(580);
         var h = S(372);
         var r = new Rect(area.center.x - (w / 2), area.center.y - (h / 2) - S(20) + rise, w, h);
-        SoftShadow(r, S(20), 1.6f);
         WindowSkin.Fill(r, Surface2, S(20));
         WindowSkin.Glow(new Rect(r.x + (r.width * 0.45f), r.y - S(40), r.width * 0.6f, S(200)), new Color(Brand.r, Brand.g, Brand.b, 0.16f));
         WindowSkin.Stroke(r, new Color(1, 1, 1, 0.08f), 1, S(20));

@@ -178,16 +178,21 @@ internal sealed partial class SettingsWindow
         Place(overlay, scale);
         var saved = GUI.matrix;
 
-        // 出现时从 96.5% 放大、往上浮 10 像素、淡入；关掉时反过来
-        var grow = Mathf.Lerp(0.965f, 1f, _open);
+        // 出现时从 96.5% 放大、往上浮 10 像素、淡入；关掉时反过来。引导动画收尾打开时只淡入（标志从动画里飞过来，正好落在标题栏的标志上，
+        // 窗口再放大、上浮就对不上了，2026-12-14 用户：飞回去的那一下没对准）
+        if (!Visible)
+        {
+            _plainOpen = false;
+        }
+
+        var motion = _plainOpen ? 1 : _open;
+        var grow = Mathf.Lerp(0.965f, 1f, motion);
         var pivot = new Vector3(_rect.center.x, _rect.center.y, 0);
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1))
-            * Matrix4x4.Translate(pivot + new Vector3(0, (1 - _open) * 10, 0))
+            * Matrix4x4.Translate(pivot + new Vector3(0, (1 - motion) * 10, 0))
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
-        Alpha = _open;
-        Shadow(_rect, 26, 0.65f, 14);
-        Alpha = 1;
+        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
         var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
@@ -281,10 +286,6 @@ internal sealed partial class SettingsWindow
             else
             {
                 _prewarmed++;
-                if (_prewarmed == total)
-                {
-                    Intro.Warm(); // 最后一步顺便把引导动画的几档大字画一遍（这次要播时）
-                }
             }
         }
         catch (Exception ex) when (ex is not ExitGUIException)
@@ -369,6 +370,8 @@ internal sealed partial class SettingsWindow
     /// 标题栏里标志的位置（1080p 设计尺寸）：窗口已经摆好时按它现在的位置，还没打开时按打开后会放的位置。
     /// 引导动画收尾时标志飞到这里，窗口在那里打开，标志正好接上。
     /// </summary>
+    private bool _plainOpen; // 这次打开只淡入（引导动画收尾）
+
     public Rect PlannedLogo()
     {
         var at = _rect.position;
@@ -386,6 +389,7 @@ internal sealed partial class SettingsWindow
     {
         if (!Visible)
         {
+            _plainOpen = true;
             Toggle(); // 向导没走过时 Toggle 自己开始向导
         }
 
@@ -527,7 +531,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 标题栏（2026-12-14 外观升级，用户看过示意页第二版后定：总览 + 顶栏标签页）：透明底，左边标志、名字、版本，
-    /// 中间八个标签页（总览和七类，代替原来详情页顶上的胶囊和「全部设置」按钮），右边搜索框、新版本提示、设置向导、返回游戏。
+    /// 中间八个标签页（总览和七类，代替原来详情页顶上的胶囊和「全部设置」按钮；只在分类页显示），右边搜索框、新版本提示、设置向导、返回游戏。
     /// 向导进行时标签页换成八步的进度轨道。
     /// </summary>
     private void Header(Settings s, Overlay overlay, float width)
@@ -574,7 +578,7 @@ internal sealed partial class SettingsWindow
         if (GameInputBlock.Ready)
         {
             // 搜索框：放得下时 260 宽，放不下时缩到 180；标签页总是放得下（不够时标签页缩小字号）
-            var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 180, 260);
+            var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 200, 280);
             right = SearchField(new Rect(right - searchW, 12, searchW, 40)) - 16;
         }
         else
@@ -583,7 +587,16 @@ internal sealed partial class SettingsWindow
             _query = string.Empty;
         }
 
-        Tabs(new Rect(x, 8, right - x, 48));
+        // 标签页只在分类页里显示（2026-12-14 用户：总览上这一排太挤，进入分类页后再显示，同 2.0.0 之前），进出分类页时淡入淡出、轻轻滑一下；
+        // 搜索框的宽度照有标签页时算，进出分类页时不跟着变
+        var tabsShown = Motion.Ease("tabs:shown", _view == View.Detail ? 1 : 0, 0.3f);
+        if (tabsShown > 0.01f)
+        {
+            var savedAlpha = Alpha;
+            Alpha *= tabsShown;
+            Tabs(new Rect(x - Motion.Move(10 * (1 - tabsShown)), 8, right - x, 48));
+            Alpha = savedAlpha;
+        }
     }
 
     /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>

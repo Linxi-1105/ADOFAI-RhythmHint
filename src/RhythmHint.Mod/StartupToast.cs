@@ -73,7 +73,6 @@ internal static class StartupToast
         WindowSkin.Alpha = shown;
         try
         {
-            WindowSkin.Shadow(r, 12 * k, 0.45f, 4 * k);
             WindowSkin.Fill(r, WindowSkin.With(WindowSkin.Base, 0.92f), 12 * k);
             WindowSkin.Stroke(r, WindowSkin.With(Color.white, 0.08f), 1, 12 * k);
 

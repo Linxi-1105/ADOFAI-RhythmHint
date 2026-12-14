@@ -34,14 +34,15 @@ internal sealed partial class SettingsWindow
         _ui.Hue = hue;
         _detailViewHeight = body.height;
 
-        // 换页：内容淡入，按标签页的先后从左或从右滑进来（从别处进来时从下面浮上来）
-        var appear = Motion.Ease("page:in", 1, 0.5f);
+        // 换页：页头先淡入，下面的每组设置一组一组错开出现、顺着标签页的方向滑进来（2026-12-14 用户：往上弹出、从上往下揭开都难看）
+        var appear = Motion.Ease("page:in", 1, 0.8f);
         var saved = Alpha;
-        Alpha *= appear;
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        _ui.BeginStagger(appear, _slideDir);
         _ui.Scope = _category + ":";
         var scrollId = "detail:" + _category;
         // 左右边距 40：一组设置不画卡片以后行的文字缩进 Ui.Pad，滚动区少留这么多，行的文字、组标题和页头大标题左对齐
-        _ui.BeginScroll(scrollId, PageArea(body, appear), 40 - Ui.Pad, 10 + PageRise(appear), _pageChanged);
+        _ui.BeginScroll(scrollId, PageArea(body, appear), 40 - Ui.Pad, 10, _pageChanged);
         _pageChanged = false;
         if (_tip != null)
         {
@@ -84,6 +85,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.Scope = string.Empty;
+        _ui.EndStagger();
         Alpha = saved;
     }
 
@@ -248,7 +250,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.BeginCard("more");
-        var now = FoldHeader("more", Lang.T("更多设置 · {0} 项", ids.Length), summary, open);
+        var now = FoldHeader("more", Lang.T("更多设置"), Lang.T("{0} 项", ids.Length), summary, open);
         if (now != open)
         {
             if (now)
@@ -272,33 +274,52 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 折叠段的标题行，样子和一组设置的标题一样（灰色小字、细线，2026-12-14 不用卡片式）：名字、灰色的一句摘要（写当前值）、
-    /// 细线、右边转动的箭头；悬停时名字和箭头变亮。点一下展开或收起，返回新的状态。
+    /// 折叠段的标题行（2026-12-14 用户：「更多设置」不显眼，玩家看不出能点）：整条是一个按钮的样子，平时就有浅底和细边；
+    /// 左边一个这一类颜色的图标圆片，名字、几项的小标签、灰色的一句摘要（写当前值），右边一颗带箭头的「展开 / 收起」胶囊按钮。
+    /// 悬停时整条变亮、边框换成这一类的颜色、胶囊填上颜色。点整条任何地方都展开或收起，返回新的状态。
     /// </summary>
-    private bool FoldHeader(string id, string title, string summary, bool open)
+    private bool FoldHeader(string id, string title, string count, string summary, bool open)
     {
-        var head = _ui.Take(44);
-        if (_ui.Click(head))
+        _ui.Gap(4);
+        var row = _ui.Take(52);
+        var head = new Rect(row.x + Ui.Pad, row.y, row.width - (Ui.Pad * 2), 48);
+        var pressed = false;
+        if (_ui.Click(head, out pressed))
         {
             open = !open;
         }
 
         var hover = _ui.Hover(id, head);
-        var x = head.x + Ui.Pad;
-        var right = head.xMax - Ui.Pad;
-        var tw = Measure(title, 13, Face.Body, true).x;
-        Label(new Rect(x, head.y, tw + 4, head.height), title, 13, Mix(Text3, Text, hover), bold: true);
-        x += tw + 12;
-        var shown = Ellipsize(summary, 12, Mathf.Max(0, right - x - 60));
-        Label(new Rect(x, head.y, right - x, head.height), shown, 12, Text3);
-        x += Measure(shown, 12).x + 12;
-        if (right - 30 - x > 8)
-        {
-            Fill(new Rect(x, head.center.y, right - 30 - x, 1), With(Color.white, 0.07f + (0.05f * hover)));
-        }
+        var hue = _ui.Hue;
+        var body = new Rect(head.x, head.y + (pressed ? 1 : 0), head.width, head.height);
+        Fill(body, With(Color.white, 0.035f + (0.03f * hover)), 14);
+        Stroke(body, Mix(With(Color.white, 0.08f), With(hue, 0.55f), hover), 1, 14);
 
+        var chip = new Vector2(body.x + 26, body.center.y);
+        Circle(chip, 14, With(hue, 0.14f + (0.08f * hover)));
+        Icon(chip, 16, "sliders", hue);
+
+        var x = body.x + 50;
+        var tw = Measure(title, 14, Face.Body, true).x;
+        Label(new Rect(x, body.y, tw + 4, body.height), title, 14, Text, bold: true);
+        x += tw + 10;
+        var cw = Measure(count, 11, Face.Body, true).x + 14;
+        var badge = new Rect(x, body.center.y - 10, cw, 20);
+        Fill(badge, With(hue, 0.16f), 10);
+        Label(badge, count, 11, Mix(hue, Color.white, 0.35f), bold: true, anchor: TextAnchor.MiddleCenter);
+        x = badge.xMax + 12;
+
+        var action = open ? Lang.T("收起") : Lang.T("展开");
+        var aw = Measure(action, 12, Face.Body, true).x + 44;
+        var pill = new Rect(body.xMax - 12 - aw, body.center.y - 15, aw, 30);
+        var shown = Ellipsize(summary, 12, Mathf.Max(0, pill.x - 16 - x));
+        Label(new Rect(x, body.y, pill.x - 16 - x, body.height), shown, 12, Text3);
+
+        Fill(pill, Color.Lerp(With(Color.white, 0.06f), hue, hover), 15);
+        var ink = Color.Lerp(Text2, Ink, hover);
+        Label(new Rect(pill.x + 14, pill.y, aw - 36, pill.height), action, 12, ink, bold: true);
         var turn = Motion.Ease("fold:" + _category + ":" + id + ":chev", open ? 180 : 0, 0.25f);
-        Icon(new Vector2(right - 9, head.center.y), 18, "chev", Mix(Text3, Text, hover), turn);
+        Icon(new Vector2(pill.xMax - 16, pill.center.y), 16, "chev", ink, turn);
         return open;
     }
 

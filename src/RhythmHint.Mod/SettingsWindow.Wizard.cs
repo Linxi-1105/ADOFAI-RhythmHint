@@ -19,6 +19,8 @@ internal sealed partial class SettingsWindow
     private const int WizardSteps = 8;
 
     private int _wizard = -1;
+
+    private static readonly string[] StepNumbers = { "01 / 08", "02 / 08", "03 / 08", "04 / 08", "05 / 08", "06 / 08", "07 / 08", "08 / 08" };
     private bool _wizardChanged;
 
     // 选项卡片插图用的几份设置（只改要演示的那几项，别的照玩家现在的）
@@ -80,12 +82,13 @@ internal sealed partial class SettingsWindow
 
         // 步骤条在标题栏里（WizardTrack）；内容按上一步、下一步的方向横着滑进来（2026-12-14 外观升级）
         var content = new Rect(body.x, body.y + 8, body.width, body.height - 8 - 76);
-        var appear = Motion.Ease("wiz:in", 1, 0.5f);
+        var appear = Motion.Ease("wiz:in", 1, 0.8f);
         var saved = Alpha;
-        Alpha *= appear;
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        _ui.BeginStagger(appear, _slideDir == 0 ? 1 : _slideDir); // 同设置窗口换页：一块一块错开出现，顺着上一步、下一步的方向滑进来
         _ui.Scope = "wiz" + _wizard + ":";
-        content.x += Motion.Move(44 * _slideDir * (1 - appear));
-        _ui.BeginScroll("wiz" + _wizard, content, 110, 6 + (_slideDir == 0 ? Motion.Move((1 - appear) * 14) : 0), _wizardChanged || _pageChanged);
+        content.x += Motion.Move(12 * _slideDir * (1 - appear));
+        _ui.BeginScroll("wiz" + _wizard, content, 110, 6, _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
         switch (_wizard)
@@ -118,6 +121,7 @@ internal sealed partial class SettingsWindow
 
         _ui.EndScroll(16);
         _ui.Scope = string.Empty;
+        _ui.EndStagger();
         Alpha = saved;
         Footer(new Rect(body.x, body.yMax - 76, body.width, 76));
     }
@@ -163,10 +167,11 @@ internal sealed partial class SettingsWindow
         }
 
         Label(new Rect(r.x, y, r.width, 36), Lang.T("第 {0} 步，共 {1} 步", _wizard + 1, WizardSteps), 13, Text3, anchor: TextAnchor.MiddleCenter);
-        var next = _wizard == 0 ? Lang.T("开始设置") : last ? Lang.T("完成") : Lang.T("下一步");
+        // 最后一步不放「完成」：清单下面已经有「开始游戏」「打开完整设置」两个去处
+        var next = _wizard == 0 ? Lang.T("开始设置") : Lang.T("下一步");
         var nw = Ui.ButtonWidth(next, "right");
-        var nextRect = new Rect(r.xMax - 28 - nw - 16, y - 2, nw + 16, 40);
-        if (_ui.Button("next", nextRect, next, last ? "check" : "right", ButtonKind.Primary))
+        var nextRect = last ? new Rect(r.xMax - 28, y - 2, 0, 40) : new Rect(r.xMax - 28 - nw - 16, y - 2, nw + 16, 40);
+        if (!last && _ui.Button("next", nextRect, next, "right", ButtonKind.Primary))
         {
             WizardStep(_wizard + 1);
             return;
@@ -183,11 +188,27 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>每一步的标题和一句说明。</summary>
+    /// <summary>
+    /// 每一步的标题和一句说明（照示意页第二版）：上面一行小字「03 / 08　设置向导」（编号用这一步的主色、等宽字），
+    /// 下面大标题（放不下时缩小），再下面一句说明。
+    /// </summary>
     private void StepTitle(string title, string desc)
     {
-        var r = _ui.Take(54);
-        Label(r, title, 40, Text, Face.Display, true);
+        var eyebrow = _ui.Take(22);
+        var no = StepNumbers[Mathf.Clamp(_wizard, 0, StepNumbers.Length - 1)];
+        var nw = Measure(no, 12, Face.Mono, true).x;
+        Label(eyebrow, no, 12, _ui.Hue, Face.Mono, true);
+        Label(new Rect(eyebrow.x + nw + 12, eyebrow.y, eyebrow.width - nw - 12, eyebrow.height), Lang.T("设置向导"), 13, Text2);
+        _ui.Gap(8);
+        var size = 52;
+        var tw = Measure(title, size, Face.Display, true).x;
+        if (tw > _ui.Width)
+        {
+            size = Mathf.Max(30, Mathf.FloorToInt(size * _ui.Width / tw));
+        }
+
+        var r = _ui.Take(64);
+        Label(r, title, size, Text, Face.Display, true);
         var h = WrappedHeight(desc, 15, _ui.Width);
         Label(new Rect(_ui.X, _ui.Y + 6, _ui.Width, h), desc, 15, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
         _ui.Gap(h + 26);
@@ -467,41 +488,55 @@ internal sealed partial class SettingsWindow
             ("clock", Lang.T("画面偏移"), Signed(s.VisualOffsetMs)),
             ("save", Lang.T("自动保存回放"), s.AutoSaveReplays ? Lang.T("开启") : Lang.T("关闭")),
         };
-        const float gap = 10;
-        const int perRow = 5;
-        var w = (_ui.Width - (gap * (perRow - 1))) / perRow;
-        for (var i = 0; i < items.Length; i += perRow)
+        // 两列清单（照示意页：每行一个对勾、名字、值，底下一道细线），按列从上往下排；随这一步滑进来时一行一行出现
+        const float colGap = 40;
+        const float rowH = 52;
+        var colW = (_ui.Width - colGap) / 2;
+        var rows = (items.Length + 1) / 2;
+        var appear = Motion.Ease("wiz:in", 1, 0.8f);
+        for (var i = 0; i < rows; i++)
         {
-            var row = _ui.Take(62);
-            for (var k = 0; k < perRow && i + k < items.Length; k++)
+            var row = _ui.Take(rowH);
+            for (var c = 0; c < 2; c++)
             {
-                var (icon, label, value) = items[i + k];
-                var card = new Rect(row.x + (k * (w + gap)), row.y, w, 54);
-                Fill(card, Surface2, 11);
-                Stroke(card, Border, 1, 11);
-                Icon(new Vector2(card.x + 22, card.center.y), 17, icon, Accent2);
-                Label(new Rect(card.x + 42, card.y + 7, w - 52, 18), Ellipsize(label, 12, w - 52), 12, Text3);
-                Label(new Rect(card.x + 42, card.y + 25, w - 52, 22), Ellipsize(value, 14, w - 52, Face.Body, true), 14, Text, bold: true);
+                var index = (c * rows) + i;
+                if (index >= items.Length)
+                {
+                    continue;
+                }
+
+                var (_, label, value) = items[index];
+                var p = Mathf.Clamp01(((appear * 1.8f) - (index * 0.06f)) / 0.8f);
+                var saved = Alpha;
+                Alpha = saved * p;
+                var cell = new Rect(row.x + (c * (colW + colGap)) + Motion.Move((1 - p) * -14), row.y, colW, rowH);
+                Icon(new Vector2(cell.x + 11, cell.center.y), 20, "check", new Color(0.56f, 0.94f, 0.74f));
+                var valueW = Mathf.Min(colW * 0.55f, Measure(value, 15, Face.Body, true).x + 4);
+                Label(new Rect(cell.x + 36, cell.y, cell.width - 36 - valueW - 12, rowH), Ellipsize(label, 15, cell.width - 48 - valueW, Face.Body, true), 15, Text, bold: true);
+                Label(new Rect(cell.xMax - valueW, cell.y, valueW, rowH), Ellipsize(value, 15, valueW, Face.Body, true), 15, Text2, bold: true, anchor: TextAnchor.MiddleRight);
+                Fill(new Rect(cell.x, cell.yMax - 1, cell.width, 1), With(Color.white, 0.06f));
+                Alpha = saved;
             }
         }
 
-        _ui.Gap(16);
+        // 主按钮靠左（照示意页）：大号「开始游戏」，旁边「打开完整设置」
+        _ui.Gap(34);
         var open = Lang.T("打开完整设置");
         var play = Lang.T("开始游戏");
         var ow = Ui.ButtonWidth(open, "sliders", true);
-        var pw = Ui.ButtonWidth(play, "play", true);
-        var r = _ui.Take(48);
-        var x = r.center.x - ((ow + 12 + pw) / 2);
-        if (_ui.Button("full", new Rect(x, r.y, ow, 46), open, "sliders", ButtonKind.Normal, true))
-        {
-            EndWizard();
-            GoHome();
-        }
-
-        if (_ui.Button("play", new Rect(x + ow + 12, r.y, pw, 46), play, "play", ButtonKind.Primary, true))
+        var pw = Mathf.Max(200, Ui.ButtonWidth(play, "play", true) + 40);
+        var r = _ui.Take(60);
+        if (_ui.Button("play", new Rect(r.x, r.y, pw, 56), play, "play", ButtonKind.Primary, true))
         {
             EndWizard();
             Close();
+        }
+
+        var x = r.x + pw + 16;
+        if (_ui.Button("full", new Rect(x, r.y + 5, ow, 46), open, "sliders", ButtonKind.Normal, true))
+        {
+            EndWizard();
+            GoHome();
         }
     }
 }

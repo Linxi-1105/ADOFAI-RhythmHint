@@ -27,17 +27,21 @@ internal static class Motion
     public static float Move(float distance) => Reduced ? 0 : distance;
 
     /// <summary>
-    /// 指数逼近：<paramref name="duration"/> 秒走完约 95%，开头快、结尾慢（悬停、淡入淡出、位置移动）。
+    /// 平滑逼近（临界阻尼，不冲过头）：<paramref name="duration"/> 秒走完约 95%（悬停、淡入淡出、位置移动）。
+    /// 2026-12-14 用户：动画曲线不够丝滑。原来是指数逼近，一开始就以最快的速度冲出去、目标中途一变速度也跟着跳；
+    /// 改成带速度的临界阻尼（Mathf.SmoothDamp）：起步从 0 加速、目标中途变了速度连续，到位前慢慢收住。
     /// </summary>
     public static float Ease(string id, float target, float duration = 0.16f)
     {
         var t = Get(id, target, out var dt);
         if (dt > 0)
         {
-            t.Value += (target - t.Value) * (1 - Mathf.Exp(-3f * dt / Mathf.Max(0.001f, duration * Pace)));
+            // 临界阻尼走完 95% 约用 2.37 倍的 smoothTime（SmoothDamp 的 ω = 2 / smoothTime，(1 + ωt)e^(−ωt) = 0.05 时 ωt ≈ 4.74）
+            t.Value = Mathf.SmoothDamp(t.Value, target, ref t.Velocity, Mathf.Max(0.001f, duration * Pace * 0.42f), Mathf.Infinity, dt);
             if (Mathf.Abs(target - t.Value) < 0.0005f)
             {
                 t.Value = target;
+                t.Velocity = 0;
             }
         }
 

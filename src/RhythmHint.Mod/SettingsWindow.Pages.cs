@@ -235,7 +235,7 @@ internal sealed partial class SettingsWindow
         if (_ui.Button("introAgain", r, replay, "play"))
         {
             Close();
-            Intro.Start(true);
+            Intro.Replay();
         }
 
         _showStatus |= _ui.Flashing("status");
@@ -300,8 +300,8 @@ internal sealed partial class SettingsWindow
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
         var t = Motion.Ease("lang:" + id, on ? 1 : 0, 0.18f);
-        Fill(r, Mix(Mix(Surface2, Surface3, hover), Mix(Surface2, _ui.Hue, 0.1f), t), 9);
-        Stroke(r, Mix(Border, _ui.Hue, t), 1 + (0.5f * t), 9);
+        Glass(r, 12, hover * (1 - t));
+        Chosen(r, _ui.Hue, t, 12);
         var x = r.x + 14;
         if (follow)
         {

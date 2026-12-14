@@ -118,6 +118,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         if (!ReplayPlayer.Active)
         {
             _shown = 0;
+            Motion.Set("replay:shown", 0); // 下一局从收起开始淡入
             _barShield?.Cover(null);
             _cardShield?.Cover(null);
             _keysShield?.Cover(null);
@@ -125,15 +126,17 @@ internal sealed partial class ReplayHud : MonoBehaviour
             return;
         }
 
-        if (Input.mousePosition != _lastMouse || Input.anyKeyDown)
+        // Tab 只收起、展开右侧卡片，不唤出控制栏（2026-12-14 用户：鼠标没动时按 Tab 弹出卡片，底下的播放栏不应该出来）
+        if (Input.mousePosition != _lastMouse || (Input.anyKeyDown && !Input.GetKeyDown(KeyCode.Tab)))
         {
             _lastMouse = Input.mousePosition;
             _lastActivity = Time.unscaledTime;
         }
 
-        // 鼠标不动 2.5 秒后控制栏和标题淡出；暂停、播完、正在拖进度条时一直显示
+        // 鼠标不动 2.5 秒后控制栏和标题淡出；暂停、播完、正在拖进度条时一直显示。
+        // 用平滑逼近（起步、到位都是慢的），不用匀速：按键面板跟着控制栏上下滑，匀速时一下动起来、一下停住，不自然（2026-12-14 用户）
         var wantShown = ReplayPlayer.Paused || ReplayPlayer.Ended || ReplayPlayer.Busy || _dragging || Time.unscaledTime - _lastActivity < 2.5f;
-        _shown = Mathf.MoveTowards(_shown, wantShown ? 1 : 0, Time.unscaledDeltaTime / 0.3f);
+        _shown = Motion.Ease("replay:shown", wantShown ? 1 : 0, 0.55f);
         ShowCursor(wantShown);
     }
 
@@ -268,7 +271,6 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var ink = new Color(0.1f, 0.05f, 0.01f);
         WindowSkin.Alpha = ease;
         WindowSkin.Glow(new Rect(r.x - S(14), r.y - S(10), r.width + S(28), r.height + S(20)), new Color(Brand.r, Brand.g, Brand.b, hover ? 0.5f : 0.32f));
-        SoftShadow(r, h / 2, 1f);
         WindowSkin.Fill(r, hover ? Brand2 : Brand, h / 2);
         WindowSkin.Icon(new Vector2(r.x + S(15) + S(5), r.center.y), S(13), "play", ink);
         var textX = r.x + S(15) + S(10) + S(9);
@@ -292,7 +294,6 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var size = Font(12.5f);
         var w = MeasureText(text, size).x + S(32);
         var r = new Rect(area.center.x - (w / 2), area.y + S(20), w, S(32));
-        SoftShadow(r, S(10), 0.6f);
         WindowSkin.Fill(r, Surface2, S(10));
         Text(r, text, size, Text1, anchor: TextAnchor.MiddleCenter);
     }
@@ -594,18 +595,6 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private string _speedPill = string.Empty;
     private string _jumpText = string.Empty;
 
-    /// <summary>
-    /// 跟着圆角走的柔和阴影：往外扩三圈、越外越淡的圆角矩形。不用 WindowSkin.Shadow：它的贴图是方的，圆角外面会露出一块方形深色底
-    /// （2026-12-09 用户两次指出：右上角卡片、本局总结和控制栏后面的方块）。
-    /// </summary>
-    private void SoftShadow(Rect r, float radius, float strength = 1)
-    {
-        for (var i = 1; i <= 3; i++)
-        {
-            var grow = S(2.5f) * i;
-            WindowSkin.Fill(new Rect(r.x - grow, r.y - grow + S(2), r.width + (grow * 2), r.height + (grow * 2)), new Color(0, 0, 0, 0.09f * strength / i), radius + grow);
-        }
-    }
 
     /// <summary>悬停时在上方出一个小提示（名字或对应的键），播放条上的按钮用。</summary>
     private void Tip(Rect anchor, string text, bool key)
@@ -626,8 +615,6 @@ internal sealed partial class ReplayHud : MonoBehaviour
         {
             return;
         }
-
-        SoftShadow(bar, S(18), 1.2f);
         WindowSkin.Fill(bar, Surface, S(18));
         WindowSkin.Stroke(bar, new Color(1, 1, 1, 0.07f), 1, S(18)); // 2026-12-14 外观升级：玻璃底的细白边
         WindowSkin.Fill(new Rect(bar.x + S(18), bar.y, bar.width - S(36), 1), new Color(1, 1, 1, 0.06f));

@@ -344,22 +344,19 @@ internal sealed partial class SettingsWindow
             Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(result, 12, r.width), 12, Mix(color, Text, 0.4f));
         }
 
-        var y = r.yMax - 32;
-        var hotkey = KeyBindings.Display(s.ReplayHotkey.Trim());
-        var capW = Mathf.Max(40, Measure(hotkey, 12, Face.Mono, true).x + 18);
-        var half = (r.width - 8) / 2;
-        if (TileToggle("autoSaveReplays", new Rect(r.x, y, half, 32), "save", Lang.T("自动保存回放"), s.AutoSaveReplays))
-        {
-            s.AutoSaveReplays = !s.AutoSaveReplays;
-        }
+        // 下面两行（2026-12-14 用户截图：原来两个半宽的胶囊，字被截成「自动保…」「观看…」）：名字在左，开关、快捷键键帽在右，同其他分区
+        var y2 = r.yMax - 34;
+        var y1 = Mathf.Max(r.y + 62, y2 - 42);
+        var sw = new Rect(r.xMax - 46, y1 + 4, 46, 26);
+        Label(new Rect(r.x, y1, r.width - 56, 34), Ellipsize(Lang.T("自动保存回放"), 14, r.width - 56), 14, Text2);
+        s.AutoSaveReplays = _ui.SwitchControl("autoSaveReplays", sw, new Rect(r.x, y1, r.width, 34), s.AutoSaveReplays);
 
-        var key = new Rect(r.xMax - half, y, half, 32);
-        Fill(key, Surface2, 9);
-        Stroke(key, Border, 1, 9);
-        var cap = new Rect(key.x + 8, key.y + 6, capW, 20);
-        Fill(cap, Surface3, 5);
+        var hotkey = KeyBindings.Display(s.ReplayHotkey.Trim());
+        var capW = Mathf.Max(36, Measure(hotkey, 12, Face.Mono, true).x + 16);
+        var cap = new Rect(r.xMax - capW, y2 + 6, capW, 22);
+        Fill(cap, Surface3, 6);
         Label(cap, hotkey, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-        Label(new Rect(cap.xMax + 8, key.y, key.width - capW - 20, key.height), Ellipsize(Lang.T("观看刚才这一局"), 13, key.width - capW - 20), 13, Text2);
+        Label(new Rect(r.x, y2, r.width - capW - 10, 34), Ellipsize(Lang.T("观看刚才这一局"), 14, r.width - capW - 10), 14, Text2);
     }
 
     /// <summary>

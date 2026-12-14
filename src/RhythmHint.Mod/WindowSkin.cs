@@ -586,11 +586,38 @@ internal static class WindowSkin
         GUI.color = saved;
     }
 
+    private static readonly float[] LogoHeights = { 0.5f, 0.82f, 1f, 0.64f };
+    private static readonly Color[] LogoColors = { Accent, Blue, Accent, Purple };
+
+    /// <summary>
+    /// 半透明的块（2026-12-14 用户：语言选择、回放库这些卡片和按钮和现在的风格不搭）：很淡的白底、细边，悬停时都亮一点。
+    /// 后面的色晕能透过来，不用实色的 Surface 底和硬边框。
+    /// </summary>
+    public static void Glass(Rect r, float radius, float hover = 0)
+    {
+        Fill(r, With(Color.white, 0.035f + (0.03f * hover)), radius);
+        Stroke(r, With(Color.white, 0.06f + (0.05f * hover)), 1, radius);
+    }
+
+    /// <summary>选中的一块：这一类颜色从左往右淡去的底、细边，左边一道亮条（同手序编辑器示意页的选中行）。a 是显示多少（淡入淡出）。</summary>
+    public static void Chosen(Rect r, Color hue, float a, float radius)
+    {
+        if (a <= 0.01f)
+        {
+            return;
+        }
+
+        Gradient(r, With(hue, 0.22f * a), With(hue, 0.05f * a), radius);
+        Stroke(r, With(hue, 0.4f * a), 1, radius);
+        var bar = Mathf.Min(r.height - 16, 28);
+        Fill(new Rect(r.x + 1, r.center.y - (bar / 2), 3, bar), With(Color.Lerp(hue, Color.white, 0.35f), a), 1.5f);
+    }
+
     /// <summary>四根彩色竖条的标志（和编辑器、桌面图标一样）。bounce 0–1：竖条按节奏轻轻起伏。</summary>
     public static void Logo(Rect r, float bounce = 0)
     {
-        var heights = new[] { 0.5f, 0.82f, 1f, 0.64f };
-        var colors = new[] { Accent, Blue, Accent, Purple };
+        var heights = LogoHeights;
+        var colors = LogoColors;
         var bar = r.width / 5.2f;
         var gap = (r.width - (bar * 4)) / 3;
         var now = Time.unscaledTime;

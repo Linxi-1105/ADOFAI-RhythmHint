@@ -131,7 +131,7 @@ internal sealed partial class ReplayHud
         }
     }
 
-    /// <summary>同 <see cref="SoftShadow"/>，按当前画法画。</summary>
+    /// <summary>标签底下的一圈淡淡的暗边（小字压在游戏画面上时看得清），按当前画法画。</summary>
     private void MarkShadow(Rect r, float radius, float strength)
     {
         for (var i = 1; i <= 3; i++)

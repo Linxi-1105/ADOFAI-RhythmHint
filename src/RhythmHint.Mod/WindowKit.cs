@@ -57,6 +57,10 @@ internal sealed class Ui
 
     private readonly Dictionary<string, float> _measured = new();
     private readonly Stack<Block> _blocks = new();
+    private readonly Stack<(float Alpha, Matrix4x4 Matrix)> _staggerSaved = new();
+    private float _staggerAppear = 1;
+    private int _staggerDir;
+    private int _staggerIndex;
     private readonly Stack<Group> _groups = new();
     private readonly Stack<(string Key, float Top, float Width, Rect Art)> _splits = new();
 
@@ -282,6 +286,12 @@ internal sealed class Ui
     {
         var key = Key("card:" + id);
         var top = Y;
+        var staggered = _blocks.Count == 0; // 一页里最外层的每组设置各算一块，错开出现
+        if (staggered)
+        {
+            PushStagger();
+        }
+
         _measured.TryGetValue(key, out var height);
         var r = new Rect(X, top, Width, height);
         var boxed = box || fill != null || border != null || bar != null;
@@ -297,7 +307,7 @@ internal sealed class Ui
             Fill(new Rect(r.x, r.y, 3, r.height), color, new Vector4(CardRadius, 0, 0, CardRadius));
         }
 
-        _blocks.Push(new Block(key, top) { Stretch = stretch });
+        _blocks.Push(new Block(key, top) { Stretch = stretch, Staggered = staggered });
         if (title == null)
         {
             Gap(boxed ? 4 : 0);
@@ -375,6 +385,58 @@ internal sealed class Ui
 
         _measured[b.Key] = height;
         Gap(CardGap);
+        if (b.Staggered)
+        {
+            PopStagger();
+        }
+    }
+
+    // ---------- 换页时一块一块错开出现 ----------
+
+    private const float StaggerDistance = 26; // 顺着换页方向滑进来多远
+
+    /// <summary>
+    /// 换页的进场（2026-12-14 用户：往上弹出、从上往下揭开都难看，换一个更好的）：页里的东西一块一块错开出现，
+    /// 每块（最外层的一组设置、总览的一个分区）晚一点，淡入并顺着换页方向（dir：1 从右边、-1 从左边、0 不滑）滑进来，到位前慢慢收住。
+    /// appear 是这一页进场走了多少（0–1）；精简动效时不错开。和 <see cref="EndStagger"/> 配对。
+    /// </summary>
+    public void BeginStagger(float appear, int dir)
+    {
+        _staggerAppear = Motion.Reduced ? 1 : appear;
+        _staggerDir = dir;
+        _staggerIndex = 0;
+    }
+
+    public void EndStagger() => _staggerAppear = 1;
+
+    /// <summary>开始画一块：按它是这一页第几块算出现了多少，透明度和水平位置跟着变。和 <see cref="PopStagger"/> 配对。</summary>
+    public void PushStagger()
+    {
+        _staggerSaved.Push((Alpha, GUI.matrix));
+        if (_staggerAppear >= 1)
+        {
+            return;
+        }
+
+        var delay = Mathf.Min(_staggerIndex++ * 0.06f, 0.36f);
+        var p = Mathf.Clamp01((_staggerAppear - delay) / 0.58f);
+        var e = 1 - ((1 - p) * (1 - p) * (1 - p));
+        Alpha *= e;
+        var dx = _staggerDir * StaggerDistance * (1 - e);
+        if (Mathf.Abs(dx) > 0.01f)
+        {
+            GUI.matrix *= Matrix4x4.Translate(new Vector3(dx, 0, 0));
+        }
+    }
+
+    public void PopStagger()
+    {
+        if (_staggerSaved.Count > 0)
+        {
+            var (alpha, matrix) = _staggerSaved.Pop();
+            Alpha = alpha;
+            GUI.matrix = matrix;
+        }
     }
 
     /// <summary>
@@ -589,6 +651,8 @@ internal sealed class Ui
     {
         _groups.Clear();
         _blocks.Clear();
+        _staggerSaved.Clear();
+        _staggerAppear = 1;
         _splits.Clear();
         _nested.Clear();
         _nested.AddRange(_nestedNext);
@@ -617,6 +681,8 @@ internal sealed class Ui
         }
 
         _blocks.Clear();
+        _staggerSaved.Clear();
+        _staggerAppear = 1;
     }
 
     public void EndFold()
@@ -1014,8 +1080,8 @@ internal sealed class Ui
 
         if (!compact && valueBox)
         {
-            Fill(box, Surface2, 7);
-            Stroke(box, Border, 1, 7);
+            Fill(box, With(Color.white, 0.05f), 8);
+            Stroke(box, With(Color.white, 0.07f), 1, 8);
             Label(box, format(touched ? value : original), 13, Text, Face.Mono, true, TextAnchor.MiddleCenter);
         }
         return touched ? value : original;
@@ -1297,6 +1363,9 @@ internal sealed class Ui
             Key = key;
             Top = top;
         }
+
+        /// <summary>这一块在换页时错开出现（<see cref="PushStagger"/>），结束时要还原透明度和矩阵。</summary>
+        public bool Staggered { get; init; }
 
         public string Key { get; }
 

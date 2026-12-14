@@ -115,7 +115,6 @@ internal sealed partial class ReplayHud
         var h = S(150);
         var x = Mathf.Clamp(at - (w / 2), S(12), Screen.width - w - S(12));
         var r = new Rect(x, line.y - S(26) - h, w, h);
-        SoftShadow(r, S(14), 1.2f);
         WindowSkin.Fill(r, Surface2, S(14));
 
         var from = t - MagnifySpan;
