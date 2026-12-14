@@ -520,7 +520,42 @@ internal static class WindowSkin
             }
         }
 
+        // 有空格的（英文、韩文）自己按词断行：Unity 换行对韩文按字断，「인터페이스 모션」会断在「모」和「션」之间（2026-12-14 截图验收）；
+        // 一个词本身就放不下一行时不从中间断，截断加省略号。没有空格的（中文、日文）照旧按字换行
+        if (text.IndexOf(' ') >= 0)
+        {
+            var lines = BreakAtSpaces(text, smallest, width);
+            return lines != null && WrappedHeight(lines, smallest, 100000) <= height ? (smallest, false, lines) : (smallest, false, Ellipsize(text, smallest, width));
+        }
+
         return WrappedHeight(text, smallest, width) <= height ? (smallest, true, text) : (smallest, false, Ellipsize(text, smallest, width));
+    }
+
+    /// <summary>按空格把字分成几行（每行不超过 width）；有一个词本身放不下一行时返回 null。</summary>
+    private static string? BreakAtSpaces(string text, int size, float width)
+    {
+        var words = text.Split(' ');
+        var result = new System.Text.StringBuilder();
+        var line = string.Empty;
+        foreach (var word in words)
+        {
+            if (Measure(word, size).x > width)
+            {
+                return null;
+            }
+
+            var tryLine = line.Length == 0 ? word : line + " " + word;
+            if (Measure(tryLine, size).x <= width)
+            {
+                line = tryLine;
+                continue;
+            }
+
+            result.Append(line).Append('\n');
+            line = word;
+        }
+
+        return result.Append(line).ToString();
     }
 
     /// <summary>放不下时截短并加省略号（导航的说明、文件名这类一行的字）。</summary>

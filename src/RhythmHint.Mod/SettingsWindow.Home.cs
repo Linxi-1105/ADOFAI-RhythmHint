@@ -237,8 +237,9 @@ internal sealed partial class SettingsWindow
     };
 
     /// <summary>
-    /// 「遇到问题？」和一排问题胶囊，只占一行（2026-12-13 用户：不要换行）：放不下时依次收紧间距、缩小字号，
-    /// 最小的一档还放不下就按比例压窄胶囊、文字末尾省略。
+    /// 「遇到问题？」和一排问题胶囊，只占一行（2026-12-13 用户：不要换行）：放不下时依次收紧间距、缩小字号；
+    /// 最小的一档还放不下时，只放得下的几条完整显示，末尾一颗「其余 N 项」，点一下翻到下一组（翻到最后回到开头）。
+    /// 原来按比例压窄每一条，英、日、韩文都截成「Notes are too f...」几个字母，看不懂（2026-12-14 截图验收）。
     /// </summary>
     private void ProblemRow()
     {
@@ -248,9 +249,14 @@ internal sealed partial class SettingsWindow
         // 灯泡图标占 22，标题后面留 20 再放胶囊（原来没算图标，第一个胶囊压到标题上，2026-12-09 用户截图）
         var left = _ui.X + 22 + lw + 20;
         var room = _ui.X + _ui.Width - left;
+        if (_problemWidths.Length < problems.Length)
+        {
+            _problemWidths = new float[problems.Length];
+        }
+
+        var widths = _problemWidths;
         (int Size, float Pad, float Gap) fit = (12, 26, 5);
-        var widths = new float[problems.Length];
-        foreach (var option in new (int Size, float Pad, float Gap)[] { (13, 34, 8), (13, 30, 6), (12, 30, 6), (12, 26, 5) })
+        foreach (var option in ProblemFits)
         {
             fit = option;
             if (Total(option) <= room)
@@ -259,36 +265,72 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        var total = Total(fit);
-        var shrink = total > room ? (room - (fit.Gap * (problems.Length - 1))) / (total - (fit.Gap * (problems.Length - 1))) : 1;
-        var x = left;
-        var rects = new Rect[problems.Length];
-        for (var i = 0; i < problems.Length; i++)
+        // 从第 _problemStart 条起，放得下几条完整的；放不下全部时留出「其余 N 项」的位置
+        var all = Total(fit) <= room;
+        if (all)
         {
-            rects[i] = new Rect(x, _ui.Y, widths[i] * shrink, 34);
-            x += rects[i].width + fit.Gap;
+            _problemStart = 0;
+        }
+
+        var start = Mathf.Clamp(_problemStart, 0, problems.Length - 1);
+        var count = problems.Length;
+        var more = string.Empty;
+        var moreW = 0f;
+        if (!all)
+        {
+            more = Lang.T("其余 {0} 项", problems.Length);
+            moreW = Measure(more, fit.Size, Face.Body, true).x + 24;
+            var used = 0f;
+            count = 0;
+            for (var i = start; i < problems.Length; i++)
+            {
+                var next = used + (count > 0 ? fit.Gap : 0) + widths[i];
+                if (next + fit.Gap + moreW > room && count > 0)
+                {
+                    break;
+                }
+
+                used = next;
+                count++;
+            }
+
+            more = Lang.T("其余 {0} 项", problems.Length - count);
         }
 
         var lead = fit.Pad - 10; // 文字左边：圆点和它两边的空
         var row = _ui.Take(34);
         Icon(new Vector2(row.x + 8, row.y + 17), 16, "bulb", Warn);
         Label(new Rect(row.x + 22, row.y, lw, 34), label, 14, Text2);
-        for (var i = 0; i < problems.Length; i++)
+        var x = left;
+        for (var i = start; i < start + count; i++)
         {
             var p = problems[i];
-            var r = rects[i];
+            var r = new Rect(x, row.y, Mathf.Min(widths[i], left + room - x), 34);
+            x += r.width + fit.Gap;
             var color = Info(p.Cat).Color;
             if (_ui.Click(r))
             {
                 Open(p.Cat, p.Tip, p.Flash);
             }
 
-            var hover = _ui.Hover("problem" + i, r);
+            var hover = _ui.Hover(ProblemKeys[i % ProblemKeys.Length], r);
             // 2026-12-14 外观升级：不画胶囊底和边框（照手序编辑器示意页 v2 的图例），悬停时才出一层底色
             Fill(r, With(Color.white, 0.06f * hover), 10);
             Circle(new Vector2(r.x + lead - 10, r.center.y), 3.5f, color);
             var textW = r.width - lead - 6;
             Label(new Rect(r.x + lead, r.y, textW, r.height), Ellipsize(p.Title, fit.Size, textW), fit.Size, Mix(Text3, Text, hover));
+        }
+
+        if (!all)
+        {
+            var m = new Rect(x, row.y, moreW, 34);
+            var hover = _ui.Hover("problemMore", m);
+            Fill(m, With(Color.white, 0.04f + (0.05f * hover)), 10);
+            Label(m, more, fit.Size, Mix(Text2, Text, hover), bold: true, anchor: TextAnchor.MiddleCenter);
+            if (_ui.Click(m))
+            {
+                _problemStart = start + count >= problems.Length ? 0 : start + count;
+            }
         }
 
         _ui.Gap(20);
@@ -305,6 +347,11 @@ internal sealed partial class SettingsWindow
             return sum;
         }
     }
+
+    private static readonly (int Size, float Pad, float Gap)[] ProblemFits = { (13, 34, 8), (13, 30, 6), (12, 30, 6), (12, 26, 5) };
+    private static readonly string[] ProblemKeys = { "problem0", "problem1", "problem2", "problem3", "problem4", "problem5", "problem6", "problem7", "problem8", "problem9" };
+    private float[] _problemWidths = new float[8];
+    private int _problemStart; // 「遇到问题？」这一排放不下时，从第几条显示起
 
     /// <summary>拼板里的开关胶囊：图标、名字、右边亮着 / 灭着的圆点。返回有没有被点。</summary>
     private bool TileToggle(string id, Rect r, string icon, string label, bool on)

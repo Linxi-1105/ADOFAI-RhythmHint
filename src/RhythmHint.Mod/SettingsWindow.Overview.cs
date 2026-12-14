@@ -346,8 +346,9 @@ internal sealed partial class SettingsWindow
         var tile = new Rect(z.x + 18, z.y + 16, 34, 34);
         Fill(tile, With(color, 0.2f), 11);
         Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.2f));
-        // 标题、「试验性」标签和右边「全部 N 项」排一行：英、日、韩文放不下时先把「全部 N 项」缩成只剩箭头，
-        // 还放不下再截断标题（原来会压在一起，2026-12-14 验收）。标题飞行仍按完整的标题对位
+        // 标题、「试验性」标签和右边「全部 N 项」排一行，标题优先完整显示（2026-12-14 截图验收：英文「Replay」被截成「Rep...」）：
+        // 放不下时先把「全部 N 项」缩成只剩箭头；标签挪到标题下面一行（小一号）；标题再放不下才换小一号的字，最后才截断。
+        // 标题飞行按完整的标题、原来的位置对位
         var tag = c == Category.Replay ? Lang.T("试验性") : null;
         var tagW = tag != null ? Measure(tag, 11, Face.Body, true).x + 14 + 10 : 0;
         var tw = Measure(title, 18, Face.Display, true).x;
@@ -356,20 +357,32 @@ internal sealed partial class SettingsWindow
         var titleX = tile.xMax + 12;
         var showAll = titleX + tw + tagW + 12 <= z.xMax - 20 - aw - 16;
         var allRect = showAll ? new Rect(z.xMax - 20 - aw - 16, tile.y, aw + 18, tile.height) : new Rect(z.xMax - 20 - 18, tile.y, 18, tile.height);
-        var shownW = Mathf.Min(tw, allRect.x - 12 - tagW - titleX);
-        var titleRect = new Rect(titleX, tile.center.y - 12.6f, Mathf.Max(0, shownW) + 4, 25.2f);
+        var space = allRect.x - 12 - titleX;
+        var tagBelow = tag != null && tw + tagW > space;
+        var (titleSize, titleFace) = tw <= space ? (18, Face.Display)
+            : Measure(title, 15, Face.Body, true).x <= space ? (15, Face.Body)
+            : (13, Face.Body);
+        var shownW = Mathf.Min(Measure(title, titleSize, titleFace, true).x, space);
+        var titleRect = new Rect(titleX, tile.center.y - 12.6f - (tagBelow ? 7 : 0), Mathf.Max(0, shownW) + 4, 25.2f);
         var landed = FlyTarget(titleRect, title);
         if (landed > 0.001f)
         {
             var savedAlpha = Alpha;
             Alpha *= landed;
-            Label(titleRect, shownW < tw ? Ellipsize(title, 18, shownW, Face.Display, true) : title, 18, Text, Face.Display, true);
+            Label(titleRect, Ellipsize(title, titleSize, shownW + 1, titleFace, true), titleSize, Text, titleFace, true);
             Alpha = savedAlpha;
         }
 
         if (tag != null)
         {
-            Ui.Tag(new Vector2(titleRect.x + Mathf.Max(0, shownW) + 10, tile.center.y - 10), tag, Warn);
+            if (tagBelow)
+            {
+                Label(new Rect(titleX, titleRect.yMax - 3, space, 14), tag, 11, Warn, bold: true); // 标题下面一行，只写字不画底，省地方
+            }
+            else
+            {
+                Ui.Tag(new Vector2(titleRect.x + Mathf.Max(0, shownW) + 10, tile.center.y - 10), tag, Warn);
+            }
         }
 
         if (showAll)

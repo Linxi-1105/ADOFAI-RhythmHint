@@ -617,8 +617,14 @@ internal sealed partial class SettingsWindow
 
         if (GameInputBlock.Ready)
         {
-            // 搜索框：放得下时 260 宽，放不下时缩到 180；标签页总是放得下（不够时标签页缩小字号）
+            // 搜索框：放得下时最宽 280，一般不窄于 200；标签页用最小的一档还放不下（英文）时，搜索框再让到 160，
+            // 保证最后一个标签右边离搜索框还有 10（2026-12-14 截图验收：英文的「General」被搜索框盖住）
             var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 200, 280);
+            var smallest = TabsWidth(SmallestTabs.Size, SmallestTabs.Pad);
+            if (right - x - searchW - 16 - 10 < smallest)
+            {
+                searchW = Mathf.Max(160, right - x - 16 - 10 - smallest);
+            }
             right = SearchField(new Rect(right - searchW, 12, searchW, 40)) - 16;
         }
         else
@@ -628,8 +634,10 @@ internal sealed partial class SettingsWindow
         }
 
         // 标签页总览和分类页都显示（2026-12-14 用户先说总览上太挤、只在分类页显示，看过以后又让加回来，同时把设置向导挪进通用页腾出位置）
-        Tabs(new Rect(x, 8, right - x, 48));
+        Tabs(new Rect(x, 8, right - x - 10, 48));
     }
+
+    private static readonly (int Size, float Pad) SmallestTabs = (11, 6f);
 
     /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>
     private static float TabsWidth(int size, float pad)
@@ -646,7 +654,9 @@ internal sealed partial class SettingsWindow
     /// <summary>八个标签页：当前这一页白色粗体，下面一道带光的下划线（弹簧滑过去，颜色跟着这一类）；放不下时缩小字号、收紧留白。</summary>
     private void Tabs(Rect room)
     {
-        var (size, pad) = TabsWidth(14, 22) <= room.width ? (14, 22f) : TabsWidth(13, 14) <= room.width ? (13, 14f) : (12, 10f);
+        // 粗体正文只有 11、13、14、15 几档（12 会归到 13），所以最小一档用 11 号、留白收到 6
+        var (size, pad) = TabsWidth(14, 22) <= room.width ? (14, 22f) : TabsWidth(13, 14) <= room.width ? (13, 14f)
+            : TabsWidth(13, 8) <= room.width ? (13, 8f) : (SmallestTabs.Size, SmallestTabs.Pad);
         var current = _view == View.Home || Searching ? 0 : Array.IndexOf(Categories, _category) + 1;
         var x = room.x;
         var selected = Rect.zero;

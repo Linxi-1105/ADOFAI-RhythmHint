@@ -294,6 +294,7 @@
   "不显示 没有出现 消失 失效 报错": "not shown missing disappeared not working error",
   "运行状态中列出 Mod 当前的状态与原因。": "The Status section shows the mod's current state and the reason for it.",
   "遇到问题？": "Having a problem?",
+  "其余 {0} 项": "{0} more",
   "BPM 框": "BPM box",
   "样式": "Style",
   "显示下落面板": "Show falling panel",
