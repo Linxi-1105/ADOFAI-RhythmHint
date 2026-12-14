@@ -8,31 +8,35 @@
 //   <文件夹>/index.json      { "<id>": { "tier": "G12", "song": ..., ... }, ... }
 //   <文件夹>/levels/<id>.adofai
 // 用法：
+//   dotnet run tools/Difficulty.cs -- sequence <文件夹> <输出.csv>  导出 38 项特征、当前显示分和自动键数，供 difficulty-kernel.py 校准
 //   dotnet run tools/Difficulty.cs -- export <文件夹> <输出.csv>    导出每关的特征和 TUF 档位，拟合系数用
 //   dotnet run tools/Difficulty.cs -- hits <文件夹> <输出.json>      导出每关要按的砖（真实秒数、转角），试新特征用
 //   dotnet run tools/Difficulty.cs -- evaluate <文件夹>              用 Core 的估算跑一遍，按档位列出误差
-//       （模型就是用这批谱拟合的，这里是训练集误差，偏乐观；真实误差看 difficulty-fit.py 的交叉验证。
-//        和 difficulty-fit.py 打印的「全部数据拟合」误差一致，说明 C# 的特征和模型实现没有偏差）
+//       （模型就是用这批谱拟合的，这里是训练集误差，偏乐观；真实误差看 difficulty-kernel.py 的交叉验证。
+//        和 difficulty-kernel.py 的全量拟合误差一致，说明 C# 的特征和模型实现没有偏差）
 //   dotnet run tools/Difficulty.cs -- level <关卡.adofai>            估算一关并列出特征
 //   dotnet run tools/Difficulty.cs -- keys <文件夹>                  按档位列出 6K、8K 会改动多少（定自动选键数的默认分界用）
 
 using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using RhythmHint;
 using RhythmHint.Core;
 using RhythmHint.Reference;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("用法：dotnet run tools/Difficulty.cs -- export <文件夹> <输出.json> | evaluate <文件夹> | level <关卡.adofai>");
+    Console.Error.WriteLine("用法：dotnet run tools/Difficulty.cs -- sequence|export|hits <文件夹> <输出文件> | evaluate|keys <文件夹> | level <关卡.adofai>");
     return 2;
 }
 
 switch (args[0])
 {
+    case "sequence":
+        return ExportSequence(args[1], args.Length > 2 ? args[2] : "sequence.csv");
     case "export":
-        return Export(args[1], args.Length > 2 ? args[2] : "hits.json");
+        return Export(args[1], args.Length > 2 ? args[2] : "features.csv");
     case "hits":
         return ExportHits(args[1], args.Length > 2 ? args[2] : "hits.json");
     case "evaluate":
@@ -66,6 +70,39 @@ static IEnumerable<(string Id, string Tier, JObject Info, AdofaiLevel? Level, st
 
         yield return (id, tier, info, level, error);
     }
+}
+
+static int ExportSequence(string folder, string output)
+{
+    var lines = new List<string> { "id,actual,hits,score,keys," + string.Join(",", DifficultyEstimator.SequenceNames) };
+    var settings = new Settings();
+    foreach (var (id, tier, _, level, _) in Load(folder))
+    {
+        var actual = DifficultyTiers.Parse(tier);
+        if (level == null || level.Unsupported.Count > 0 || actual == 0)
+        {
+            continue;
+        }
+
+        var hits = level.Hits();
+        if (hits.Count < 20)
+        {
+            continue;
+        }
+
+        var result = DifficultyEstimator.Estimate(hits, level.PlaybackRate);
+        if (result.SequenceValues == null)
+        {
+            throw new InvalidDataException($"#{id} 未能使用时序模型，请检查输入和嵌入资源。");
+        }
+
+        lines.Add($"{id},{actual},{hits.Count},{result.Score:R},{settings.KeyCountFor(result.Tier).Keys},"
+            + string.Join(",", result.SequenceValues.Select(x => x.ToString("R", CultureInfo.InvariantCulture))));
+    }
+
+    File.WriteAllLines(output, lines);
+    Console.WriteLine($"导出 {lines.Count - 1} 张谱的时序特征 → {output}");
+    return 0;
 }
 
 static int Export(string folder, string output)
@@ -151,9 +188,9 @@ static int Evaluate(string folder)
         return 1;
     }
 
-    var errors = rows.Select(r => Math.Round(r.Score) - r.Actual).ToList();
+    var errors = rows.Select(r => (double)DifficultyTiers.Clamp((int)Math.Round(r.Score, MidpointRounding.AwayFromZero)) - r.Actual).ToList();
     Console.WriteLine($"能用 {rows.Count} 关；跳过 {string.Join("，", skipped.Select(kv => $"{kv.Key} {kv.Value}"))}");
-    Console.WriteLine("（训练集误差，偏乐观；应和 difficulty-fit.py 的「全部数据拟合」一致）");
+    Console.WriteLine("（训练集误差，偏乐观；应和 difficulty-kernel.py 的全量拟合一致）");
     Console.WriteLine($"平均差 {errors.Average(e => Math.Abs(e)):F2} 档；偏差 {errors.Average():+0.00;-0.00} 档");
     foreach (var within in new[] { 0, 1, 2, 3, 5, 8 })
     {
@@ -163,7 +200,7 @@ static int Evaluate(string folder)
     Console.WriteLine("各大档（实际 → 平均估算，平均差）：");
     foreach (var group in rows.GroupBy(r => r.Tier[0]).OrderBy(g => "PGU".IndexOf(g.Key)))
     {
-        Console.WriteLine($"  {group.Key}: {group.Count()} 关，平均差 {group.Average(r => Math.Abs(Math.Round(r.Score) - r.Actual)):F2}");
+        Console.WriteLine($"  {group.Key}: {group.Count()} 关，平均差 {group.Average(r => Math.Abs(DifficultyTiers.Clamp((int)Math.Round(r.Score, MidpointRounding.AwayFromZero)) - r.Actual)):F2}");
     }
 
     return 0;
@@ -260,7 +297,10 @@ static int Level(string path)
         Console.WriteLine($"离线时间可能不准：{string.Join("、", level.Unsupported)}");
     }
 
-    foreach (var (name, value) in estimate.Features.Named())
+    Console.WriteLine($"默认自动选键 {new Settings().KeyCountFor(estimate.Tier).Keys}K；模型：{(estimate.SequenceValues != null ? "时序" : "基础")}");
+    var named = estimate.SequenceValues == null ? estimate.Features.Named()
+        : DifficultyEstimator.SequenceNames.Zip(estimate.SequenceValues, (name, value) => (name, value));
+    foreach (var (name, value) in named)
     {
         Console.WriteLine($"  {name,-16} {value,10:F3}");
     }

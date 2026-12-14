@@ -8,9 +8,12 @@ public class KeyCountTests
     [Theory]
     [InlineData(0, 4, KeyCountReason.NoEstimate)]
     [InlineData(1, 4, KeyCountReason.Difficulty)]
-    [InlineData(20, 4, KeyCountReason.Difficulty)] // P20
+    [InlineData(19, 4, KeyCountReason.Difficulty)] // P19
+    [InlineData(20, 6, KeyCountReason.Difficulty)] // P20
     [InlineData(21, 6, KeyCountReason.Difficulty)] // G1
-    [InlineData(45, 6, KeyCountReason.Difficulty)] // U5
+    [InlineData(42, 6, KeyCountReason.Difficulty)] // U2
+    [InlineData(43, 8, KeyCountReason.Difficulty)] // U3
+    [InlineData(45, 8, KeyCountReason.Difficulty)] // U5
     [InlineData(46, 8, KeyCountReason.Difficulty)] // U6
     [InlineData(60, 8, KeyCountReason.Difficulty)]
     public void AutomaticByEstimatedDifficulty(int tier, int keys, KeyCountReason reason)
@@ -32,6 +35,29 @@ public class KeyCountTests
 
         Assert.All(new[] { 0, 1, 30, 60 }, tier => Assert.Equal(new KeyCountChoice(keys, KeyCountReason.Manual), s.KeyCountFor(tier)));
         Assert.False(s.KeyCountFor(50).FollowFile);
+    }
+
+    [Theory]
+    [InlineData(21, 46, 20, 43)]
+    [InlineData(21, 50, 21, 50)]
+    [InlineData(18, 46, 18, 46)]
+    [InlineData(61, 61, 61, 61)]
+    public void OnlyMigrateTheOldDefaultPairOnce(int six, int eight, int expectedSix, int expectedEight)
+    {
+        var settings = new Settings
+        {
+            DefaultsRevision = 3, SixKeysFromTier = six, EightKeysFromTier = eight,
+            ShowPerfectJudgments = false, AutoKeyCount = false, KeyCount = 6,
+        };
+        Assert.True(settings.MigrateDefaults());
+        Assert.Equal((expectedSix, expectedEight), (settings.SixKeysFromTier, settings.EightKeysFromTier));
+        Assert.False(settings.ShowPerfectJudgments);
+        Assert.False(settings.AutoKeyCount);
+        Assert.Equal(6, settings.KeyCount);
+        settings.SixKeysFromTier = 21;
+        settings.EightKeysFromTier = 46;
+        Assert.False(settings.MigrateDefaults());
+        Assert.Equal((21, 46), (settings.SixKeysFromTier, settings.EightKeysFromTier));
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-"""拟合难度估算模型，生成 src/RhythmHint.Core/DifficultyModel.g.cs。
+"""拟合基础回退模型（当前主模型见 difficulty-kernel.py），生成 src/RhythmHint.Core/DifficultyModel.g.cs。
 
 特征由 C# 的 Core 算（和游戏里同一份代码），这里只拟合：
     dotnet run tools/Difficulty.cs -- export <校准文件夹> features.csv

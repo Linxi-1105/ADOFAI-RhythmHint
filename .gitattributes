@@ -9,3 +9,4 @@
 *.ogg binary
 *.wav binary
 *.zip binary
+*.bin binary

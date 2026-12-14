@@ -90,7 +90,7 @@ On the Fingering page you can also:
 
 ## 6K / 8K
 
-Besides 4K (D F J K) there are 6K (S D F J K L) and 8K (A S D F J K L ;). By default the key count is chosen from the estimated difficulty: P tiers stay 4K, 6K from G1, 8K from U6. When a custom fingering is in use, it is shown with its own key count.
+Besides 4K (D F J K) there are 6K (S D F J K L) and 8K (A S D F J K L ;). By default the key count is chosen from the estimated difficulty: 4K for P1–P19, 6K for P20–U2, and 8K from U3. When a custom fingering is in use, it is shown with its own key count.
 
 - **Slow notes on the right index finger, medium ones alternating the two index fingers**, as easy to pick up as 4K
 - **Fast runs roll on one hand first**: from the outside in to the index finger, and only once every finger of that hand has played does the run move to the other hand, so short runs keep off the middle whenever they can. Two notes in 6K are **K J**, three **L K J**; long runs alternate whole hands: **L K J S D F** in 6K, **; L K J A S D F** in 8K
@@ -116,7 +116,7 @@ Once a file is in the folder there's nothing else to do: it's used automatically
 
 In a level, the left half of the BPM box shows a TUF-style difficulty tier (P1–U20) estimated only from the tiles you press in that level. It works for official levels and workshop charts alike.
 
-It's only an estimate, **not an official TUF rating**: most P-tier charts are within 1–2 tiers, G and U tiers are often 3–4 tiers off, and U-tier charts that need many keys tend to be rated too low. You can turn it off on the Appearance page. Method and accuracy: [difficulty estimate notes](docs/难度估算.md) (in Chinese).
+The mod estimates difficulty locally and distinguishes repetitive runs from fast passages with frequent rhythm changes. Across 748 charts grouped by song, the average error was about 2.1 tiers. Automatic key selection uses the same estimate even when you hide the badge under Appearance. TUF assigns its own ratings, and key limits or special timing rules can make them differ considerably. See the [difficulty notes](docs/难度估算.md) in Chinese.
 
 ## Installation
 

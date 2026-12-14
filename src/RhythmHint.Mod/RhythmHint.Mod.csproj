@@ -29,6 +29,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\RhythmHint.Core\DifficultyKernel.bin" LogicalName="RhythmHint.DifficultyKernel.bin" />
     <!-- Core 的源码直接编进本 DLL，游戏里只需要一个文件 -->
     <Compile Include="..\RhythmHint.Core\**\*.cs" Exclude="..\RhythmHint.Core\bin\**;..\RhythmHint.Core\obj\**" LinkBase="Core" />
   </ItemGroup>

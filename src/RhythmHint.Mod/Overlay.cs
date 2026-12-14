@@ -16,6 +16,7 @@ internal sealed class Overlay : MonoBehaviour
     private const double ExitAfterLastNote = 0.8;
 
     private readonly DisplayClock _clock = new();
+    private readonly DifficultyCache _difficulty = new();
     private readonly SmoothSongClock _smooth = new();
     private readonly PresenceAnimator _presence = new();
     private readonly KeyInput _keys = new();
@@ -563,8 +564,8 @@ internal sealed class Overlay : MonoBehaviour
     {
         try
         {
-            var difficulty = DifficultyEstimator.Estimate(hits, pitch);
-            Main.Mod.Logger.Log($"难度估算：{DifficultyTiers.Name(difficulty.Tier)}（{difficulty.Score:F1}，音高 {pitch:0.##}）");
+            var difficulty = _difficulty.Estimate(hits, pitch);
+            Main.Mod.Logger.Log($"难度估算：{DifficultyTiers.Name(difficulty.Tier)}（{difficulty.Score:F1}，音高 {pitch:0.##}，{(difficulty.SequenceValues != null ? "时序模型" : "基础模型")}）");
             return hits.Count > 1 ? difficulty.Tier : 0;
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ArithmeticException or IndexOutOfRangeException)

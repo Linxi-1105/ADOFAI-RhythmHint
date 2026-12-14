@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 namespace RhythmHint.Core;
 
@@ -7,7 +9,11 @@ namespace RhythmHint.Core;
 /// <param name="Tier">档位 1–60（P1…U20，见 <see cref="DifficultyTiers"/>）。</param>
 /// <param name="Score">没取整的分数，越大越难；离线校准用它算误差。</param>
 /// <param name="Features">估算用到的特征，调试和校准时看。</param>
-public readonly record struct DifficultyEstimate(int Tier, double Score, DifficultyFeatures Features);
+public readonly record struct DifficultyEstimate(int Tier, double Score, DifficultyFeatures Features)
+{
+    /// <summary>新模型的全部 38 项输入。为空时使用旧模型，例如短谱或资源不可用。</summary>
+    public double[]? SequenceValues { get; init; }
+}
 
 /// <summary>从一关要按的砖算出的特征（时间都按实际播放速度换算成真实秒数）。</summary>
 public sealed class DifficultyFeatures
@@ -46,7 +52,7 @@ public sealed class DifficultyFeatures
 /// 两种时间尺度的「负荷」（短的看爆发，长的看耐力）、节奏有多杂（快的地方的节奏花样、最难几段的节奏种类）、突然变速、
 /// 谱有多长、滚键组（要一口气滚过去的一串有多少、多长，对应 TUF 参考谱的 ROLLING / KEYCOUNT）。
 /// 只看密度的话，整齐的长连打会估高、节奏花和变速多的谱会估低，所以节奏复杂度很要紧（docs/难度估算.md）。
-/// 特征到档位用梯度提升树（DifficultyModel.g.cs），拿 TUF 已评级的谱面离线拟合（tools/difficulty-fit.py，谱面不进仓库），
+/// 共用 15 项特征再加上 23 项时序特征，用核岭回归估档。短谱和模型异常时保留原来的梯度提升树。
 /// 做法和误差见 docs/难度估算.md。
 /// </summary>
 public static class DifficultyEstimator
@@ -72,16 +78,51 @@ public static class DifficultyEstimator
     /// </summary>
     private const double MaxSeconds = 1099511627776;
 
+    /// <summary>校准表的列顺序，依次为共用特征和追加的时序特征。</summary>
+    public static IReadOnlyList<string> SequenceNames { get; } =
+        Array.AsReadOnly(DifficultyFeatures.Names.Concat(DifficultySequence.Extra).ToArray());
+
+    private static readonly Lazy<DifficultyKernel> Kernel = new(() =>
+    {
+        using var stream = typeof(DifficultyEstimator).Assembly.GetManifestResourceStream("RhythmHint.DifficultyKernel.bin")
+            ?? throw new InvalidDataException("缺少难度估算模型。");
+        return new DifficultyKernel(stream);
+    });
+
+    /// <summary>一个档位同时用于徽章、回放和自动选键。与玩家键数和排法无关。</summary>
     public static DifficultyEstimate Estimate(IReadOnlyList<TileHit> hits, double playbackRate = 1)
     {
-        var features = Measure(hits, playbackRate);
-        var score = hits.Count < 3 ? 1 : DifficultyModel.Predict(features.Values);
-        var tier = DifficultyTiers.Clamp((int)Math.Round(score, MidpointRounding.AwayFromZero));
-        return new DifficultyEstimate(tier, score, features);
+        var features = Measure(hits, playbackRate, out var times);
+        if (playbackRate > 0 && !double.IsInfinity(playbackRate))
+        {
+            try
+            {
+                var values = DifficultySequence.Measure(times, features);
+                if (values != null)
+                {
+                    var score = Kernel.Value.Score(values);
+                    return new DifficultyEstimate(Tier(score), score, features) { SequenceValues = values };
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or
+                ArithmeticException or InvalidOperationException or IndexOutOfRangeException)
+            {
+                // 新模型不可用时退回旧模型，自动选键不受资源错误影响。Overlay 会记下实际使用的模型。
+            }
+        }
+
+        var fallback = hits.Count < 3 ? 1 : DifficultyModel.Predict(features.Values);
+        return new DifficultyEstimate(Tier(fallback), fallback, features);
     }
 
-    public static DifficultyFeatures Measure(IReadOnlyList<TileHit> hits, double playbackRate = 1)
+    private static int Tier(double score) => DifficultyTiers.Clamp((int)Math.Round(score, MidpointRounding.AwayFromZero));
+
+    public static DifficultyFeatures Measure(IReadOnlyList<TileHit> hits, double playbackRate = 1) =>
+        Measure(hits, playbackRate, out _);
+
+    private static DifficultyFeatures Measure(IReadOnlyList<TileHit> hits, double playbackRate, out double[] t)
     {
+        t = hits.Count < 3 ? Array.Empty<double>() : new double[hits.Count];
         var values = new double[DifficultyFeatures.Names.Length];
         if (hits.Count < 3)
         {
@@ -90,7 +131,6 @@ public static class DifficultyEstimator
 
         var rate = playbackRate > 0 ? playbackRate : 1;
         var n = hits.Count;
-        var t = new double[n];
         var angles = new double[n];
         for (var i = 0; i < n; i++)
         {

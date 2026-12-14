@@ -301,11 +301,14 @@ public sealed partial class Settings
 
     /// <summary>
     /// 自动选键数时，估算难度从这一档（1–60，P1…U20；61 是不用）起用 6K、8K。到 8K 的起点用 8K，到 6K 的起点用 6K，再低用 4K。
-    /// 默认 G1、U6：825 张 TUF 校准谱上 P 档 6K 一个音都不改，G 档起改 4–12% 的音；U6 起 8K 比 6K 同一根手指隔不到 R 又按的明显再少（docs/开发说明.md）。
+    /// 默认从 P20 使用 6K，从 U3 使用 8K。
     /// </summary>
-    public int SixKeysFromTier = 21;
+    private const int DefaultSixKeysFromTier = 20; // P20
+    private const int DefaultEightKeysFromTier = 43; // U3
 
-    public int EightKeysFromTier = 46;
+    public int SixKeysFromTier = DefaultSixKeysFromTier;
+
+    public int EightKeysFromTier = DefaultEightKeysFromTier;
 
     // 以下不是 public 字段，不存进设置文件
 
@@ -340,6 +343,7 @@ public sealed partial class Settings
     /// 默认值改过时，把老设置文件里的旧默认换成新默认，每次改动只换一次（之后玩家自己调的不动）。返回有没有改。
     /// 2：主手重置间隔默认 165 → 130 ms，还是 165 的换成 130。（1 是 1.3.0 测试版里已删掉的拍点交替用过的，跳过）
     /// 3：显示完美判定默认关 → 开（2026-12-08 用户），还是关的换成开。
+    /// 4：仅将整对旧默认 G1、U6 换成 P20、U3。改过任意一条分界的保留原设置。
     /// </summary>
     public bool MigrateDefaults()
     {
@@ -350,7 +354,7 @@ public sealed partial class Settings
             OuterRoll = true;
         }
 
-        if (DefaultsRevision >= 3)
+        if (DefaultsRevision >= 4)
         {
             return migratedRoll;
         }
@@ -366,8 +370,18 @@ public sealed partial class Settings
             AutoKeyCount = false;
         }
 
-        ShowPerfectJudgments = true;
-        DefaultsRevision = 3;
+        if (DefaultsRevision < 3)
+        {
+            ShowPerfectJudgments = true;
+        }
+
+        if (SixKeysFromTier == 21 && EightKeysFromTier == 46)
+        {
+            SixKeysFromTier = DefaultSixKeysFromTier;
+            EightKeysFromTier = DefaultEightKeysFromTier;
+        }
+
+        DefaultsRevision = 4;
         return true;
     }
 
