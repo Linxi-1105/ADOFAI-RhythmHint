@@ -123,6 +123,96 @@ public class ReplayTests
     }
 
     [Fact]
+    public void HoldEndJudgmentIsLinkedToTheReleaseWhenLoading()
+    {
+        // 2026-12-14 查 Light Years Away：长按砖结尾的判定和松开同一时刻，以前录制只对按下，读进来时补上
+        var recording = new ReplayRecording { Result = "won" };
+        recording.Keys.Add(new ReplayKey { T = 1.0, Down = true, Label = "J" });
+        recording.Keys.Add(new ReplayKey { T = 2.0, Down = false, Label = "J" });
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, KeyIndex = 0, Margin = "XPerfect", Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 2, T = 2.0, KeyIndex = -1, Margin = "PerfectPlus", Ms = 40, Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 3, T = 2.0, KeyIndex = -1, Margin = "Midspin", Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 4, T = 2.5, KeyIndex = -1, Margin = "FailMiss", Ms = 90, Advanced = true });
+
+        var loaded = ReplayRecording.FromJson(recording.ToJson());
+
+        Assert.Equal(new[] { 0, 1, -1, -1 }, loaded.Hits.Select(h => h.KeyIndex));
+        var analysis = new ReplayAnalysis(loaded);
+        var release = analysis.Presses.Single(p => p.Floor == 2);
+        Assert.True(release.Release);
+        Assert.False(release.Timed);
+        Assert.Equal("J", release.Key);
+    }
+
+    [Fact]
+    public void AutomaticAdvancesAreNotPressesAndMissesStayOutOfTheTimingStats()
+    {
+        // 自动砖：游戏照常给快慢判定，但没有按键；不死模式下的漏按：没有按键，偏差是星球越过砖的时刻
+        var recording = new ReplayRecording { Result = "won" };
+        recording.Keys.Add(new ReplayKey { T = 1.0, Down = true, Label = "D" });
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, KeyIndex = 0, Margin = "XPerfect", Ms = 10, Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 2, T = 1.5, KeyIndex = -1, Margin = "XPerfect", Ms = 0, Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 3, T = 2.0, KeyIndex = -1, Margin = "FailMiss", Ms = 95, Advanced = true });
+
+        var analysis = new ReplayAnalysis(recording);
+
+        Assert.Equal(new[] { 1, 3 }, analysis.Presses.Select(p => p.Floor));
+        Assert.Equal(1, analysis.StatCount);
+        Assert.Equal(10, analysis.Mean, 6);
+        Assert.Equal(1, analysis.Histogram(10, 60).Sum());
+        Assert.Contains(analysis.Mistakes, p => p.Floor == 3);
+    }
+
+    [Fact]
+    public void FirstKeySkipsKeysPressedBeforeArrivingOnAnAutoTile()
+    {
+        // 第 2、3 块是自动砖：其间按的键游戏不理。从第 3 块重开时，这些键不能在重开后补进去
+        var recording = new ReplayRecording { Result = "won" };
+        recording.Keys.Add(new ReplayKey { T = 1.0, Down = true, Label = "D" });
+        recording.Keys.Add(new ReplayKey { T = 1.1, Down = false, Label = "D" });
+        recording.Keys.Add(new ReplayKey { T = 1.6, Down = true, Label = "J" });
+        recording.Keys.Add(new ReplayKey { T = 1.7, Down = false, Label = "J" });
+        recording.Keys.Add(new ReplayKey { T = 3.0, Down = true, Label = "D" });
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, KeyIndex = 0, Margin = "XPerfect", Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 2, T = 2.0, KeyIndex = -1, Margin = "XPerfect", Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 3, T = 2.5, KeyIndex = -1, Margin = "XPerfect", Advanced = true });
+        recording.Hits.Add(new ReplayHit { Floor = 4, T = 3.0, KeyIndex = 4, Margin = "XPerfect", Advanced = true });
+
+        Assert.Equal(4, ReplayPlan.FirstKeyFrom(recording, 3));
+    }
+
+    [Fact]
+    public void SeekFloorSkipsTilesThatCannotBeRestartPoints()
+    {
+        var recording = new ReplayRecording { Result = "won" };
+        for (var floor = 1; floor <= 5; floor++)
+        {
+            recording.Hits.Add(new ReplayHit { Floor = floor, T = floor, KeyIndex = -1, Margin = "XPerfect", Advanced = true });
+        }
+
+        Assert.Equal(4, ReplayPlan.SeekFloor(recording, 4.5));
+        Assert.Equal(3, ReplayPlan.SeekFloor(recording, 4.5, canStart: floor => floor != 4));
+    }
+
+    [Fact]
+    public void KeylessHitsOnlyNeedToArriveWhenComparing()
+    {
+        // 自动砖、漏按的时刻按帧算，重演时差几毫秒到几十毫秒；只看星球到没到这块砖
+        var recorded = new[]
+        {
+            new ReplayHit { Floor = 1, T = 1.0, KeyIndex = 0, Margin = "XPerfect", Ms = 5, Advanced = true },
+            new ReplayHit { Floor = 2, T = 1.5, KeyIndex = -1, Margin = "FailMiss", Ms = 150, Advanced = true },
+        };
+        var replayed = new[]
+        {
+            new ReplayHit { Floor = 1, T = 1.0, Margin = "XPerfect", Ms = 5, Advanced = true },
+            new ReplayHit { Floor = 2, T = 1.45, Margin = "FailMiss", Ms = 100, Advanced = true },
+        };
+
+        Assert.Null(ReplayPlan.FirstMismatch(recorded, replayed, 0));
+    }
+
+    [Fact]
     public void FirstKeyFromStartIsZero() => Assert.Equal(0, ReplayPlan.FirstKeyFrom(Sample(), 0));
 
     [Fact]

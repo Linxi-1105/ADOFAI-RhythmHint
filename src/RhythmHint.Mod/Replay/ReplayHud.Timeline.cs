@@ -157,7 +157,7 @@ internal sealed partial class ReplayHud
                 bad++;
             }
 
-            if (Math.Abs(press.Ms) <= ReplayAnalysis.StatRange)
+            if (press.Timed && Math.Abs(press.Ms) <= ReplayAnalysis.StatRange)
             {
                 sum += press.Ms;
                 count++;

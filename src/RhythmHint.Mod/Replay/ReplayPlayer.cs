@@ -211,7 +211,7 @@ internal static class ReplayPlayer
         if (startAt is double at)
         {
             _arrive = at;
-            RestartAt(ReplayPlan.SeekFloor(recording, at), at, RestartReason.Start);
+            RestartAt(ReplayPlan.SeekFloor(recording, at, canStart: ReplayApi.CanRestartAt), at, RestartReason.Start);
             return;
         }
 
@@ -232,7 +232,7 @@ internal static class ReplayPlayer
 
         var target = Math.Max(0, Math.Min(songTime, Recording.EndT));
         _arrive = pauseThere ? target : null;
-        RestartAt(ReplayPlan.SeekFloor(Recording, target), target, RestartReason.Seek);
+        RestartAt(ReplayPlan.SeekFloor(Recording, target, canStart: ReplayApi.CanRestartAt), target, RestartReason.Seek);
     }
 
     /// <summary>重开完成后要播到并暂停的歌曲时间（见 <see cref="SeekTo"/>）。</summary>
@@ -251,7 +251,7 @@ internal static class ReplayPlayer
 
         Speed = speed;
         var now = Now;
-        RestartAt(ReplayPlan.SeekFloor(Recording, now), now, RestartReason.Speed);
+        RestartAt(ReplayPlan.SeekFloor(Recording, now, canStart: ReplayApi.CanRestartAt), now, RestartReason.Speed);
     }
 
     /// <summary>
@@ -588,7 +588,7 @@ internal static class ReplayPlayer
 
         _realignFloor = miss.Floor;
         var target = Math.Max(0, miss.T - 0.05);
-        var from = ReplayPlan.SeekFloor(recording, target);
+        var from = ReplayPlan.SeekFloor(recording, target, canStart: ReplayApi.CanRestartAt);
         Main.Mod.Logger.Warning($"回放：重演死在第 {floor} 块（{ReplayApi.SongPosition():0.###} 秒），录制没有死在这里；第一处对不上：{ReplayPlan.ExplainMismatch(miss, ReplayRecorder.Replayed)}。"
             + $"注入 {_cursor - _firstKey} 个按键事件、游戏收到 {ReplayRecorder.ReplayedKeyCount} 个，按录制结果判定 {_forcedCount} 下；从第 {from} 块重开对齐");
         RestartAt(from, target, RestartReason.Realign);
@@ -656,10 +656,7 @@ internal static class ReplayPlayer
             }
 
             ReplayApi.EnqueueKey(tick, key.Down, key.Key, key.Label);
-            if (key.Down)
-            {
-                _expectations?.Injected(tick, _cursor);
-            }
+            _expectations?.Injected(tick, _cursor); // 松开也记：长按砖结尾判的是松开，倍速时也按录制的判定
 
             _cursor++;
         }

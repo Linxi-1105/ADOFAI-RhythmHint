@@ -11,7 +11,8 @@ public static class ReplayPlan
     /// <summary>
     /// 从第 startFloor 块砖重开时，第一个要注入的按键序号。星球重开后已经站在 startFloor 上，
     /// 原来让星球落到这块砖的那一下（和它之前的所有按键）不能再送进去，否则会被当成下一块砖的「太快」。
-    /// 从录制起点开始时是 0。
+    /// 星球落到这块砖之前按的也不送：落到这块砖的是自动砖、中旋这类星球自己前进的时，前面几块砖上按的键（游戏不理）
+    /// 原来会在重开后一起送进去（2026-12-14 用户：要考虑自动砖这些特殊砖）。从录制起点开始时是 0。
     /// </summary>
     public static int FirstKeyFrom(ReplayRecording recording, int startFloor)
     {
@@ -21,23 +22,32 @@ public static class ReplayPlan
         }
 
         var last = -1;
+        var arrival = double.NegativeInfinity;
         foreach (var hit in recording.Hits)
         {
-            if (hit.Advanced && hit.Floor <= startFloor && hit.KeyIndex > last)
+            if (!hit.Advanced || hit.Floor > startFloor)
             {
-                last = hit.KeyIndex;
+                continue;
+            }
+
+            last = Math.Max(last, hit.KeyIndex);
+            arrival = Math.Max(arrival, hit.T);
+        }
+
+        var keys = recording.Keys;
+        var skip = 0;
+        if (last >= 0)
+        {
+            // 同一时刻按下的几个键（双押砖、伪双押）一起跳过，松开不跳：之后的松开还要送进去，长按才会照原样结束
+            skip = last + 1;
+            var t = keys[last].T;
+            while (skip < keys.Count && keys[skip].Down && keys[skip].T <= t)
+            {
+                skip++;
             }
         }
 
-        if (last < 0)
-        {
-            return 0;
-        }
-
-        // 同一时刻按下的几个键（双押砖、伪双押）一起跳过，松开不跳：之后的松开还要送进去，长按才会照原样结束
-        var skip = last + 1;
-        var t = recording.Keys[last].T;
-        while (skip < recording.Keys.Count && recording.Keys[skip].Down && recording.Keys[skip].T <= t)
+        while (skip < keys.Count && keys[skip].T <= arrival)
         {
             skip++;
         }
@@ -63,8 +73,10 @@ public static class ReplayPlan
     /// <summary>
     /// 往回跳到某个歌曲时间时，从哪块砖重开：取在这个时间之前、离它至少 lead 秒的最后一块被打到的砖
     /// （游戏从检查点开始还会先放几拍预备，所以不用再往前多留）。找不到时从录制起点开始。
+    /// canStart 给出时只从它认可的砖重开（自由区、中旋、长按这类砖上重开，游戏的开局对不上录制，见 ReplayApi.CanRestartAt），
+    /// 不认可的往前找。
     /// </summary>
-    public static int SeekFloor(ReplayRecording recording, double songTime, double lead = 0.0)
+    public static int SeekFloor(ReplayRecording recording, double songTime, double lead = 0.0, Func<int, bool>? canStart = null)
     {
         var floor = recording.StartFloor;
         foreach (var hit in recording.Hits)
@@ -79,7 +91,10 @@ public static class ReplayPlan
                 break;
             }
 
-            floor = Math.Max(floor, hit.Floor);
+            if (hit.Floor > floor && (canStart == null || canStart(hit.Floor)))
+            {
+                floor = hit.Floor;
+            }
         }
 
         return floor;
@@ -108,7 +123,8 @@ public static class ReplayPlan
                 continue;
             }
 
-            if (got.TryGetValue(want.Floor, out var hit) && Math.Abs(hit.Ms - want.Ms) <= toleranceMs)
+            // 没有按键的（自动砖、不死模式下的漏按）只看星球到没到这块砖：它的时刻是星球按帧走到哪里算的，不是按键时间戳，帧率不同会差几毫秒到几十毫秒
+            if (got.TryGetValue(want.Floor, out var hit) && (want.KeyIndex < 0 || Math.Abs(hit.Ms - want.Ms) <= toleranceMs))
             {
                 continue;
             }

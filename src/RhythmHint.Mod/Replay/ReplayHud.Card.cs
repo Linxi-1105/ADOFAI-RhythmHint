@@ -201,7 +201,7 @@ internal sealed partial class ReplayHud
             WindowSkin.Fill(new Rect(r.x, r.y + S(7), S(3), r.height - S(14)), color, S(1.5f));
         }
 
-        var key = press.Key.Length > 0 ? press.Key : "?";
+        var key = press.Key.Length > 0 ? press.Key : "—"; // 不死模式下的漏按没有按键
         var capSize = Font(12);
         var capW = Mathf.Max(S(26), MeasureText(key, capSize, WindowSkin.Face.Mono, true).x + S(12));
         var cap = new Rect(r.x + S(10), r.center.y - S(11), capW, S(22));
@@ -214,6 +214,11 @@ internal sealed partial class ReplayHud
         var pill = new Rect(r.xMax - S(8) - pillW, r.center.y - S(10), pillW, S(20));
         WindowSkin.Fill(pill, new Color(color.r, color.g, color.b, 0.16f), S(10));
         MidText(pill, judgment, pillSize, color, anchor: TextAnchor.MiddleCenter);
+
+        if (press.Key.Length == 0)
+        {
+            return; // 不死模式下的漏按：没有按下，不写偏差（它只是星球越过砖的时刻）
+        }
 
         // 数字和「毫秒」字形的下边对齐，两者合起来按字形实际高度在行里居中
         var value = Signed(press.Ms, 0);

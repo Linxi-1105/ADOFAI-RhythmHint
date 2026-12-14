@@ -30,9 +30,9 @@ internal static class ReplayLaneMarks
                 break;
             }
 
-            if (press.Ghost)
+            if (!press.Timed)
             {
-                continue;
+                continue; // 没打中砖的、长按结尾的松开、漏按（没有按下）都不在判定线旁标偏差
             }
 
             // 同一块砖上的第几下（双押砖按几下就对应几条轨道）

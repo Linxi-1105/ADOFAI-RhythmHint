@@ -4,7 +4,10 @@ using System.Linq;
 
 namespace RhythmHint.Core;
 
-/// <summary>回放里玩家按出来的一下（自动砖、中旋这些不是玩家按的不算）。</summary>
+/// <summary>
+/// 回放里玩家的一下：按下（或长按结尾的松开，<see cref="Release"/>），以及不死模式下的漏按（没有按键）。
+/// 自动砖、中旋这类星球自己前进的不算（2026-12-14 用户：要考虑游戏里各种特殊砖）。
+/// </summary>
 /// <param name="Index">在 <see cref="ReplayAnalysis.Presses"/> 里的序号。</param>
 /// <param name="T">按下时的歌曲时间（秒）。</param>
 /// <param name="Ms">偏差（毫秒，正值偏慢）。</param>
@@ -18,6 +21,15 @@ public sealed record ReplayPress(int Index, double T, double Ms, Judgment Judgme
     public bool Ghost => !Advanced;
 
     public int Severity => JudgmentRules.Severity(Judgment);
+
+    /// <summary>长按砖结尾判的松开（不是按下）。</summary>
+    public bool Release { get; init; }
+
+    /// <summary>
+    /// 有真实按下时刻、偏差可以算进平均和分布的：打中了砖、不是长按结尾的松开、不是漏按和过载
+    /// （漏按没有按下，「偏差」是星球越过砖的时刻；过载的那一下不是打砖的时机）。
+    /// </summary>
+    public bool Timed => Advanced && !Release && Judgment is not (Judgment.Miss or Judgment.Overload);
 }
 
 /// <summary>一个键的统计。</summary>
@@ -25,7 +37,7 @@ public sealed record ReplayKeyStat(string Key, int Presses, int Hits, double Mea
 
 /// <summary>
 /// 回放的统计（右侧卡片、进度条曲线、本局总结用）。只看录下来的数据，算一次。
-/// 偏差的平均和稳定度（标准差）只算打中砖、偏差在 ±100 毫秒内的，离谱的几下不把平均拉偏。
+/// 偏差的平均和稳定度（标准差）只算有真实按下时刻的（<see cref="ReplayPress.Timed"/>）、偏差在 ±100 毫秒内的，离谱的几下不把平均拉偏。
 /// </summary>
 public sealed class ReplayAnalysis
 {
@@ -47,11 +59,19 @@ public sealed class ReplayAnalysis
                 continue;
             }
 
-            var key = hit.KeyIndex >= 0 && hit.KeyIndex < recording.Keys.Count ? recording.Keys[hit.KeyIndex].Label : string.Empty;
-            _presses.Add(new ReplayPress(_presses.Count, hit.T, hit.Ms, judgment, hit.Floor, key, hit.Advanced));
+            var linked = hit.KeyIndex >= 0 && hit.KeyIndex < recording.Keys.Count ? recording.Keys[hit.KeyIndex] : null;
+            if (linked == null && judgment is not (Judgment.Miss or Judgment.Overload))
+            {
+                continue; // 没有对应按键的普通判定：自动砖等星球自己前进的，不是玩家按的
+            }
+
+            _presses.Add(new ReplayPress(_presses.Count, hit.T, hit.Ms, judgment, hit.Floor, linked?.Label ?? string.Empty, hit.Advanced)
+            {
+                Release = linked is { Down: false },
+            });
         }
 
-        var stat = _presses.Where(p => p.Advanced && Math.Abs(p.Ms) <= StatRange).Select(p => p.Ms).ToList();
+        var stat = _presses.Where(p => p.Timed && Math.Abs(p.Ms) <= StatRange).Select(p => p.Ms).ToList();
         StatCount = stat.Count;
         Mean = stat.Count > 0 ? stat.Average() : 0;
         Spread = stat.Count > 1 ? Math.Sqrt(stat.Sum(v => (v - Mean) * (v - Mean)) / stat.Count) : 0;
@@ -99,7 +119,7 @@ public sealed class ReplayAnalysis
 
     /// <summary>偏差最大的几下（按偏差大小选，按时间先后排）。</summary>
     public IReadOnlyList<ReplayPress> Worst(int count) =>
-        _presses.Where(p => p.Advanced).OrderByDescending(p => Math.Abs(p.Ms)).Take(count).OrderBy(p => p.T).ToList();
+        _presses.Where(p => p.Timed).OrderByDescending(p => Math.Abs(p.Ms)).Take(count).OrderBy(p => p.T).ToList();
 
     /// <summary>偏差分布：bins 个格子，覆盖 ±range 毫秒，范围外的算进两端。</summary>
     public int[] Histogram(int bins, double range)
@@ -107,7 +127,7 @@ public sealed class ReplayAnalysis
         var result = new int[bins];
         foreach (var press in _presses)
         {
-            if (!press.Advanced)
+            if (!press.Timed)
             {
                 continue;
             }
@@ -122,7 +142,7 @@ public sealed class ReplayAnalysis
     /// <summary>进度条上的偏差曲线：每一下前后各 halfWindow 下的滑动平均（只取 ±60 毫秒内的）。</summary>
     public IReadOnlyList<(double T, double Mean)> Curve(int halfWindow = 12)
     {
-        var hits = _presses.Where(p => p.Advanced).ToList();
+        var hits = _presses.Where(p => p.Timed).ToList();
         var result = new List<(double, double)>(hits.Count);
         for (var i = 0; i < hits.Count; i++)
         {
@@ -222,7 +242,7 @@ public sealed class ReplayAnalysis
         {
             var key = pair.Key;
             var count = pair.Value;
-            var hits = presses.Where(p => p.Key == key && p.Advanced && Math.Abs(p.Ms) <= StatRange).Select(p => p.Ms).ToList();
+            var hits = presses.Where(p => p.Key == key && p.Timed && Math.Abs(p.Ms) <= StatRange).Select(p => p.Ms).ToList();
             var mean = hits.Count > 0 ? hits.Average() : 0;
             var spread = hits.Count > 1 ? Math.Sqrt(hits.Sum(v => (v - mean) * (v - mean)) / hits.Count) : 0;
             result.Add(new ReplayKeyStat(key, count, hits.Count, mean, spread));

@@ -23,6 +23,11 @@ internal static class ReplayRecorder
 
     private static long _lastDownTick;
 
+    // 最近一次松开（长按砖结尾判的是松开那一下，判定要对到它上面，见 ReplayRecording.LinkReleases）
+    private static int _lastUpIndex = -1;
+
+    private static long _lastUpTick;
+
     /// <summary>正在录的这一局（平时）；回放中是 null。</summary>
     public static ReplayRecording? Current { get; private set; }
 
@@ -55,7 +60,7 @@ internal static class ReplayRecorder
         _run = ++_runs;
         Current = recording;
         _pending = null;
-        _lastDownIndex = -1;
+        _lastDownIndex = _lastUpIndex = -1;
     }
 
     public static void BeginReplaySegment()
@@ -64,7 +69,7 @@ internal static class ReplayRecorder
         Replayed.Clear();
         ReplayedKeys.Clear();
         _pending = null;
-        _lastDownIndex = -1;
+        _lastDownIndex = _lastUpIndex = -1;
     }
 
     public static void OnKeyInputs(long eventTick)
@@ -99,6 +104,11 @@ internal static class ReplayRecorder
                 _lastDownIndex = keys.Count;
                 _lastDownTick = tick;
             }
+            else
+            {
+                _lastUpIndex = keys.Count;
+                _lastUpTick = tick;
+            }
 
             keys.Add(new ReplayKey { T = t, Down = down, Key = key, Label = label });
         }
@@ -128,7 +138,8 @@ internal static class ReplayRecorder
             Floor = floor.seqID + 1,
             T = t,
             Ms = ms,
-            KeyIndex = hitTick is long ht && ht == _lastDownTick ? _lastDownIndex : -1,
+            // 和这一时刻的按下对上；长按砖结尾判的是松开，对到松开上；都不是的（自动砖等星球自己前进的、不死模式下的漏按）为 -1
+            KeyIndex = hitTick is not long ht ? -1 : ht == _lastDownTick ? _lastDownIndex : ht == _lastUpTick ? _lastUpIndex : -1,
         };
     }
 

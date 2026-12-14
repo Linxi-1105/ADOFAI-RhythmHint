@@ -137,9 +137,44 @@ public sealed class ReplayRecording
         }
 
         value.RemoveKeys(key => IsPauseKey(key.Label)); // 之前录下的回放里有暂停键，读进来时去掉
+        value.LinkReleases();
         value.NoFail |= SurvivedAMiss(value);
         return value;
     }
+
+    /// <summary>
+    /// 长按砖结尾的判定按的是松开那一下（2026-12-14 查 Light Years Away 的回放：17 下没有对应按键的判定都在长按结尾，和某个键的松开同一时刻）。
+    /// 以前录制只把判定和按下对上（<see cref="ReplayHit.KeyIndex"/>），读进来时把这样的判定对到同一时刻的按键事件上（先找松开）。
+    /// 漏按、过载、中旋这类本来就没有按键的不动；之后还对不上的是自动前进（自动砖等，见 <see cref="ReplayAnalysis"/>）。
+    /// </summary>
+    public void LinkReleases()
+    {
+        foreach (var hit in Hits)
+        {
+            if (hit.KeyIndex >= 0 || JudgmentRules.FromGameName(hit.Margin) is null or Judgment.Miss or Judgment.Overload)
+            {
+                continue;
+            }
+
+            var found = -1;
+            for (var i = 0; i < Keys.Count && Keys[i].T <= hit.T + SameMoment; i++)
+            {
+                if (Math.Abs(Keys[i].T - hit.T) <= SameMoment)
+                {
+                    found = i;
+                    if (!Keys[i].Down)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            hit.KeyIndex = found;
+        }
+    }
+
+    /// <summary>按键事件和判定算同一时刻的误差（秒）：两者由同一个时间戳、同一帧的时间起点换算而来，实际相同。</summary>
+    private const double SameMoment = 1e-6;
 
     /// <summary>
     /// 漏按、过载（FailMiss、FailOverload）了却没有死在这一局：录的时候一定开着不死模式（没开时漏按就死，只有少数安全砖例外，那样的局也没有死，照不死模式重演结果一样）。

@@ -692,6 +692,25 @@ internal static class ReplayApi
         return floors[floor].transform.position;
     }
 
+    /// <summary>
+    /// 回放跳转、对齐时能不能从这块砖重开（2026-12-14 用户：要考虑游戏里各种特殊砖）。不从这几种砖重开，往前找：
+    /// 自由区里的砖（freeroam，星球自由走、按方向落砖，不按轨道）、中旋砖（midSpin，星球一经过就自己转过去）、长按砖（holdLength ≥ 0：
+    /// 从长按上开始时游戏另有处理（scrPlayer.HitHoldFloorsIfStartedAtHold、SwitchChosen 里检查点就在这块砖时不判长按），
+    /// 而回放重开时把落到这块砖的那一下按下跳过了，录制里之后的松开对不上）。读不到砖时不拦。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CanRestartAt(int floor)
+    {
+        var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
+        if (floors == null || floor < 0 || floor >= floors.Count || floors[floor] == null)
+        {
+            return true;
+        }
+
+        var f = floors[floor];
+        return !f.freeroam && !f.midSpin && f.holdLength < 0;
+    }
+
     /// <summary>两颗星球现在的世界坐标（第一位玩家），日志对照砖块位置用；读不到时 null。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static (UnityEngine.Vector3 Red, UnityEngine.Vector3 Blue)? PlanetPositions()

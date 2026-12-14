@@ -76,10 +76,13 @@ public class ReplayAnalysisTests
     [Fact]
     public void GroupsNearSimultaneousPresses()
     {
+        // 没有按键的判定是自动砖这类星球自己前进的，不算一下（2026-12-14），这里每一下都给上按键
         var recording = new ReplayRecording();
-        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.000, Ms = 1, Margin = "Perfect", Advanced = true });
-        recording.Hits.Add(new ReplayHit { Floor = 2, T = 1.019, Ms = 8, Margin = "Perfect", Advanced = true });
-        recording.Hits.Add(new ReplayHit { Floor = 3, T = 1.300, Ms = 0, Margin = "Perfect", Advanced = true });
+        foreach (var (floor, t, ms) in new[] { (1, 1.000, 1), (2, 1.019, 8), (3, 1.300, 0) })
+        {
+            recording.Keys.Add(new ReplayKey { T = t, Down = true, Label = "J" });
+            recording.Hits.Add(new ReplayHit { Floor = floor, T = t, Ms = ms, Margin = "Perfect", Advanced = true, KeyIndex = recording.Keys.Count - 1 });
+        }
         var analysis = new ReplayAnalysis(recording);
         Assert.Equal(2, analysis.GroupAt(1).Count);
         Assert.Single(analysis.GroupAt(2));

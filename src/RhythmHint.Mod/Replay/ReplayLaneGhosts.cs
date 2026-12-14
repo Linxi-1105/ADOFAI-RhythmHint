@@ -349,11 +349,17 @@ internal static class ReplayLaneGhosts
         var pitch = recording.Pitch > 0 ? recording.Pitch : 1;
         var lastFloor = -1;
         var order = 0;
+        var skipped = new HashSet<int>(); // 不死模式下漏按的砖：没有按下，照漏打画
         foreach (var press in analysis.Presses)
         {
-            if (press.Ghost)
+            if (!press.Timed)
             {
-                continue;
+                if (press.Advanced && press.Key.Length == 0)
+                {
+                    skipped.Add(press.Floor);
+                }
+
+                continue; // 没打中砖的、长按结尾的松开、漏按都不是落在音符上的按下
             }
 
             order = press.Floor == lastFloor ? order + 1 : 0; // 同一块砖上的第几下（双押砖按几下对应几条轨道）
@@ -389,7 +395,8 @@ internal static class ReplayLaneGhosts
         for (var i = 0; i < notes.Count; i++)
         {
             var tile = notes[i].TileIndex;
-            if (actual[i].Count == 0 && tile > recording.StartFloor && tile <= recording.EndFloor + 1 && recording.Result.StartsWith("died", StringComparison.Ordinal))
+            if (actual[i].Count == 0 && (skipped.Contains(tile)
+                || (tile > recording.StartFloor && tile <= recording.EndFloor + 1 && recording.Result.StartsWith("died", StringComparison.Ordinal))))
             {
                 actual[i].Missed = true;
             }
