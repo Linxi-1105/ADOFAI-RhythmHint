@@ -271,9 +271,9 @@ internal sealed partial class ReplayHud
 
     // ---------------- 本局总结 ----------------
 
+    /// <summary>本局总结（透明度由调用方给：弹出时淡入）。</summary>
     private void DrawSummary(Rect area, ReplayRecording recording, ReplayAnalysis analysis)
     {
-        WindowSkin.Alpha = 1;
         WindowSkin.Fill(area, new Color(0, 0, 0, 0.45f));
         var w = S(580);
         var h = S(372);

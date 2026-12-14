@@ -147,6 +147,18 @@ internal static class ReplayPlayer
     /// <summary>播到录制的结尾（死亡、通关、退出的地方）了，或者重演在半路断了（见 <see cref="Interrupted"/>）。</summary>
     public static bool Ended { get; private set; }
 
+    /// <summary>死亡后最多等游戏的死亡动画这么久再弹本局总结（游戏进不了死亡画面时不一直等）。</summary>
+    private const float DeathAnimationMax = 3f;
+
+    private static float _endedAt;
+
+    /// <summary>
+    /// 本局总结可以弹出了：死亡时等游戏的死亡动画（星球炸开）放完、进到死亡画面（Fail2）再弹，最多等 <see cref="DeathAnimationMax"/> 秒
+    /// （2026-12-14 用户：死亡的时候最好看到死亡动画再跳总结）；通关、播到录制结尾马上弹。
+    /// </summary>
+    public static bool SummaryReady => Ended
+        && (EndState != "Fail" || ReplayApi.State() != "Fail" || UnityEngine.Time.unscaledTime - _endedAt > DeathAnimationMax);
+
     /// <summary>停下时游戏的状态（Fail、Fail2、Won；播到录制结尾自己停住时是 end）。</summary>
     public static string EndState { get; private set; } = string.Empty;
 
@@ -621,6 +633,7 @@ internal static class ReplayPlayer
     {
         Ended = true;
         EndState = state;
+        _endedAt = UnityEngine.Time.unscaledTime;
         EndFloor = ReplayApi.CurrentFloor();
         EndTime = ReplayApi.SongPosition();
         var recording = Recording!;

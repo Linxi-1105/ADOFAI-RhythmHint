@@ -319,7 +319,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
         WindowSkin.Alpha = 1;
 
-        if (ReplayPlayer.Ended)
+        if (ReplayPlayer.SummaryReady)
         {
             _cardShield?.Cover(null);
         }
@@ -335,11 +335,18 @@ internal sealed partial class ReplayHud : MonoBehaviour
             WindowSkin.Alpha = 1;
         }
 
-        if (ReplayPlayer.Ended)
+        _summarySince = ReplayPlayer.SummaryReady ? (_summarySince < 0 ? Time.unscaledTime : _summarySince) : -1;
+        if (_summarySince >= 0)
         {
+            // 死亡动画放完才弹出，淡入 0.25 秒
+            WindowSkin.Alpha = Mathf.Clamp01((Time.unscaledTime - _summarySince) / 0.25f);
             DrawSummary(area, recording, analysis);
+            WindowSkin.Alpha = 1;
         }
     }
+
+    /// <summary>本局总结开始显示的时刻；-1 没在显示。</summary>
+    private float _summarySince = -1;
 
     private float S(float v) => v * _s;
 
