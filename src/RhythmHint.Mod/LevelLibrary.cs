@@ -189,16 +189,7 @@ internal sealed class LevelLibrary
                 kv.Value.Seconds.ToString("0.###", CultureInfo.InvariantCulture),
                 kv.Value.Hits.ToString(CultureInfo.InvariantCulture),
                 kv.Key));
-            var temp = StatsFile + ".tmp";
-            File.WriteAllLines(temp, lines);
-            if (File.Exists(StatsFile))
-            {
-                File.Replace(temp, StatsFile, null);
-            }
-            else
-            {
-                File.Move(temp, StatsFile);
-            }
+            AtomicFile.WriteAllText(StatsFile, string.Join(Environment.NewLine, lines) + Environment.NewLine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

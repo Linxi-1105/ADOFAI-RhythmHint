@@ -56,14 +56,7 @@ public sealed class EditRecent
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        var tmp = _file + ".tmp";
-        File.WriteAllText(tmp, ToJson(list));
-        if (File.Exists(_file))
-        {
-            File.Delete(_file);
-        }
-
-        File.Move(tmp, _file);
+        AtomicFile.WriteAllText(_file, ToJson(list));
         return list;
     }
 

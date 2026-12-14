@@ -7,7 +7,7 @@ namespace RhythmHint.Core;
 /// <summary>
 /// 游戏内手序编辑器的「保存」：直接写进游戏的手序文件夹（网页版要选文件夹、游戏装在 Program Files 时还要走中转文件夹，游戏里都不用了）。
 /// 文件名按 <see cref="FingeringInbox.SaveName"/>：同名的是另一首谱、别的键数或别人的手序时另存「名字 (2).json」……，
-/// 游戏这一关正用着的那份直接覆盖。先写临时文件再换上：写到一半退出游戏不会留下半份手序。
+/// 游戏这一关正用着的那份直接覆盖。写文件用 AtomicFile：写到一半退出游戏不会留下半份手序，也不会只剩临时文件。
 /// </summary>
 public static class EditSaver
 {
@@ -38,14 +38,7 @@ public static class EditSaver
         Directory.CreateDirectory(folder);
         var name = FingeringInbox.SaveName(folder, doc.FileName, text, doc.UsedFile);
         var path = Path.Combine(folder, name);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(false));
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-
-        File.Move(temp, path);
+        AtomicFile.WriteAllText(path, text);
         doc.SavedBase = doc.BaseFor(name);
         doc.FileName = name;
         history.MarkSaved(step);

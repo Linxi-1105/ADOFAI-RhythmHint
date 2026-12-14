@@ -37,14 +37,7 @@ public sealed class EditProgressStore
 
         Directory.CreateDirectory(_folder);
         var path = PathOf(draft.Id);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, draft.ToJson(), new UTF8Encoding(false));
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-
-        File.Move(temp, path);
+        AtomicFile.WriteAllText(path, draft.ToJson());
         return true;
     }
 
