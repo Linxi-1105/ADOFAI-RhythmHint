@@ -34,10 +34,16 @@ internal static class GameInputBlock
     /// <summary>打开设置窗口的快捷键（Overlay 读设置时写）。</summary>
     public static KeyCode SettingsKey { get; set; } = KeyCode.None;
 
+    /// <summary>游戏内手序编辑器盖着屏幕（或试玩后的结果卡片在等玩家选）：和设置窗口开着一样挡住游戏的输入。每帧由编辑器写。</summary>
+    public static bool EditorOpen { get; set; }
+
+    /// <summary>打开手序编辑器的快捷键（编辑器读设置时写）。</summary>
+    public static KeyCode EditorKey { get; set; } = KeyCode.None;
+
     private static bool _inputBroken;
     private static int _ownFrame = -1;
     private static bool _ownActive;
-    private static (KeyCode Settings, KeyCode Replay) _labelKeys;
+    private static (KeyCode Settings, KeyCode Replay, KeyCode Editor) _labelKeys;
     private static string[] _labels = Array.Empty<string>();
 
     public static void Apply()
@@ -87,7 +93,7 @@ internal static class GameInputBlock
     /// <summary>窗口开着时游戏读到的滚轮为 0（回放中照常）。</summary>
     private static void ScrollPostfix(ref Vector2 __result)
     {
-        if (Capturing && !ReplayPlayer.Active)
+        if ((Capturing || EditorOpen) && !ReplayPlayer.Active)
         {
             __result = Vector2.zero;
         }
@@ -99,6 +105,7 @@ internal static class GameInputBlock
         _harmony = null;
         Ready = false;
         Capturing = false;
+        EditorOpen = false;
     }
 
     private static HarmonyMethod Hook(string name) =>
@@ -152,12 +159,12 @@ internal static class GameInputBlock
     /// </summary>
     private static string[] OwnLabels()
     {
-        var keys = (SettingsKey, ReplayController.Hotkey);
+        var keys = (SettingsKey, ReplayController.Hotkey, EditorKey);
         if (keys != _labelKeys)
         {
             _labelKeys = keys;
-            var labels = new List<string>(2);
-            foreach (var key in new[] { keys.SettingsKey, keys.Hotkey })
+            var labels = new List<string>(3);
+            foreach (var key in new[] { keys.SettingsKey, keys.Hotkey, keys.EditorKey })
             {
                 if (key != KeyCode.None)
                 {
@@ -225,7 +232,7 @@ internal static class GameInputBlock
         try
         {
             _ownFrame = Time.frameCount;
-            _ownActive = Active(SettingsKey) || Active(ReplayController.Hotkey);
+            _ownActive = Active(SettingsKey) || Active(ReplayController.Hotkey) || Active(EditorKey);
             return _ownActive;
         }
         catch (InvalidOperationException)
@@ -262,8 +269,8 @@ internal static class GameInputBlock
         return false;
     }
 
-    /// <summary>要不要挡：设置窗口开着或按着 Mod 的快捷键，且不在回放（回放靠游戏照常读键重演）。</summary>
-    private static bool Blocking => (Capturing || OwnKeyActive()) && !ReplayPlayer.Active;
+    /// <summary>要不要挡：设置窗口开着、手序编辑器盖着屏幕或按着 Mod 的快捷键，且不在回放（回放靠游戏照常读键重演）。</summary>
+    private static bool Blocking => (Capturing || EditorOpen || OwnKeyActive()) && !ReplayPlayer.Active;
 
     private static void AnyValidInputPostfix(ref bool __result)
     {

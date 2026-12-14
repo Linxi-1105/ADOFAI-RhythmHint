@@ -269,10 +269,18 @@ internal sealed class FingeringSource
     public FingeringResult ChooseFor(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, int keys) =>
         Compute(hits, autoFor, settings, new KeyCountChoice(keys, KeyCountReason.Manual), log: false);
 
-    private FingeringResult Compute(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, KeyCountChoice keyChoice, bool log)
+    /// <summary>
+    /// 游戏内手序编辑器从曲库选了某一份手序（或「新建手序」）打开时：照玩家在 F8 里选了这一份那样挑，
+    /// 但不记进设置、不动游戏正在用的结果；name 为空串时用自动排键。专属手序开关关着时也照样挑（编辑不受它影响）。
+    /// </summary>
+    public FingeringResult ChooseWith(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, int keys, string name) =>
+        Compute(hits, autoFor, settings, new KeyCountChoice(keys, KeyCountReason.Manual), log: false, chosenOverride: name);
+
+    private FingeringResult Compute(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, KeyCountChoice keyChoice, bool log,
+        string? chosenOverride = null)
     {
         var auto = autoFor(keyChoice.Keys);
-        if (!settings.UseCustomFingering)
+        if (!settings.UseCustomFingering && chosenOverride == null)
         {
             return new FingeringResult(auto, new List<bool>(), string.Empty, null, Lang.M("专属手序已关闭，使用自动排键。"), Message.Empty)
             {
@@ -282,7 +290,7 @@ internal sealed class FingeringSource
         }
 
         var chart = CustomFingering.ChartPrint(hits);
-        var chosen = ChosenFor(settings, chart);
+        var chosen = chosenOverride ?? ChosenFor(settings, chart);
         var candidates = Load(out var broken);
         var choice = FingeringMatcher.Choose(candidates, hits, k => autoFor(k), settings.LeftHanded, chosen, keyChoice.Keys, keyChoice.FollowFile);
         foreach (var merge in log ? choice.Merged : new List<FingeringMerge>())

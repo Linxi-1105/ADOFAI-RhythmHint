@@ -88,6 +88,7 @@ public static class Main
                 UnityEngine.Object.DontDestroyOnLoad(_host);
                 Overlay = _host.AddComponent<Overlay>();
                 _host.AddComponent<IntroLayer>();
+                _host.AddComponent<EditorLayer>(); // 游戏内手序编辑器（F9）
                 if (ApplyReplayPatches())
                 {
                     _host.AddComponent<ReplayController>();

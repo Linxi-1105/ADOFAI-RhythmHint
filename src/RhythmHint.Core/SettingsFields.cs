@@ -169,6 +169,9 @@ public sealed partial class Settings
     /// <summary>打开 / 关闭独立设置窗口的按键（Unity 按键名）。</summary>
     public string SettingsHotkey = "F8";
 
+    /// <summary>打开游戏内手序编辑器的按键（Unity 按键名，默认 F9：游戏不把 F1–F12 当作游戏按键）。关卡里打开这一关，关卡外打开曲库。</summary>
+    public string EditorHotkey = "F9";
+
     /// <summary>
     /// 回放（试验性，2.0.0 起）：每一局结束时把回放存进「文档\RhythmHint\Replays」（2026-12-09 用户：应该自动保存所有回放）。
     /// 关掉后只留在内存里，退出游戏前仍可观看刚才这一局。
@@ -541,6 +544,7 @@ public sealed partial class Settings
         }
 
         SettingsHotkey = Fix(nameof(SettingsHotkey), SettingsHotkey, d.SettingsHotkey, changed);
+        EditorHotkey = Fix(nameof(EditorHotkey), EditorHotkey, d.EditorHotkey, changed);
         ReplayHotkey = Fix(nameof(ReplayHotkey), ReplayHotkey, d.ReplayHotkey, changed);
         if (ReplaysPerLevel < 0 || ReplaysPerLevel > 1000)
         {
@@ -682,8 +686,13 @@ public sealed partial class Settings
         ReviewTimingToleranceMs = d.ReviewTimingToleranceMs;
     }
 
-    /// <summary>打开设置窗口的快捷键（按键页恢复默认时一起恢复）。</summary>
-    public void ResetHotkey() => SettingsHotkey = new Settings().SettingsHotkey;
+    /// <summary>打开设置窗口、手序编辑器的快捷键（按键页恢复默认时一起恢复）。</summary>
+    public void ResetHotkey()
+    {
+        var d = new Settings();
+        SettingsHotkey = d.SettingsHotkey;
+        EditorHotkey = d.EditorHotkey;
+    }
 
     /// <summary>「通用」这一类：自动更新、对齐屏幕刷新（界面语言不动；快捷键 2026-11-22 搬到按键页）。</summary>
     public void ResetGeneral()

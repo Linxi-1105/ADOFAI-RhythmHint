@@ -467,7 +467,7 @@ internal sealed class KeyPicker
             {
                 _slot = -1;
             }
-            else if (KeyBindings.Same(pressed, s.SettingsHotkey) || KeyBindings.Same(pressed, s.ReplayHotkey.Trim()))
+            else if (KeyBindings.Same(pressed, s.SettingsHotkey) || KeyBindings.Same(pressed, s.ReplayHotkey.Trim()) || KeyBindings.Same(pressed, s.EditorHotkey.Trim()))
             {
                 _refused = pressed;
                 _refusedUntil = Time.unscaledTime + 3f;
@@ -503,7 +503,7 @@ internal sealed class KeyPicker
         var hotkey = s.SettingsHotkey;
         var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, keys[slot]) ? KeyState.Selected
-            : KeyBindings.Same(key, hotkey) || KeyBindings.Same(key, s.ReplayHotkey.Trim()) ? KeyState.Blocked
+            : KeyBindings.Same(key, hotkey) || KeyBindings.Same(key, s.ReplayHotkey.Trim()) || KeyBindings.Same(key, s.EditorHotkey.Trim()) ? KeyState.Blocked
             : Array.Exists(keys, k => KeyBindings.Same(k, key)) ? KeyState.InUse
             : KeyState.Normal);
         ui.Hint(Lang.T("橙色键已分配给其他位置，灰色键已用作快捷键。"));

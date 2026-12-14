@@ -374,6 +374,7 @@ internal sealed partial class SettingsWindow
         new Entry("rebuild", Category.Rules, Lang.T("重新排键"), Lang.T("刷新 重排 重算 没变化 不更新")),
         new Entry("usecustom", Category.Custom, Lang.T("使用专属手序"), Lang.T("手序 专属 文件"), s => s.UseCustomFingering, (s, v) => s.UseCustomFingering = v),
         new Entry("edit", Category.Custom, Lang.T("编辑本关手序"), Lang.T("编辑器 手序 改键 文件夹 快捷方式")),
+        new Entry("editorhotkey", Category.Custom, Lang.T("打开手序编辑器的快捷键"), Lang.T("编辑器 曲库 快捷键 F9"), Value: s => KeyBindings.Display(s.EditorHotkey.Trim())),
         new Entry("replaylib", Category.Replay, Lang.T("回放库"), Lang.T("回放 重看 失误 死亡 记录 搜索 关卡 难度 TUF 评级")),
         new Entry("autosave", Category.Replay, Lang.T("自动保存回放"), Lang.T("回放 保存 录制"), s => s.AutoSaveReplays, (s, v) => s.AutoSaveReplays = v),
         new Entry("replayhotkey", Category.Replay, Lang.T("观看回放的快捷键"), Lang.T("回放 快捷键 F7"), Value: s => KeyBindings.Display(s.ReplayHotkey.Trim())),

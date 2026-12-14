@@ -239,7 +239,7 @@ internal sealed partial class SettingsWindow
     /// <summary>观看刚才这一局的快捷键：点键帽后直接按新键；按键框的键和打开设置窗口的键不能用。录键用不了（补丁没装上）时从几个常用的里选。</summary>
     private void ReplayHotkeyRow(Settings s)
     {
-        var taken = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).Append(s.SettingsHotkey).ToArray();
+        var taken = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).Append(s.SettingsHotkey).Append(s.EditorHotkey.Trim()).ToArray();
         if (RecordingReplayKey && _replayKeyRecorder.Poll() is { } pressed)
         {
             if (pressed == KeyRecorder.Cancel)

@@ -140,7 +140,7 @@ internal static class EditorLauncher
     /// 一种键数要交给编辑器的：这个键数的手序（专属手序或自动排键）、文件名、键位、标准手序和 4K 强弱拍参考。
     /// 用上的手序键数和这一关显示的不一样（4K 手序放进 6K 里显示）时，编辑器另存一份这个键数的，不覆盖原来那份。
     /// </summary>
-    private static SessionVariant Keyed(LevelSnapshot snapshot, FingeringSource source, FingeringResult result,
+    internal static SessionVariant Keyed(LevelSnapshot snapshot, FingeringSource source, FingeringResult result,
         LevelPlans plans, IReadOnlyList<FingeringCandidate> files)
     {
         var settings = Main.Settings;
@@ -236,7 +236,7 @@ internal static class EditorLauncher
     /// 算进去了「倒计时拍数 − 1」拍）。倒计时拍数直接读游戏算好的 adjustedCountdownTicks（倒计时拍数 ÷ 倒计时变速倍率）。
     /// 音乐在放时顺便量一下（音乐放到哪 − 谱面时间），只写日志对照，不参与计算。
     /// </summary>
-    private static double MusicOffset(LevelState level, LevelInfo info)
+    internal static double MusicOffset(LevelState level, LevelInfo info)
     {
         var crotchet = GameReader.Crotchet(level);
         var ticks = level.Conductor.adjustedCountdownTicks;
@@ -383,7 +383,7 @@ internal static class EditorLauncher
         return Array.Empty<byte>();
     }
 
-    private const string DefaultHitSound = "sndKick";
+    internal const string DefaultHitSound = "sndKick";
 
     /// <summary>这一种打击声已经存过（或存不了），这次运行游戏不再试。</summary>
     private static readonly HashSet<string> SavedHitSounds = new();
@@ -437,7 +437,7 @@ internal static class EditorLauncher
         }
     }
 
-    private static string HitSoundName(HitSound sound) => sound == HitSound.None ? DefaultHitSound : "snd" + sound;
+    internal static string HitSoundName(HitSound sound) => sound == HitSound.None ? DefaultHitSound : "snd" + sound;
 
     private static string HitSoundCache(string name) => Path.Combine(Folder, "hitsound-" + name + ".wav");
 
@@ -484,7 +484,7 @@ internal static class EditorLauncher
     }
 
     /// <summary>游戏已经载入的音频：先查 AudioManager.audioLib，再按名字找内存里的 AudioClip。</summary>
-    private static AudioClip? FindLoadedClip(string name, bool searchAll)
+    internal static AudioClip? FindLoadedClip(string name, bool searchAll)
     {
         var manager = AudioManager.Instance;
         if (manager != null && manager.audioLib != null && manager.audioLib.TryGetValue(name, out var clip) && clip != null)

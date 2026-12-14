@@ -1,0 +1,714 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
+using RhythmHint.Core;
+using UnityEngine;
+using static RhythmHint.WindowSkin;
+
+namespace RhythmHint;
+
+/// <summary>
+/// 游戏内手序编辑器（2026-12-14 用户：手序编辑器整个搬进游戏、重做所有页面、加上选曲；放弃不开游戏也能改和旧草稿迁移）。
+/// 盖满整个屏幕（用户定：要看游戏用「从此处试玩」），两页：曲库（关卡外打开时）和编辑（关卡里打开、或从曲库开始编辑）。
+/// 外观和设置窗口同一套（WindowSkin、WindowKit，照手序编辑器示意页 v2）；编辑规则在 Core 的 Editing/（照网页版 model.js）。
+/// 画在一个占满屏幕的 GUI.Window 里，按 1080p 的设计尺寸缩放（和设置窗口一样：窗口里鼠标坐标跟着缩放、盖在普通 GUI 上面）。
+/// 快捷键在 Update 里读（输入框有焦点时不读），开着时游戏收不到按键和点击（GameInputBlock.EditorOpen、Overlay 的整屏挡板）。
+/// </summary>
+internal sealed partial class EditorLayer : MonoBehaviour
+{
+    private const int WindowId = 0x52484544; // "RHED"
+
+    /// <summary>载入关卡最多等多久（秒），超时回到曲库并说明。</summary>
+    private const float LoadTimeout = 30;
+
+    private readonly Ui _ui = new();
+    private readonly LevelLibrary _library = new();
+    private EditorPlayer _player = null!;
+    private bool _visible;
+    private float _open;
+    private Page _page = Page.Library;
+    private EditSession? _session;
+    private string _hotkeyText = "\0";
+    private KeyCode _hotkey = KeyCode.None;
+    private bool _hotkeyBroken;
+    private float _width = 1920;
+    private float _height = 1080;
+    private string _errorLogged = string.Empty;
+
+    // 从曲库开始编辑：等游戏载入这一关（关卡文件、选的手序、开始等的时间）；关卡里打开时还没读好快照也走这里（路径为空）
+    private string? _loadingPath;
+    private string? _loadingPrefer;
+    private float _loadingSince;
+
+    // 顶上的提示（保存成功、改不了的原因）
+    private string _toast = string.Empty;
+    private bool _toastOk;
+    private float _toastAt = -10;
+    private string _toastAction = string.Empty;
+    private Action? _toastDo;
+
+    // 盖在中间的对话框（接不接上进度、整首套用对照前确认）
+    private Modal? _modal;
+
+    internal static EditorLayer? Instance { get; private set; }
+
+    /// <summary>编辑器盖着屏幕：挡住游戏输入（整屏挡板、GameInputBlock），F8 不开设置窗口。</summary>
+    internal static bool Covering => Instance != null && Instance._visible;
+
+    /// <summary>要这一关的快照：编辑器开着、或在等从曲库载入的关卡（关卡载入后还没开始时 Overlay 也现读，见 Overlay.Tick）。</summary>
+    internal static bool WantsLevel => Instance != null && (Instance._visible || Instance._loadingPath != null);
+
+    private enum Page
+    {
+        Library,
+        Edit,
+    }
+
+    private sealed class Modal
+    {
+        public Modal(string title, string body, params (string Label, ButtonKind Kind, Action Do)[] buttons)
+        {
+            Title = title;
+            Body = body;
+            Buttons = buttons;
+        }
+
+        public string Title { get; }
+
+        public string Body { get; }
+
+        public (string Label, ButtonKind Kind, Action Do)[] Buttons { get; }
+    }
+
+    private void Awake()
+    {
+        Instance = this;
+        _player = new EditorPlayer(gameObject);
+    }
+
+    private void OnDestroy()
+    {
+        _player.Stop();
+        _session?.WriteDrafts(force: true);
+        GameInputBlock.EditorOpen = false;
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    private void OnApplicationQuit() => _session?.WriteDrafts(force: true);
+
+    private void Update()
+    {
+        try
+        {
+            UpdateBody();
+        }
+        catch (Exception ex)
+        {
+            // 游戏接口变了之类的意外：关掉编辑器、记一次完整日志（同一种错只记一次），下次按快捷键再试
+            Fail("Update", ex);
+        }
+    }
+
+    private void UpdateBody()
+    {
+        ReadHotkey();
+        TickLoading();
+        TickTrial();
+        if (_visible && _modal == null && !Typing)
+        {
+            if (Pressed(KeyCode.Escape))
+            {
+                Escape();
+            }
+            else if (_page == Page.Edit && _session != null && !_drawer)
+            {
+                EditKeys(_session);
+            }
+            else if (_page == Page.Library)
+            {
+                LibraryKeys();
+            }
+        }
+        else if (_visible && _modal != null && Pressed(KeyCode.Escape))
+        {
+            _modal = null;
+        }
+        else if (_visible && Typing && (Pressed(KeyCode.Escape) || Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
+        {
+            GUIUtility.keyboardControl = 0; // Esc、Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+        }
+
+        if (_session != null)
+        {
+            _player.Update(_session.Doc.Notes, _session.End);
+            if (_player.Playing)
+            {
+                _session.ViewTime = _player.Position;
+            }
+
+            _session.WriteDrafts(force: false);
+        }
+
+        if (_visible && _library.Poll())
+        {
+            LibraryChanged();
+        }
+
+        GameInputBlock.EditorOpen = _visible || TrialBlocking;
+    }
+
+    /// <summary>说明框有焦点：Enter 是换行，不当作离开输入框。</summary>
+    private static bool InComment() => GUI.GetNameOfFocusedControl() == CommentField;
+
+    /// <summary>输入框有焦点（打字时）：快捷键不读。</summary>
+    private static bool Typing => GUIUtility.keyboardControl != 0;
+
+    private static bool Ctrl => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+
+    private static bool Shift => Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+
+    private static bool Pressed(KeyCode key) => Input.GetKeyDown(key);
+
+    /// <summary>打开编辑器的快捷键（设置里的 EditorHotkey，默认 F9；写错了就当没有，只能从设置窗口打开）。</summary>
+    private void ReadHotkey()
+    {
+        if (_hotkeyBroken)
+        {
+            return;
+        }
+
+        if (Main.Settings.EditorHotkey != _hotkeyText)
+        {
+            _hotkeyText = Main.Settings.EditorHotkey;
+            _hotkey = KeyCodes.Parse(_hotkeyText.Trim());
+            GameInputBlock.EditorKey = _hotkey;
+        }
+
+        try
+        {
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Typing && !ReplayPlayer.Active)
+            {
+                if (_visible)
+                {
+                    Close();
+                }
+                else
+                {
+                    Open();
+                }
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 游戏关掉了旧版输入系统：只能从设置窗口打开编辑器
+            _hotkeyBroken = true;
+            Main.Mod.Logger.Warning($"手序编辑器：读不了键盘，快捷键不可用：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 打开（F9、专属手序页的「编辑本关手序」）：在关卡里打开这一关，关卡外打开曲库。打歌中途打开时先替玩家暂停，关掉后仍停在暂停菜单。
+    /// </summary>
+    internal void Open()
+    {
+        if (_trial != null)
+        {
+            EndTrial(returnToEditor: true);
+            return;
+        }
+
+        if (_visible)
+        {
+            return;
+        }
+
+        if (_open <= 0.001f)
+        {
+            Motion.Set("ed:open", 0);
+        }
+
+        WindowSkin.Rewarm();
+        Main.Overlay?.CloseSettingsWindow(); // 设置窗口是另一个 GUI 窗口，开着会盖在编辑器上面
+        _visible = true;
+        _modal = null;
+        _drawer = false;
+        var snapshot = Main.Overlay?.Current.Snapshot;
+        if (GameReader.TryGetLevel(out var level, out _) && !OutsideLevel())
+        {
+            PauseGame(level);
+            if (snapshot != null)
+            {
+                OpenLevel(snapshot, level, null, LevelPathNow());
+                return;
+            }
+
+            // 关卡已载入、快照还没读（Overlay 下一帧现读）：等一下再进编辑
+            _loadingPath = string.Empty;
+            _loadingPrefer = null;
+            _loadingSince = Time.unscaledTime;
+            _page = Page.Library;
+            return;
+        }
+
+        ShowLibrary();
+    }
+
+    /// <summary>关上（F9、Esc、右上角返回游戏）：停播放、写进度。暂停着的关卡留在暂停菜单。</summary>
+    internal void Close()
+    {
+        if (!_visible)
+        {
+            return;
+        }
+
+        _visible = false;
+        _player.Stop();
+        _session?.WriteDrafts(force: true);
+        _modal = null;
+        _drawer = false;
+        _refMenu = false;
+        _loadingPath = null;
+        GUIUtility.keyboardControl = 0;
+        GameInputBlock.EditorOpen = TrialBlocking;
+    }
+
+    private void Escape()
+    {
+        if (_refMenu)
+        {
+            _refMenu = false;
+        }
+        else if (_drawer)
+        {
+            _drawer = false;
+        }
+        else if (_page == Page.Edit && _session != null && _session.Tab.Selected.Count > 0 && _session.Tab.Pick.Count > 0)
+        {
+            _session.Tab.Pick.Clear();
+        }
+        else
+        {
+            Close();
+        }
+    }
+
+    /// <summary>编辑这一关：同一关（谱面指纹一样、手序来源一样）接着用原来那一份（撤销记录都在），否则新建一份。</summary>
+    private void OpenLevel(LevelSnapshot snapshot, LevelState level, string? prefer, string levelPath)
+    {
+        var chart = CustomFingering.ChartPrint(snapshot.Hits);
+        if (_session == null || _session.Chart != chart || (prefer != null && _session.PreferFile != prefer))
+        {
+            _session?.WriteDrafts(force: true);
+            _player.Stop();
+            EditSession? session;
+            try
+            {
+                session = EditSession.Build(snapshot, level, Main.Overlay!.Fingerings, prefer, levelPath);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or FormatException)
+            {
+                // 这一关的数据凑不成一份手序（不该发生）：回曲库并说明
+                Main.Mod.Logger.LogException(ex);
+                ShowLibrary();
+                Toast(Lang.T("无法编辑这一关：{0}", ex.Message), false);
+                return;
+            }
+
+            if (session == null)
+            {
+                ShowLibrary();
+                Toast(Lang.T("本关没有需要按键的砖块。"), false);
+                return;
+            }
+
+            _session = session;
+            AfterSwitch(session.Switch(snapshot.Fingering.Keys));
+            _player.Load(SongClip(level), HitClip(level), session.MusicOffset);
+            Remember(session, snapshot);
+
+            // 打到一半打开：判定线对着游戏现在的位置；还没开始（或从曲库载入）时从第一个音符开始
+            var started = level.State is States.PlayerControl or States.Fail or States.Fail2 || level.Controller.paused;
+            var now = started ? level.Conductor.songposition_minusi : -1;
+            session.ViewTime = now > 0 && now < session.End ? now : FirstTime(session);
+            var near = session.FirstAtOrAfter(session.ViewTime - 0.001);
+            if (near < session.Doc.Notes.Count)
+            {
+                session.Tab.Select(near);
+            }
+        }
+
+        _page = Page.Edit;
+        _loadingPath = null;
+    }
+
+    /// <summary>新建文档时接进度的结果：自动接上了提示一句（可放弃），对不上的问一下。</summary>
+    private void AfterSwitch((EditDraft? Ask, DraftRestore? Restored) result)
+    {
+        var session = _session!;
+        var tab = session.Tab;
+        if (result.Restored is { } restored)
+        {
+            Toast(restored.Saved ? Lang.T("已恢复上次的编辑进度。") : Lang.T("已恢复上次未保存的 {0} 处修改。", restored.Count), true,
+                Lang.T("放弃恢复"), () => DiscardRestored(tab));
+        }
+        else if (result.Ask is { } draft)
+        {
+            _modal = new Modal(Lang.T("发现未保存的编辑进度"),
+                Lang.T("上次编辑本关时有 {0} 处修改尚未保存，此后手序文件已发生变化。可恢复这些修改，或放弃修改并从当前手序开始。", draft.Changed),
+                (Lang.T("恢复进度"), ButtonKind.Primary, () =>
+                {
+                    tab.Restored = EditProgress.Apply(tab.Doc, tab.History, draft);
+                    session.Touched(tab);
+                    _modal = null;
+                }
+            ),
+                (Lang.T("放弃"), ButtonKind.Normal, () =>
+                {
+                    DeleteDraft(tab.Doc.DraftId);
+                    _modal = null;
+                }
+            ));
+        }
+    }
+
+    private void DiscardRestored(EditTab tab)
+    {
+        if (tab.Restored == null || _session == null)
+        {
+            return;
+        }
+
+        var clean = EditProgress.Discard(tab.Doc, tab.History, tab.Restored);
+        tab.Restored = null;
+        if (clean)
+        {
+            DeleteDraft(tab.Doc.DraftId);
+        }
+        else
+        {
+            _session.Touched(tab);
+        }
+
+        Toast(Lang.T("已放弃恢复的修改。"), true);
+    }
+
+    private static void DeleteDraft(string id)
+    {
+        try
+        {
+            new EditProgressStore(EditSession.ProgressFolder).Delete(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Main.Mod.Logger.Warning($"手序编辑器：删进度 {id} 失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>记进「最近编辑」（写不了只记日志）。</summary>
+    private void Remember(EditSession session, LevelSnapshot snapshot)
+    {
+        if (session.LevelPath.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _recent = new EditRecent(EditSession.RecentFile).Touch(new RecentLevel(session.LevelPath, snapshot.Info.Song, snapshot.Info.Artist,
+                DateTimeOffset.Now));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Main.Mod.Logger.Warning($"手序编辑器：写最近编辑失败：{ex.Message}");
+        }
+    }
+
+    private static double FirstTime(EditSession session) => session.Doc.Notes.Count > 0 ? session.Doc.Notes[0].HintTime : 0;
+
+    /// <summary>
+    /// 等关卡：从曲库载入的关卡读好了（砖块、歌、快照都有了）就进编辑；关卡里打开时等快照。超时回曲库。
+    /// </summary>
+    private void TickLoading()
+    {
+        if (_loadingPath == null)
+        {
+            return;
+        }
+
+        // 关卡里打开、只等快照时等几秒就够；从曲库载入关卡要等游戏读谱读歌
+        if (Time.unscaledTime - _loadingSince > (_loadingPath.Length == 0 ? 5 : LoadTimeout))
+        {
+            _loadingPath = null;
+            ShowLibrary();
+            Toast(Lang.T("关卡载入超时，请重试。"), false);
+            return;
+        }
+
+        if (!GameReader.TryGetLevel(out var level, out _) || OutsideLevel() || !ReplayApi.LevelReady())
+        {
+            return;
+        }
+
+        var snapshot = Main.Overlay?.Current.Snapshot;
+        if (snapshot == null)
+        {
+            return;
+        }
+
+        var path = _loadingPath.Length > 0 ? _loadingPath : LevelPathNow();
+        if (_loadingPath.Length > 0 && !SamePath(path, LevelPathNow()))
+        {
+            return; // 还是上一关的快照：等新关卡
+        }
+
+        var prefer = _loadingPrefer;
+        _loadingPath = null;
+        if (!_visible)
+        {
+            return;
+        }
+
+        OpenLevel(snapshot, level, prefer, path);
+    }
+
+    /// <summary>两个关卡路径是不是同一个（不分大小写、斜杠方向；官方关卡的编号原样比）。</summary>
+    private static bool SamePath(string a, string b) => string.Equals(Normal(a), Normal(b), StringComparison.OrdinalIgnoreCase);
+
+    private static string Normal(string path)
+    {
+        if (path.IndexOfAny(new[] { '\\', '/' }) < 0)
+        {
+            return path;
+        }
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path; // 不是合法路径：原样比
+        }
+    }
+
+    /// <summary>游戏正在打这一关、没暂停：替玩家暂停（编辑器盖着时游戏不该继续走）。</summary>
+    private static void PauseGame(LevelState level)
+    {
+        if (level.State == States.PlayerControl && !level.Controller.paused && !ReplayPlayer.Active)
+        {
+            ReplayApi.TogglePause();
+        }
+    }
+
+    /// <summary>不在能编辑的关卡里：主菜单、自制关卡选关（这些场景也有控制器和砖块）、关卡编辑器没在试玩时都当作关卡外。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool OutsideLevel() => !ADOBase.isScnGame && !(ADOBase.isLevelEditor && ADOBase.editor != null && ADOBase.editor.playMode);
+
+    /// <summary>现在这一关的关卡文件（官方关卡是编号）；读不到为空。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string LevelPathNow()
+    {
+        var custom = ADOBase.customLevel;
+        if (!string.IsNullOrEmpty(GCS.internalLevelName))
+        {
+            return GCS.internalLevelName;
+        }
+
+        return custom != null && custom.levelPath != null ? custom.levelPath : string.Empty;
+    }
+
+    /// <summary>这一关的歌（游戏已经载入的；没有为 null）。</summary>
+    private static AudioClip? SongClip(LevelState level)
+    {
+        var song = level.Conductor.song;
+        return song != null ? song.clip : null;
+    }
+
+    /// <summary>这一关的打击声：游戏已经载入的那个，没有时找默认的 Kick。</summary>
+    private static AudioClip? HitClip(LevelState level) =>
+        EditorLauncher.FindLoadedClip(EditorLauncher.HitSoundName(level.Conductor.hitSound), false)
+        ?? EditorLauncher.FindLoadedClip(EditorLauncher.DefaultHitSound, true);
+
+    private void Toast(string text, bool ok, string action = "", Action? run = null)
+    {
+        _toast = text;
+        _toastOk = ok;
+        _toastAt = Time.unscaledTime;
+        _toastAction = action;
+        _toastDo = run;
+    }
+
+    private void Fail(string where, Exception ex)
+    {
+        var key = where + ":" + ex.GetType().Name + ":" + ex.Message;
+        if (key != _errorLogged)
+        {
+            _errorLogged = key;
+            Main.Mod.Logger.Error($"手序编辑器出错（{where}），已关闭：{ex.Message}");
+            Main.Mod.Logger.LogException(ex);
+        }
+
+        _ui.Unwind();
+        Alpha = 1;
+        _visible = false;
+        _open = 0;
+        _player.Stop();
+        _loadingPath = null;
+        GameInputBlock.EditorOpen = false;
+        Motion.Set("ed:open", 0);
+    }
+
+    // ---------- 画 ----------
+
+    private void OnGUI()
+    {
+        var trialHud = TrialHudShown;
+        if (!_visible && _open <= 0.001f && !trialHud)
+        {
+            return;
+        }
+
+        try
+        {
+            Ensure();
+            _open = Motion.Ease("ed:open", _visible ? 1 : 0, _visible ? 0.3f : 0.16f);
+            var scale = ScreenScale;
+            _width = Screen.width / scale;
+            _height = Screen.height / scale;
+            var saved = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            if (_open > 0.001f)
+            {
+                GUI.Window(WindowId, new Rect(0, 0, _width, _height), _ => Contents(), GUIContent.none, GUIStyle.none);
+                if (_visible)
+                {
+                    GUI.BringWindowToFront(WindowId);
+                }
+            }
+            else if (trialHud)
+            {
+                GUI.depth = 0; // 试玩时直接画在游戏画面上（不开窗口，不挡游戏）
+                TrialHud();
+                Alpha = 1;
+            }
+
+            GUI.matrix = saved;
+        }
+        catch (Exception ex) when (ex is not ExitGUIException)
+        {
+            Fail("OnGUI", ex);
+        }
+    }
+
+    private void Contents()
+    {
+        _ui.BeginFrame();
+        Alpha = _open;
+        var whole = new Rect(0, 0, _width, _height);
+        _ui.Interactive = _visible && _modal == null;
+        _ui.Clip = whole;
+        _ui.Scope = "ed:";
+        _ui.Hue = Accent; // 精简动效由 Motion.Reduced 直接读设置
+
+        if (_page == Page.Edit && _session != null)
+        {
+            EditPage(_session, whole);
+        }
+        else
+        {
+            LibraryPage(whole);
+        }
+
+        if (_loadingPath != null)
+        {
+            LoadingVeil(whole);
+        }
+
+        DrawToast(whole);
+        if (_modal != null)
+        {
+            DrawModal(whole, _modal);
+        }
+
+        Alpha = 1;
+    }
+
+    /// <summary>等关卡载入时盖一层：标志跳动、一句说明。</summary>
+    private void LoadingVeil(Rect whole)
+    {
+        Fill(whole, With(Base, 0.82f));
+        var c = whole.center;
+        Logo(new Rect(c.x - 26, c.y - 70, 52, 44), 1);
+        Label(new Rect(whole.x, c.y - 10, whole.width, 30), Lang.T("正在载入关卡"), 18, Text, Face.Display, anchor: TextAnchor.MiddleCenter);
+        Label(new Rect(whole.x, c.y + 24, whole.width, 24), Lang.T("载入完成后自动进入编辑。"), 13, Text3, anchor: TextAnchor.MiddleCenter);
+    }
+
+    /// <summary>顶上居中的提示：成功绿色、失败红色，带一个可选的按钮（放弃恢复），几秒后淡出。</summary>
+    private void DrawToast(Rect whole)
+    {
+        var age = Time.unscaledTime - _toastAt;
+        var hold = _toastDo != null ? 8f : 3.5f;
+        if (_toast.Length == 0 || age > hold + 0.4f)
+        {
+            return;
+        }
+
+        var a = Mathf.Clamp01(age / 0.18f) * Mathf.Clamp01((hold + 0.4f - age) / 0.4f);
+        var saved = Alpha;
+        Alpha *= a;
+        var color = _toastOk ? Ok : Danger;
+        var tw = Measure(_toast, 14).x;
+        var aw = _toastDo != null ? Ui.ButtonWidth(_toastAction, null) + 12 : 0;
+        var w = Mathf.Min(whole.width - 80, tw + 74 + aw);
+        var r = new Rect(whole.center.x - (w / 2), 22 + Motion.Move((1 - a) * -10), w, 46);
+        Shadow(r, 16, 0.5f, 6);
+        Fill(r, new Color(0.07f, 0.08f, 0.09f, 0.96f), 23);
+        Stroke(r, With(color, 0.55f), 1, 23);
+        Icon(new Vector2(r.x + 26, r.center.y), 16, _toastOk ? "check" : "alert", color);
+        Label(new Rect(r.x + 44, r.y, r.width - 60 - aw, r.height), Ellipsize(_toast, 14, r.width - 60 - aw), 14, Text);
+        if (_toastDo != null && _ui.Button("toast", new Rect(r.xMax - aw - 6, r.y + 6, aw - 6, 34), _toastAction, null, ButtonKind.Ghost))
+        {
+            var run = _toastDo;
+            _toastDo = null;
+            _toast = string.Empty;
+            run();
+        }
+
+        Alpha = saved;
+    }
+
+    private void DrawModal(Rect whole, Modal modal)
+    {
+        Fill(whole, With(Color.black, 0.55f));
+        const float w = 520;
+        var bodyH = WrappedHeight(modal.Body, 14, w - 64);
+        var h = 32 + 30 + 14 + bodyH + 30 + 40 + 28;
+        var r = new Rect(whole.center.x - (w / 2), whole.center.y - (h / 2), w, h);
+        Shadow(r, 30, 0.7f, 12);
+        Fill(r, new Color(0.075f, 0.08f, 0.095f, 1f), 20);
+        Stroke(r, With(Color.white, 0.08f), 1, 20);
+        Label(new Rect(r.x + 32, r.y + 30, w - 64, 30), modal.Title, 18, Text, Face.Display);
+        Label(new Rect(r.x + 32, r.y + 74, w - 64, bodyH), modal.Body, 14, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+        var x = r.xMax - 32;
+        var saved = _ui.Interactive;
+        _ui.Interactive = _visible;
+        for (var i = modal.Buttons.Length - 1; i >= 0; i--)
+        {
+            var b = modal.Buttons[i];
+            var bw = Ui.ButtonWidth(b.Label, null) + 12;
+            x -= bw;
+            if (_ui.Button("modal" + i, new Rect(x, r.yMax - 28 - 40, bw, 40), b.Label, null, b.Kind))
+            {
+                b.Do();
+            }
+
+            x -= 10;
+        }
+
+        _ui.Interactive = saved;
+    }
+}

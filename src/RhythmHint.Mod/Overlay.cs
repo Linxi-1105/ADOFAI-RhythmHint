@@ -100,11 +100,46 @@ internal sealed class Overlay : MonoBehaviour
         : Lang.T("不在关卡中。进入关卡或在编辑器中试玩时，会自动使用对应歌曲的专属手序。");
 
     /// <summary>「编辑本关手序」的说明（按下后的结果见 <see cref="Feedback"/>）。</summary>
-    internal string EditorMessage => Current.Snapshot == null ? Lang.T("进入关卡或在编辑器中试玩时，可以编辑这一关的手序（可以先暂停）。")
-        : Lang.T("在浏览器中打开手序编辑器，带上本关的音乐、轨道、各排法和匹配的同键数手序。可在参考面板逐项开关。");
+    internal string EditorMessage => Current.Snapshot == null
+        ? Lang.T("不在关卡中时打开曲库，可从中选择关卡进行编辑。")
+        : Lang.T("在游戏内打开手序编辑器，并载入本关的音乐、各排法和匹配的同键数手序。");
 
-    /// <summary>「编辑本关手序」：把这一关交给编辑器并打开。</summary>
+    /// <summary>这一关在用的专属手序文件夹（游戏内手序编辑器挑手序、保存后换上）。</summary>
+    internal FingeringSource Fingerings => _fingerings;
+
+    /// <summary>
+    /// 从此处试玩（游戏内手序编辑器）：这一关暂时改用编辑器里还没保存的音符，结束试玩时设回 null，换回平常挑的手序。
+    /// 只认同一关（谱面指纹一样）；设了或清掉都马上重排。
+    /// </summary>
+    internal TrialNotes? Trial
+    {
+        get => _trial;
+        set
+        {
+            _trial = value;
+            _rebuildRequested = true;
+        }
+    }
+
+    private TrialNotes? _trial;
+
+    /// <summary>「编辑本关手序」：打开游戏内手序编辑器（关卡里打开这一关，关卡外打开曲库），设置窗口先关上。</summary>
     internal void OpenEditor()
+    {
+        EditorLayer.Instance?.Open(); // 编辑器先关上设置窗口（见 CloseSettingsWindow）
+    }
+
+    /// <summary>关上设置窗口（游戏内手序编辑器打开时：两个都是 GUI 窗口，设置窗口会盖在编辑器上面）。</summary>
+    internal void CloseSettingsWindow()
+    {
+        if (_window.Visible)
+        {
+            _window.Toggle();
+        }
+    }
+
+    /// <summary>「在浏览器中打开」：把这一关交给网页版编辑器并打开（2.0.0 及以前的做法）。</summary>
+    internal void OpenWebEditor()
     {
         var snapshot = Current.Snapshot;
         if (snapshot == null || !GameReader.TryGetLevel(out var level, out _))
@@ -270,8 +305,8 @@ internal sealed class Overlay : MonoBehaviour
             FrameLog.Step(_playing, _logController, _logSong, _logSmooth, Frame.Now); // 临时：只在测试版里记
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮
-            // 引导动画播放时整个屏幕都挡住
-            _shield.Cover(Intro.Blocking ? new Rect(0, 0, Screen.width, Screen.height) : _window.ScreenRect);
+            // 引导动画播放时、手序编辑器盖满屏幕时整屏都挡（点编辑器里的按钮不会点到后面的选关、菜单）
+            _shield.Cover(Intro.Blocking || EditorLayer.Covering ? new Rect(0, 0, Screen.width, Screen.height) : _window.ScreenRect);
         }
         catch (Exception ex)
         {
@@ -353,7 +388,7 @@ internal sealed class Overlay : MonoBehaviour
 
         try
         {
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking)
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking && !EditorLayer.Covering) // 引导动画、手序编辑器盖着时 F8 不开设置窗口
             {
                 _window.Toggle();
             }
@@ -392,7 +427,7 @@ internal sealed class Overlay : MonoBehaviour
         {
             Current.Show(_snapshot);
         }
-        else if (inLevel && _window.Visible && WaitingSnapshot(level) is { } waiting)
+        else if (inLevel && (_window.Visible || EditorLayer.WantsLevel) && WaitingSnapshot(level) is { } waiting)
         {
             Current.Show(waiting);
         }
@@ -625,8 +660,12 @@ internal sealed class Overlay : MonoBehaviour
         var end = hits.Count > 0 ? hits[hits.Count - 1].Time : 0;
         var info = snapshot.Info;
         var chosen = snapshot.Fingering;
-        var notes = chosen.Notes;
-        Frame.Load(notes, hits, snapshot.Beats, end, chosen.Keys);
+
+        // 从此处试玩：同一关时换成编辑器里还没保存的音符（键数跟着编辑器那一份）；快照仍是平常挑的，编辑器回来时照它建文档
+        var trial = _trial != null && hits.Count > 0 && _trial.Chart == CustomFingering.ChartPrint(hits) ? _trial : null;
+        var notes = trial?.Notes ?? chosen.Notes;
+        var keys = trial?.Keys ?? chosen.Keys;
+        Frame.Load(notes, hits, snapshot.Beats, end, keys);
         _judgments.Reset();
         Frame.Caption = Message.Empty;
         _snapshot = hits.Count > 0 ? snapshot : null;
@@ -641,7 +680,6 @@ internal sealed class Overlay : MonoBehaviour
             _captionShownFor = captionKey;
         }
 
-        var keys = chosen.Keys;
         var chords = new int[keys + 1]; // 按几个键：双押、三押、四押及以上各几个
         var laneUse = new int[keys];
         foreach (var n in notes)
