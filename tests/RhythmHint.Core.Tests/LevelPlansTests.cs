@@ -11,9 +11,14 @@ public sealed class LevelPlansTests
     [InlineData(FingeringStyle.ReviewedTime, true)]
     public void UpgradePreservesOldFourKeyProfilesOnlyOnce(FingeringStyle style, bool auto)
     {
-        var settings = new Settings { DefaultsRevision = 2, ResetWindowMs = 137,
-            UseGroupedTime = style == FingeringStyle.GroupedTime, UseWorkbench4K = style == FingeringStyle.Workbench4K,
-            UseReviewedTime = style == FingeringStyle.ReviewedTime };
+        var settings = new Settings
+        {
+            DefaultsRevision = 2,
+            ResetWindowMs = 137,
+            UseGroupedTime = style == FingeringStyle.GroupedTime,
+            UseWorkbench4K = style == FingeringStyle.Workbench4K,
+            UseReviewedTime = style == FingeringStyle.ReviewedTime
+        };
         Assert.True(settings.MigrateDefaults());
         Assert.Equal(auto, settings.AutoKeyCount);
         Assert.Equal(4, settings.KeyCount);
@@ -105,19 +110,19 @@ public sealed class LevelPlansTests
         s.SwapRoles(8, 1);
         var custom = Create(hits, s.ToFingering());
         foreach (var (keys, a, b) in new[] { (4, 2, 3), (6, 1, 2), (8, 4, 5) })
-        foreach (var style in Enum.GetValues<AccentStrength>())
-        {
-            var before = original.For(style, keys);
-            var after = custom.For(style, keys);
-            Assert.Equal(before.Count, after.Count);
-            for (var i = 0; i < before.Count; i++)
+            foreach (var style in Enum.GetValues<AccentStrength>())
             {
-                var n = before[i];
-                Assert.Equal((n.TileIndex, n.LastTileIndex, n.Time), (after[i].TileIndex, after[i].LastTileIndex, after[i].Time));
-                Assert.Equal(n.Lanes.Select(p => (p.Key == a ? b : p.Key == b ? a : p.Key, p.Value)).Order(),
-                    after[i].Lanes.Select(p => (p.Key, p.Value)));
+                var before = original.For(style, keys);
+                var after = custom.For(style, keys);
+                Assert.Equal(before.Count, after.Count);
+                for (var i = 0; i < before.Count; i++)
+                {
+                    var n = before[i];
+                    Assert.Equal((n.TileIndex, n.LastTileIndex, n.Time), (after[i].TileIndex, after[i].LastTileIndex, after[i].Time));
+                    Assert.Equal(n.Lanes.Select(p => (p.Key == a ? b : p.Key == b ? a : p.Key, p.Value)).Order(),
+                        after[i].Lanes.Select(p => (p.Key, p.Value)));
+                }
             }
-        }
     }
 
     private static LevelPlans Create(TileHit[] hits, FingeringOptions options)

@@ -46,8 +46,12 @@ public class KeyCountTests
     {
         var settings = new Settings
         {
-            DefaultsRevision = 3, SixKeysFromTier = six, EightKeysFromTier = eight,
-            ShowPerfectJudgments = false, AutoKeyCount = false, KeyCount = 6,
+            DefaultsRevision = 3,
+            SixKeysFromTier = six,
+            EightKeysFromTier = eight,
+            ShowPerfectJudgments = false,
+            AutoKeyCount = false,
+            KeyCount = 6,
         };
         Assert.True(settings.MigrateDefaults());
         Assert.Equal((expectedSix, expectedEight), (settings.SixKeysFromTier, settings.EightKeysFromTier));

@@ -252,7 +252,7 @@ public sealed class GroupedTimeTests
     [Fact]
     public void ADoubleBeyondSixteenSinglesCanDetermineTheirStartingHand()
     {
-        var hits = Straight(21, 1d/12);
+        var hits = Straight(21, 1d / 12);
         hits[19] = hits[19] with { Taps = 2 };
         var notes = NotePlanner.Plan(hits, Options());
         Assert.Equal("FJFJFJFJFJFJFJFJFJF", Keys(notes.Take(19)));

@@ -148,16 +148,16 @@ public class SteadyManyKeysTests
     public void ThePluginIsIgnoredEvenWithNonDefaultSettings()
     {
         foreach (var hits in Charts().Take(4))
-        foreach (var keys in new[] { 6, 8 })
-        {
-            var tuned = Options(AccentStrength.Off, keys, 0);
-            tuned.ResetWindow = .2;
-            tuned.JackWindow = .06;
-            var plain = NotePlanner.Plan(hits, tuned);
-            tuned.Accent = AccentStrength.High;
-            var changed = NotePlanner.Plan(hits, tuned);
-            Assert.Equal(plain.Select(n => n.Lanes.AsEnumerable()), changed.Select(n => n.Lanes.AsEnumerable()));
-        }
+            foreach (var keys in new[] { 6, 8 })
+            {
+                var tuned = Options(AccentStrength.Off, keys, 0);
+                tuned.ResetWindow = .2;
+                tuned.JackWindow = .06;
+                var plain = NotePlanner.Plan(hits, tuned);
+                tuned.Accent = AccentStrength.High;
+                var changed = NotePlanner.Plan(hits, tuned);
+                Assert.Equal(plain.Select(n => n.Lanes.AsEnumerable()), changed.Select(n => n.Lanes.AsEnumerable()));
+            }
     }
 
     private static int Jacks(List<PlannedNote> notes, double window) =>

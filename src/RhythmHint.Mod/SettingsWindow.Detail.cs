@@ -173,7 +173,8 @@ internal sealed partial class SettingsWindow
     {
         Category.Look => s.ResetDisplay,
         Category.Keys => () => ResetKeysPage(s),
-        Category.Rules => () => { _keyPicker.Close(); s.ResetFingering(); },
+        Category.Rules => () => { _keyPicker.Close(); s.ResetFingering(); }
+        ,
         Category.Replay => s.ResetReplay,
         Category.Calib => s.ResetPreview,
         Category.General => s.ResetGeneral,

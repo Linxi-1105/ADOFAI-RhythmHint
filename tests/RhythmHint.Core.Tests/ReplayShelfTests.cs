@@ -10,18 +10,18 @@ public class ReplayShelfTests
 {
     private static ReplaySummary Run(string level, int hour, string result = "died", double accuracy = 0.95, int endFloor = 10,
         bool keep = false, string difficulty = "", string title = "") => new()
-    {
-        Path = $"{level}-{hour}.json",
-        LevelPath = level,
-        Title = title,
-        RecordedAt = new DateTime(2026, 12, 14, hour, 0, 0),
-        Result = result,
-        Accuracy = accuracy,
-        EndFloor = endFloor,
-        FloorCount = 101,
-        Keep = keep,
-        Difficulty = difficulty,
-    };
+        {
+            Path = $"{level}-{hour}.json",
+            LevelPath = level,
+            Title = title,
+            RecordedAt = new DateTime(2026, 12, 14, hour, 0, 0),
+            Result = result,
+            Accuracy = accuracy,
+            EndFloor = endFloor,
+            FloorCount = 101,
+            Keep = keep,
+            Difficulty = difficulty,
+        };
 
     [Fact]
     public void CurrentLevelComesFirstThenNewestPlayed()
