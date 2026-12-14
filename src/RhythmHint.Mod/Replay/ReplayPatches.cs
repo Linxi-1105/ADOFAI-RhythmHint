@@ -120,7 +120,9 @@ internal static class ReplayPatches
             patch();
             return true;
         }
-        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or HarmonyException or ArgumentException or NullReferenceException)
+        // AmbiguousMatchException：按名字找的目标（OnPlayerDied、PauseMenu.Show、GetHitMarginInSec 这类没写参数的）游戏以后加了重载、找不唯一。
+        // 原来没接它，一路抛到 Main.OnToggle，后面的补丁和组件都不挂上；照 GameInputBlock 的做法接住，只关用到它的部分
+        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or AmbiguousMatchException or HarmonyException or ArgumentException or NullReferenceException)
         {
             Main.Mod.Logger.Warning($"回放：补丁 {what} 装不上（{ex.GetType().Name}：{ex.Message}），回放关闭，其他功能照常");
             return false;

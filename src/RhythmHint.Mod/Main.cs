@@ -120,8 +120,10 @@ public static class Main
     private static bool _replayLoaded;
 
     /// <summary>
-    /// 装回放的补丁。Harmony 是 UMM 自带的；万一加载不了（UMM 版本太旧、文件缺失），只关回放，Mod 其他功能照常。
-    /// 补丁的目标方法找不到时由 ReplayPatches 自己只关用到它的部分。
+    /// 装回放的补丁。Harmony 是 UMM 自带的；万一加载不了（UMM 版本太旧、文件缺失），这里只关回放。
+    /// 补丁的目标方法找不到、按名字找不唯一（游戏加了重载）时由 ReplayPatches.Try 接住，只关用到它的部分。
+    /// 设置窗口挡输入的补丁（GameInputBlock）在 Overlay.Awake 里另装，它只接住目标方法的问题，没有接 Harmony 整个加载不了的情况
+    /// （UMM 自己也靠 Harmony，实际很难出现）；那时 Awake 最后一行抛出、由 Unity 记日志，GameInputBlock 之后还能不能用没有在游戏里验证过。
     /// </summary>
     private static bool ApplyReplayPatches()
     {
