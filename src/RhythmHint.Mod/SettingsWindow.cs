@@ -17,10 +17,14 @@ namespace RhythmHint;
 internal sealed partial class SettingsWindow
 {
     private const int WindowId = 0x52484D57; // "RHMW"
-    private const float WindowWidth = 1080;
-    private const float WindowHeight = 800;
-    private const float HeaderHeight = 60;
-    private const float Corner = 14;
+    // 窗口大小（1080p 设计尺寸）：占满提示面板和太鼓条以外的游戏画面，四边各留 24（2026-12-14 外观升级），在这个范围里
+    private const float MinWidth = 1080;
+    private const float MaxWidth = 1464;
+    private const float MinHeight = 800;
+    private const float MaxHeight = 936;
+    private const float Margin = 24;
+    private const float HeaderHeight = 72;
+    private const float Corner = 24;
 
     /// <summary>交流 QQ 群（关于一栏）。编辑器的关于页也写着它，tests/about.test.cjs 核对两边一致。</summary>
     private const string QqGroup = "1136407588";
@@ -31,7 +35,7 @@ internal sealed partial class SettingsWindow
     private readonly Ui _ui = new();
     private readonly KeyPicker _keyPicker = new();
     private readonly HotkeyPicker _hotkeyPicker = new();
-    private Rect _rect = new(0, 0, WindowWidth, WindowHeight);
+    private Rect _rect = new(0, 0, MinWidth, MinHeight);
     private bool _placed;
     private bool _userMoved;
     private View _view = View.Home;
@@ -54,6 +58,7 @@ internal sealed partial class SettingsWindow
     private int _gcSeen;
     private bool _everOpened;
     private bool _autoOpened;
+    private int _slideDir;       // 换标签页时内容从哪边滑进来：往右边的标签页为 1，往左为 -1，同一页（或从别处进来）为 0（浮上来）
 
     private enum View
     {
@@ -245,8 +250,12 @@ internal sealed partial class SettingsWindow
         var savedPainter = Painter.Alpha;
         var savedTarget = RenderTexture.active;
         RenderTexture? target = null;
-        _rect.width = Mathf.Min(WindowWidth, (Screen.width / scale) - 16);
-        _rect.height = Mathf.Min(WindowHeight, (Screen.height / scale) - 16);
+        if (!_placed)
+        {
+            _rect.width = Mathf.Min(MaxWidth, (Screen.width / scale) - 16);
+            _rect.height = Mathf.Min(MaxHeight, (Screen.height / scale) - 16);
+        }
+
         if (type == EventType.Repaint)
         {
             target = RenderTexture.GetTemporary(Math.Max(1, Screen.width), Math.Max(1, Screen.height), 0);
@@ -339,8 +348,6 @@ internal sealed partial class SettingsWindow
         var s = Main.Settings;
         var screenW = Screen.width / scale;
         var screenH = Screen.height / scale;
-        _rect.width = Mathf.Min(WindowWidth, screenW - 16);
-        _rect.height = Mathf.Min(WindowHeight, screenH - 16);
 
         // 面板显示时（关卡里，或者设置窗口开着播放演示）才让开
         var panels = s.ShowPreview || overlay.Current.Snapshot != null;
@@ -349,6 +356,26 @@ internal sealed partial class SettingsWindow
         var (left, right) = layout.SideMargins(panels && s.ShowLanes ? layout.PanelWidth / scale : 0);
         var top = panels ? layout.TopHeight / scale : 0;
         var free = new Rect(left, s.TaikoAtBottom ? 0 : top, screenW - left - right, screenH - top);
+        // 大小：占满这块区域（四边留 Margin），不小于 1080 × 800、不大于 1464 × 936，也不超出屏幕（2026-12-14 外观升级）
+        var size = new Vector2(
+            Mathf.Min(Mathf.Clamp(free.width - (Margin * 2), MinWidth, MaxWidth), screenW - 16),
+            Mathf.Min(Mathf.Clamp(free.height - (Margin * 2), MinHeight, MaxHeight), screenH - 16));
+        if (!_placed || _userMoved || GUIUtility.hotControl != 0)
+        {
+            _rect.size = !_placed ? size : _rect.size;
+        }
+        else
+        {
+            _rect.width = Motion.Ease("win:w", size.x, 0.45f);
+            _rect.height = Motion.Ease("win:h", size.y, 0.45f);
+        }
+
+        if (!_placed)
+        {
+            Motion.Set("win:w", size.x);
+            Motion.Set("win:h", size.y);
+        }
+
         var target = ClampToScreen(new Vector2(free.x + ((free.width - _rect.width) / 2), free.y + ((free.height - _rect.height) / 2)), scale);
         if (!_placed)
         {
@@ -420,7 +447,9 @@ internal sealed partial class SettingsWindow
         _ui.Clip = whole;
         _ui.Scope = string.Empty;
         _ui.Hue = Accent;
-        Fill(whole, Backdrop, Corner);
+        Motion.Reduced = s.ReduceMotion;
+        var (hue, hue2) = PageHues();
+        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner);
         SearchKeys();
         ReplayKeys();
         Header(s, overlay, whole.width);
@@ -429,7 +458,7 @@ internal sealed partial class SettingsWindow
         {
             Wizard(s, overlay, body);
         }
-        else if (_view == View.Home)
+        else if (_view == View.Home || Searching)
         {
             Home(s, overlay, body);
         }
@@ -438,7 +467,8 @@ internal sealed partial class SettingsWindow
             Detail(s, overlay, body);
         }
 
-        Stroke(whole, Border, 1, Corner);
+        DrawFly();
+        Stroke(whole, With(Color.white, 0.07f), 1, Corner);
         if (Visible)
         {
             GUI.DragWindow(new Rect(0, 0, whole.width, HeaderHeight));
@@ -449,79 +479,154 @@ internal sealed partial class SettingsWindow
 
     // ---------- 标题栏 ----------
 
-    /// <summary>标题栏：标志、名字、版本；中间一颗状态胶囊（曲名、键数、强弱拍）；右边新版本提示、设置向导、关闭（写着快捷键）。</summary>
+    /// <summary>
+    /// 标题栏（2026-12-14 外观升级，用户看过示意页第二版后定：总览 + 顶栏标签页）：透明底，左边标志、名字、版本，
+    /// 中间八个标签页（总览和七类，代替原来详情页顶上的胶囊和「全部设置」按钮），右边搜索框、新版本提示、设置向导、返回游戏。
+    /// 向导进行时标签页换成八步的进度轨道。
+    /// </summary>
     private void Header(Settings s, Overlay overlay, float width)
     {
-        Fill(new Rect(0, 0, width, HeaderHeight), Surface, new Vector4(Corner, Corner, 0, 0));
-        Fill(new Rect(0, HeaderHeight - 1, width, 1), Border);
-        Logo(new Rect(21, 19, 24, 22));
+        Logo(new Rect(28, 25, 24, 22));
         var name = Lang.T("全节奏提示");
         var nameW = Measure(name, 18, Face.Display, true).x;
-        Label(new Rect(56, 0, nameW + 4, HeaderHeight), name, 18, Text, Face.Display, true);
-        var x = 56 + nameW + 12;
-        Fill(new Rect(x, 22, 1, 16), Border2);
-        x += 12;
-        var sub = Lang.T("设置");
-        var subW = Measure(sub, 14).x;
-        Label(new Rect(x, 0, subW + 2, HeaderHeight), sub, 14, Text3);
-        x += subW + 10 + Ui.Chip(new Vector2(x + subW + 10, 18), Main.Mod.Info.Version, Face.Mono) + 16;
+        Label(new Rect(62, 0, nameW + 4, HeaderHeight), name, 18, Text, Face.Display, true);
+        var x = 62 + nameW + 10;
+        x += Ui.Chip(new Vector2(x, 24), Main.Mod.Info.Version, Face.Mono) + 22;
 
-        // 右边：关闭（写着快捷键）、设置向导、新版本
+        // 右边：返回游戏（写着快捷键）、设置向导、新版本、搜索框
         var hotkey = KeyBindings.Display(s.SettingsHotkey);
+        var back = Lang.T("返回游戏");
         var capW = Mathf.Max(28, Measure(hotkey, 12, Face.Mono, true).x + 14);
-        var close = new Rect(width - 12 - (capW + 42), 13, capW + 42, 34);
-        if (CloseButton(close, hotkey, capW))
+        var closeW = capW + Measure(back, 14).x + 34;
+        var close = new Rect(width - 24 - closeW, 18, closeW, 36);
+        if (CloseButton(close, hotkey, capW, back))
         {
             Close();
         }
 
-        var right = close.x - 8;
+        var right = close.x - 6;
         if (_wizard < 0)
         {
             var label = Lang.T("设置向导");
             var bw = Ui.ButtonWidth(label, "sparkle");
-            var wizard = new Rect(right - bw, 13, bw, 34);
+            var wizard = new Rect(right - bw, 18, bw, 36);
             if (_ui.Button("wizard", wizard, label, "sparkle", ButtonKind.Ghost))
             {
                 StartWizard();
             }
 
-            right = wizard.x - 8;
+            right = wizard.x - 6;
         }
 
         right = UpdatePill(right);
-        StatusPill(s, overlay, new Rect(x, 15, right - 12 - x, 30));
-    }
-
-    /// <summary>当前状态：关卡里写曲名，关卡外写演示；后面是键数（自动选的再写「自动」），开了强弱拍时再写强弱拍。放不下时只留能放下的部分。</summary>
-    private void StatusPill(Settings s, Overlay overlay, Rect room)
-    {
-        var snapshot = overlay.Current.Snapshot;
-        var where = snapshot == null ? (s.ShowPreview ? Lang.T("演示") : Lang.T("未进入关卡")) : SongTitle(snapshot.Info);
-        // 原来写「4K（自动）」：结尾的全角括号自带右边的空白，胶囊右边显得比左边空（2026-12-13 用户截图），改成和键数选择一样的「自动」
-        var keys = overlay.Frame.Keys + "K" + (s.AutoKeyCount ? "  ·  " + Lang.T("自动") : string.Empty);
-        var accent = AccentTag(s);
-        var text = where + "  ·  " + keys + (accent.Length > 0 ? "  ·  " + accent : string.Empty);
-        var w = Mathf.Min(room.width, Measure(text, 13).x + 40);
-        if (w < 120)
+        if (_wizard >= 0)
         {
+            WizardTrack(new Rect(x + 12, 14, right - x - 40, 44));
             return;
         }
 
-        var pill = new Rect(room.x, room.y, w, room.height);
-        Fill(pill, Surface2, 15);
-        Stroke(pill, Border, 1, 15);
-        var live = snapshot != null;
-        var dot = new Vector2(pill.x + 15, pill.center.y);
-        Circle(dot, 4, live ? Ok : Text3);
-        if (live)
+        if (GameInputBlock.Ready)
         {
-            var p = Mathf.Repeat(Time.unscaledTime * 0.8f, 1f);
-            Circle(dot, 4 + (6 * p), With(Ok, 0.3f * (1 - p)));
+            // 搜索框：放得下时 260 宽，放不下时缩到 180；标签页总是放得下（不够时标签页缩小字号）
+            var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 180, 260);
+            right = SearchField(new Rect(right - searchW, 16, searchW, 40)) - 16;
+        }
+        else
+        {
+            _searchFocused = false;
+            _query = string.Empty;
         }
 
-        Label(new Rect(pill.x + 26, pill.y, pill.width - 36, pill.height), Ellipsize(text, 13, pill.width - 36), 13, Text2);
+        Tabs(new Rect(x, 12, right - x, 48));
     }
+
+    /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>
+    private static float TabsWidth(int size, float pad)
+    {
+        var w = Measure(Lang.T("总览"), size, Face.Body, true).x + pad;
+        foreach (var c in Categories)
+        {
+            w += Measure(Info(c).Title, size, Face.Body, true).x + pad + 12;
+        }
+
+        return w;
+    }
+
+    /// <summary>八个标签页：当前这一页白色粗体，下面一道带光的下划线（弹簧滑过去，颜色跟着这一类）；放不下时缩小字号、收紧留白。</summary>
+    private void Tabs(Rect room)
+    {
+        var (size, pad) = TabsWidth(14, 22) <= room.width ? (14, 22f) : TabsWidth(13, 14) <= room.width ? (13, 14f) : (12, 10f);
+        var current = _view == View.Home || Searching ? 0 : Array.IndexOf(Categories, _category) + 1;
+        var x = room.x;
+        var selected = Rect.zero;
+        for (var i = 0; i <= Categories.Length; i++)
+        {
+            var title = i == 0 ? Lang.T("总览") : Info(Categories[i - 1]).Title;
+            var dot = i > 0 ? 12f : 0f;
+            var tw = Measure(title, size, Face.Body, true).x;
+            var r = new Rect(x, room.y, tw + pad + dot, room.height);
+            x = r.xMax;
+            if (_ui.Click(r) && (i != current || Searching))
+            {
+                _query = string.Empty;
+                if (i == 0)
+                {
+                    GoHome();
+                }
+                else
+                {
+                    Open(Categories[i - 1], null);
+                }
+            }
+
+            var hover = _ui.Hover("tab" + i, r);
+            var on = Motion.Ease("tab:on" + i, i == current ? 1 : 0, 0.2f);
+            if (i == current)
+            {
+                selected = r;
+            }
+
+            var tx = r.x + (pad / 2);
+            if (i > 0)
+            {
+                Circle(new Vector2(tx + 3, r.center.y), 3, With(Info(Categories[i - 1]).Color, 0.75f + (0.25f * on)));
+                tx += dot;
+            }
+
+            Label(new Rect(tx, r.y, tw + 4, r.height), title, size, Mix(Mix(Text3, Text2, hover), Text, on), bold: true);
+        }
+
+        if (selected.width > 0)
+        {
+            var ux = Motion.Spring("tab:x", selected.x + (pad / 2), 4.2f, 0.78f);
+            var uw = Motion.Spring("tab:w", selected.width - pad, 4.2f, 0.78f);
+            var line = new Rect(ux, room.yMax - 7, uw, 3);
+            Glow(new Rect(line.x - 8, line.y - 8, line.width + 16, 19), With(_ui.Hue, 0.55f));
+            Fill(line, _ui.Hue, 1.5f);
+        }
+    }
+
+    /// <summary>这一页的两团色晕：总览橙和蓝，向导橙和玫红，各类是自己的颜色加一种搭配色。</summary>
+    private (Color Hue, Color Hue2) PageHues() =>
+        _wizard >= 0 ? (Accent, Rose) : _view == View.Home || Searching ? (Accent, Blue) : (Info(_category).Color, Info2(_category));
+
+    private static Color Info2(Category c) => c switch
+    {
+        Category.Keys => Purple,
+        Category.Rules => Blue,
+        Category.Custom => Teal,
+        Category.Replay => Accent,
+        Category.Calib => Blue,
+        Category.General => Purple,
+        _ => Rose,
+    };
+
+    /// <summary>颜色按通道缓动（换标签页时色晕 0.5 秒渐变过去）。</summary>
+    private static Color EaseColor(string id, Color target) =>
+        new(Motion.Ease(id + ":r", target.r, 0.5f), Motion.Ease(id + ":g", target.g, 0.5f), Motion.Ease(id + ":b", target.b, 0.5f), 1);
+
+    /// <summary>当前标签页的序号：总览 0，各类 1–7。</summary>
+    private int TabIndex() => _view == View.Home ? 0 : Array.IndexOf(Categories, _category) + 1;
 
     /// <summary>有新版本、正在下载、装好了：标题栏右边一颗黄色胶囊，点了进通用这一类。返回剩下的右边界。</summary>
     private float UpdatePill(float right)
@@ -538,7 +643,7 @@ internal sealed partial class SettingsWindow
         }
 
         var w = Measure(text, 13, Face.Body, true).x + 46;
-        var pill = new Rect(right - w, 15, w, 30);
+        var pill = new Rect(right - w, 21, w, 30);
         if (_ui.Click(pill))
         {
             Open(Category.General, null);
@@ -553,16 +658,16 @@ internal sealed partial class SettingsWindow
         return pill.x - 8;
     }
 
-    private bool CloseButton(Rect r, string hotkey, float capW)
+    /// <summary>返回游戏：键帽写着打开设置的快捷键，后面一句「返回游戏」。</summary>
+    private bool CloseButton(Rect r, string hotkey, float capW, string label)
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover("close", r);
-        Fill(r, With(Danger, 0.14f * hover), 8);
-        var cap = new Rect(r.x + 8, r.y + 6, capW, 22);
-        Fill(new Rect(cap.x, cap.y + 2, cap.width, cap.height - 2), new Color(0.09f, 0.1f, 0.11f), 5);
-        Fill(new Rect(cap.x, cap.y, cap.width, cap.height - 2), Surface3, 5);
-        Label(new Rect(cap.x, cap.y, cap.width, cap.height - 2), hotkey, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-        Icon(new Vector2(r.xMax - 17, r.center.y), 18, "close", Mix(Text2, new Color(1f, 0.55f, 0.55f), hover));
+        Fill(r, With(Color.white, 0.06f * hover), 12);
+        var cap = new Rect(r.x + 10, r.y + 7, capW, 22);
+        Fill(cap, With(Color.white, 0.08f + (0.04f * hover)), 6);
+        Label(cap, hotkey, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
+        Label(new Rect(cap.xMax + 9, r.y, r.width - capW - 20, r.height), label, 14, Mix(Text2, Text, hover));
         return clicked;
     }
 
@@ -585,6 +690,8 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private void Open(Category c, string? tip, params string[] flash)
     {
+        var to = Array.IndexOf(Categories, c) + 1;
+        _slideDir = _wizard >= 0 || Searching ? 0 : Math.Sign(to - TabIndex());
         _view = View.Detail;
         _pageChanged = _category != c || tip != null || flash.Length > 0 || _pageChanged;
         _category = c;
@@ -601,6 +708,7 @@ internal sealed partial class SettingsWindow
         _keyPicker.Close();
         _hotkeyPicker.Close();
         _recordingReplayKey = false;
+        _query = string.Empty; // 从搜索结果、遇到问题、标签页过来：下面换成这一类
         GUIUtility.keyboardControl = 0;
         Motion.Set("page:in", 0);
     }
@@ -621,6 +729,7 @@ internal sealed partial class SettingsWindow
 
     private void GoHome()
     {
+        _slideDir = Searching ? 0 : -Math.Sign(TabIndex());
         _view = View.Home;
         _tip = null;
         _confirmReset = false;

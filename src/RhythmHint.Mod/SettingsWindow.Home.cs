@@ -8,8 +8,9 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 设置窗口首页：搜索框（能搜设置的名字、常见说法和遇到的问题）、「遇到问题？」一排、六块大小不一的拼板。
-/// 拼板上直接放这一类最常用的几个开关，点拼板其余地方进这一类的详情页。搜索结果里开关能直接改，其余点「前往」跳到那一行并闪一下。
+/// 设置窗口的总览和搜索（2026-12-14 外观升级，用户看过示意页第二版后定：总览 + 顶栏标签页）：
+/// 标题栏里的搜索框（能搜设置的名字、常见说法和遇到的问题）、「遇到问题？」一行、可搜索的设置目录和问题表；总览页本身见 SettingsWindow.Overview.cs。
+/// 搜索框里有字时，不论在哪个标签页，下面都换成搜索结果：开关能直接改，其余点「前往」跳到那一行并闪一下。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -26,37 +27,30 @@ internal sealed partial class SettingsWindow
     /// <summary>一个常见问题：去哪一类、顶上写什么建议、闪哪几行。</summary>
     private readonly record struct Problem(string Title, string Keys, Category Cat, string Tip, string[] Flash);
 
+    /// <summary>搜索框里有字：下面显示搜索结果（不论原来在哪个标签页）。</summary>
+    private bool Searching => _query.Trim().Length > 0;
+
+    /// <summary>总览标签页，或者搜索结果（搜索框里有字时）。</summary>
     private void Home(Settings s, Overlay overlay, Rect body)
     {
         _ui.Hue = Accent;
-        var appear = Motion.Ease("page:in", 1, 0.26f);
+        var appear = Motion.Ease("page:in", 1, 0.5f);
         var saved = Alpha;
         Alpha *= appear;
         _ui.Scope = "home:";
-        _ui.BeginScroll("home", body, 28, 22 + ((1 - appear) * 8), _pageChanged);
+        _ui.BeginScroll(Searching ? "search" : "home", PageArea(body, appear), 40, 14 + PageRise(appear), _pageChanged);
         _pageChanged = false;
         SettingsNoticeCard();
-        if (GameInputBlock.Ready)
-        {
-            SearchBar();
-        }
-        else
-        {
-            _searchFocused = false;
-            _query = string.Empty;
-        }
-
-        if (_query.Trim().Length > 0)
+        if (Searching)
         {
             SearchResults(s);
         }
         else
         {
-            ProblemRow();
-            Bento(s, overlay, body.height);
+            Overview(s, overlay);
         }
 
-        _ui.EndScroll(22);
+        _ui.EndScroll(28);
         _ui.Scope = string.Empty;
         Alpha = saved;
     }
@@ -72,7 +66,6 @@ internal sealed partial class SettingsWindow
 
         if (e.keyCode == KeyCode.F && (e.control || e.command) && GameInputBlock.Ready)
         {
-            GoHome();
             _focusSearch = true;
             e.Use();
         }
@@ -91,24 +84,25 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    private void SearchBar()
+    /// <summary>
+    /// 标题栏里的搜索框（2026-12-14 外观升级：从首页挪到标题栏，哪一页都能搜）：半透明底，获得焦点时描边和外圈变成主色。返回左边界。
+    /// </summary>
+    private float SearchField(Rect r)
     {
-        var r = _ui.Take(54);
         var hover = _ui.Hover("search", r);
         var focus = Motion.Ease("search:focus", _searchFocused ? 1 : 0, 0.15f);
         if (focus > 0.01f)
         {
-            Stroke(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), With(Accent, 0.16f * focus), 3, 17);
+            Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), With(_ui.Hue, 0.14f * focus), 4, 16);
         }
 
-        Fill(r, Mix(Surface2, Surface3, hover * 0.5f), 14);
-        Stroke(r, Mix(Mix(Border, Border2, hover), With(Accent, 0.8f), focus), 1 + (0.5f * focus), 14);
-        Icon(new Vector2(r.x + 27, r.center.y), 19, "search", Mix(Text3, Accent2, focus));
-        // 右边原来有「Ctrl F」的按键提示，2026-12-13 用户让去掉；Ctrl+F 照常能跳到搜索框
+        Fill(r, With(Color.white, 0.05f + (0.02f * Mathf.Max(hover * 0.5f, focus))), 12);
+        Stroke(r, Mix(With(Color.white, 0.07f), With(_ui.Hue, 0.9f), focus), 1 + (0.5f * focus), 12);
+        Icon(new Vector2(r.x + 20, r.center.y), 17, "search", Mix(Text3, _ui.HueLight, focus));
         // 清空按钮一直占着控件编号（没字时不画、点了也不做什么）：原来打出第一个字后按钮才出现，排在输入框前面，
         // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
-        var clear = new Rect(r.xMax - 14 - 28, r.center.y - 14, 28, 28);
-        var field = new Rect(r.x + 50, r.y + 8, clear.x - 6 - (r.x + 50), r.height - 16);
+        var clear = new Rect(r.xMax - 8 - 26, r.center.y - 13, 26, 26);
+        var field = new Rect(r.x + 38, r.y + 6, clear.x - 4 - (r.x + 38), r.height - 12);
         if (_ui.Click(clear) && _query.Length > 0)
         {
             _query = string.Empty;
@@ -116,12 +110,12 @@ internal sealed partial class SettingsWindow
 
         if (_query.Length > 0)
         {
-            Icon(clear.center, 15, "close", Mix(Text3, Text, _ui.Hover("clear", clear)));
+            Icon(clear.center, 14, "close", Mix(Text3, Text, _ui.Hover("clear", clear)));
         }
         else if (Input.compositionString.Length == 0)
         {
             // 输入法正在拼字时（拼音还没上屏）不画提示文字，免得两行字叠在一起
-            Label(field, Ellipsize(Lang.T("搜索设置或遇到的问题，例如：速度、透明、对不上、键位"), 15, field.width), 15, Text3);
+            Label(field, Ellipsize(Lang.T("搜索设置或遇到的问题"), 14, field.width), 14, Text3);
         }
 
         if (_focusSearch && _ui.Interactive)
@@ -133,10 +127,19 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        _query = _ui.TextField(SearchName, field, _query, 15, out _searchFocused);
+        var before = _query;
+        _query = _ui.TextField(SearchName, field, _query, 14, out _searchFocused);
         if (_query.Length > 60)
         {
             _query = _query.Substring(0, 60);
+        }
+
+        if ((before.Trim().Length > 0) != (_query.Trim().Length > 0))
+        {
+            // 开始搜索或清空：下面的内容换一页，从下面浮上来
+            _slideDir = 0;
+            _pageChanged = true;
+            Motion.Set("page:in", 0);
         }
 
         if (_ui.Click(r) && !_searchFocused)
@@ -144,7 +147,7 @@ internal sealed partial class SettingsWindow
             _focusSearch = true;
         }
 
-        _ui.Gap(18);
+        return r.x;
     }
 
     // ---------- 遇到问题 ----------
@@ -203,7 +206,7 @@ internal sealed partial class SettingsWindow
         var lead = fit.Pad - 10; // 文字左边：圆点和它两边的空
         var row = _ui.Take(34);
         Icon(new Vector2(row.x + 8, row.y + 17), 16, "bulb", Warn);
-        Label(new Rect(row.x + 22, row.y, lw, 34), label, 14, Text2, bold: true);
+        Label(new Rect(row.x + 22, row.y, lw, 34), label, 14, Text2);
         for (var i = 0; i < problems.Length; i++)
         {
             var p = problems[i];
@@ -215,12 +218,11 @@ internal sealed partial class SettingsWindow
             }
 
             var hover = _ui.Hover("problem" + i, r);
-            var lifted = new Rect(r.x, r.y - (1.5f * hover), r.width, r.height);
-            Fill(lifted, Mix(Surface2, Surface3, hover), 17);
-            Stroke(lifted, Mix(Border, With(color, 0.6f), hover), 1, 17);
-            Circle(new Vector2(lifted.x + lead - 10, lifted.center.y), 4, color);
-            var textW = lifted.width - lead - 6;
-            Label(new Rect(lifted.x + lead, lifted.y, textW, lifted.height), Ellipsize(p.Title, fit.Size, textW), fit.Size, Mix(Text2, Text, hover));
+            // 2026-12-14 外观升级：不画胶囊底和边框（照手序编辑器示意页 v2 的图例），悬停时才出一层底色
+            Fill(r, With(Color.white, 0.06f * hover), 10);
+            Circle(new Vector2(r.x + lead - 10, r.center.y), 3.5f, color);
+            var textW = r.width - lead - 6;
+            Label(new Rect(r.x + lead, r.y, textW, r.height), Ellipsize(p.Title, fit.Size, textW), fit.Size, Mix(Text3, Text, hover));
         }
 
         _ui.Gap(20);
@@ -238,82 +240,24 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    // ---------- 拼板 ----------
-
-    /// <summary>
-    /// 七块拼板，四列三行：显示、按键各占上面一行的一半；排键、专属手序各占左边两列的下面两行；
-    /// 回放占右边两列的第二行，校准、通用各占右边最下面一格。
-    /// 行高按窗口剩下的高度分，最矮 168。
-    /// </summary>
-    private void Bento(Settings s, Overlay overlay, float viewHeight)
-    {
-        const float gap = 14;
-        var colW = (_ui.Width - (gap * 3)) / 4;
-        var rowH = Mathf.Max(150, (viewHeight - _ui.Y - 22 - (gap * 2)) / 3);
-        var top = _ui.Y;
-        Rect Area(int col, int row, int cols, int rows) =>
-            new(_ui.X + (col * (colW + gap)), top + (row * (rowH + gap)), (cols * colW) + ((cols - 1) * gap), (rows * rowH) + ((rows - 1) * gap));
-
-        Tile(Area(0, 0, 2, 1), Category.Look, r => LookTile(s, r));
-        Tile(Area(2, 0, 2, 1), Category.Keys, r => KeysTile(s, overlay, r));
-        Tile(Area(0, 1, 1, 2), Category.Rules, r => RulesTile(s, r));
-        Tile(Area(1, 1, 1, 2), Category.Custom, r => CustomTile(s, overlay, r));
-        Tile(Area(2, 1, 2, 1), Category.Replay, r => ReplayTile(s, r));
-        Tile(Area(2, 2, 1, 1), Category.Calib, r => CalibTile(s, r));
-        Tile(Area(3, 2, 1, 1), Category.General, r => GeneralTile(s, r));
-        _ui.Take((rowH * 3) + (gap * 2));
-        _ui.Hue = Accent;
-    }
-
-    /// <summary>
-    /// 一块拼板：这一类的颜色淡淡地铺在右上角，悬停时浮起、边框染色；左上图标块和名字，右上箭头。
-    /// 里面的控件先画先响应，点拼板其余地方才进详情页。
-    /// </summary>
-    private void Tile(Rect r, Category c, Action<Rect> content)
-    {
-        var (icon, title, sub, color) = Info(c);
-        _ui.Hue = color;
-        var hover = _ui.Hover("tile" + c, r);
-        var t = new Rect(r.x, r.y - (3 * hover), r.width, r.height);
-        if (hover > 0.01f)
-        {
-            Shadow(t, 10, 0.45f * hover, 8);
-        }
-
-        Fill(t, Surface, 16);
-        Glow(new Rect(t.xMax - Mathf.Min(360, t.width * 0.9f), t.y - 70, Mathf.Min(420, t.width * 1.05f), 190), With(color, 0.1f + (0.07f * hover)));
-        Stroke(t, Mix(Border, With(color, 0.55f), hover), 1, 16);
-        var tile = new Rect(t.x + 16, t.y + 12, 32, 32);
-        Fill(tile, With(color, 0.17f), 10);
-        Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.15f));
-        Label(new Rect(tile.xMax + 12, t.y + 9, t.width - 110, 20), title, 15, Text, bold: true);
-        if (c == Category.Replay)
-        {
-            Ui.Tag(new Vector2(tile.xMax + 12 + Measure(title, 15, Face.Body, true).x + 8, t.y + 9), Lang.T("试验性"), Warn);
-        }
-
-        Label(new Rect(tile.xMax + 12, t.y + 28, t.width - 110, 18), Ellipsize(sub, 12, t.width - 110), 12, Text3);
-        Icon(new Vector2(t.xMax - 22 + (3 * hover), t.y + 28), 16, "right", Mix(Text3, color, hover));
-        content(new Rect(t.x + 16, t.y + 54, t.width - 32, t.height - 54 - 12));
-        if (_ui.Click(t))
-        {
-            Open(c, null);
-        }
-    }
-
     /// <summary>拼板里的开关胶囊：图标、名字、右边亮着 / 灭着的圆点。返回有没有被点。</summary>
     private bool TileToggle(string id, Rect r, string icon, string label, bool on)
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
         var t = Motion.Ease("tt:" + id, on ? 1 : 0, 0.18f);
-        Fill(r, Mix(Surface2, Surface3, hover), 9);
-        Stroke(r, Mix(Border, With(_ui.Hue, 0.5f), t), 1, 9);
-        Icon(new Vector2(r.x + 18, r.center.y), 15, icon, Mix(Text3, _ui.Hue, t));
-        Label(new Rect(r.x + 32, r.y, r.width - 54, r.height), Ellipsize(label, 13, r.width - 54), 13, Mix(Text2, Text, t));
-        var dot = new Vector2(r.xMax - 15, r.center.y);
-        Circle(dot, 7, With(_ui.Hue, 0.22f * t));
-        Circle(dot, 3.5f, Mix(Border2, _ui.Hue, t));
+        // 2026-12-14 外观升级：开着的胶囊底色染上这一类的颜色、描一道主色细边，圆点带光
+        Fill(r, Mix(With(Color.white, 0.05f + (0.03f * hover)), With(_ui.Hue, 0.16f), t), 12);
+        Stroke(r, With(_ui.Hue, 0.45f * t), 1, 12);
+        Icon(new Vector2(r.x + 18, r.center.y), 15, icon, Mix(Text3, _ui.HueLight, t));
+        Label(new Rect(r.x + 32, r.y, r.width - 54, r.height), Ellipsize(label, 13, r.width - 54), 13, Mix(Text3, Text, t));
+        var dot = new Vector2(r.xMax - 16, r.center.y);
+        if (t > 0.01f)
+        {
+            Glow(new Rect(dot.x - 12, dot.y - 12, 24, 24), With(_ui.Hue, 0.6f * t));
+        }
+
+        Circle(dot, 4, Mix(With(Color.white, 0.2f), _ui.Hue, t));
         return clicked;
     }
 
@@ -322,159 +266,6 @@ internal sealed partial class SettingsWindow
     {
         Label(new Rect(r.x, y, r.width - controlW - 8, h), Ellipsize(label, 13, r.width - controlW - 8), 13, Text2);
         return new Rect(r.xMax - controlW, y, controlW, h);
-    }
-
-    private void LookTile(Settings s, Rect r)
-    {
-        var w = (r.width - 16) / 3;
-        if (TileToggle("lanes", new Rect(r.x, r.y, w, 30), "lanes", Lang.T("下落面板"), s.ShowLanes))
-        {
-            s.ShowLanes = !s.ShowLanes;
-        }
-
-        if (TileToggle("taiko", new Rect(r.x + w + 8, r.y, w, 30), "drum", Lang.T("太鼓条"), s.ShowTaiko))
-        {
-            s.ShowTaiko = !s.ShowTaiko;
-        }
-
-        if (TileToggle("bpm", new Rect(r.x + ((w + 8) * 2), r.y, w, 30), "gauge", Lang.T("BPM 框"), s.ShowBpm))
-        {
-            s.ShowBpm = !s.ShowBpm;
-        }
-
-        var half = (r.width - 16) / 2;
-        var pos = new[] { Lang.T("左边"), Lang.T("中间"), Lang.T("右边") };
-        var shapes = new[] { Lang.T("横条"), Lang.T("圆形"), Lang.T("箭头") };
-        var y = r.y + 38;
-        var side = _ui.Segmented("pos", TileRow(new Rect(r.x, 0, half, 0), y, 30, Lang.T("位置"), Mathf.Min(half - 40, Ui.SegmentedWidth(pos))), pos,
-            s.LanesInCenter ? 1 : s.LanesOnRight ? 2 : 0);
-        s.LanesInCenter = side == 1;
-        s.LanesOnRight = side == 2;
-        var shape = _ui.Segmented("shape", TileRow(new Rect(r.x + half + 16, 0, half, 0), y, 30, Lang.T("样式"), Mathf.Min(half - 40, Ui.SegmentedWidth(shapes))), shapes,
-            s.ArrowNotes ? 2 : s.BallNotes ? 1 : 0);
-        if (shape != (s.ArrowNotes ? 2 : s.BallNotes ? 1 : 0))
-        {
-            s.RoundNotes = shape == 1;
-            s.NoteShape = shape == 2 ? 1 : 0;
-        }
-
-        var speed = TileRow(r, y + 38, 30, Lang.T("下落速度"), Mathf.Min(340, r.width * 0.7f));
-        // 音符方向 ↓ ↑（上落式，2026-12-14）：放在速度滑块左边
-        var arrows = new[] { "\u2193", "\u2191" };
-        var dirW = Ui.SegmentedWidth(arrows);
-        s.NotesUpward = _ui.Segmented("tileDir", new Rect(speed.x, speed.y, dirW, speed.height), arrows, s.NotesUpward ? 1 : 0) == 1;
-        Label(new Rect(speed.xMax - 54, speed.y, 54, speed.height), Times(s.LaneSpeed), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
-        s.LaneSpeed = _ui.Slider("tileSpeed", new Rect(speed.x + dirW + 10, speed.y, speed.width - 72 - dirW, speed.height), s.LaneSpeed, 0.3f, 3f, 0.05f, Times, compact: true);
-    }
-
-    private void KeysTile(Settings s, Overlay overlay, Rect r)
-    {
-        var count = overlay.Frame.Keys;
-        var keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
-        var capW = Mathf.Min(46, (r.width - ((keys.Length - 1) * 6) - 14) / keys.Length);
-        var x = r.x;
-        for (var i = 0; i < keys.Length; i++)
-        {
-            SettingsArt.Cap(new Rect(x, r.y, capW, 40), KeyBindings.Display(keys[i]), false, KeyBindings.Display(keys[i]).Length > 2 ? 11 : 15);
-            x += capW + 6 + (i == (keys.Length / 2) - 1 ? 14 : 0);
-        }
-
-        var modes = new[] { Lang.T("自动"), "4K", "6K", "8K" };
-        var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
-        var seg = TileRow(r, r.y + 52, 32, Lang.T("使用键数"), Ui.SegmentedWidth(modes));
-        var picked = _ui.Segmented("keyn", seg, modes, selected);
-        if (picked != selected)
-        {
-            SetKeyCount(s, picked);
-        }
-    }
-
-    private void RulesTile(Settings s, Rect r)
-    {
-        var (_, _, right, left) = Hands(s);
-        SettingsArt.Ruler(new Rect(r.x, r.y, r.width, 74), s.ResetWindowMs, string.Empty, string.Empty, string.Empty, string.Empty);
-        // 原来色带下面写排法的名字（标准 · 时间分组）；2026-12-13 用户：严格来说已经没有排法了，改成强弱拍的开关放在最下面
-        var y = r.y + 88;
-        Label(new Rect(r.x, y, r.width, 20), Lang.T("换手间隔"), 13, Text2);
-        Label(new Rect(r.x, y, r.width, 20), Ms(s.ResetWindowMs), 13, Text2, Face.Mono, anchor: TextAnchor.MiddleRight);
-        s.ResetWindowMs = Mathf.RoundToInt(_ui.Slider("tileReset", new Rect(r.x - 8, y + 22, r.width + 16, 30), s.ResetWindowMs, 100, 300, 5, v => Ms(v), compact: true));
-        y += 66;
-        var hands = new[] { right, left };
-        var seg = TileRow(r, y, 32, Lang.T("惯用手"), Mathf.Min(r.width - 60, Ui.SegmentedWidth(hands)));
-        s.LeftHanded = _ui.Segmented("hand", seg, hands, s.LeftHanded ? 1 : 0) == 1;
-        if (AccentApplies(s) && y + 44 + 32 <= r.yMax)
-        {
-            y += 44;
-            var accents = new[] { Lang.T("关闭"), Lang.T("中"), Lang.T("高力度") };
-            var row = TileRow(r, y, 32, Lang.T("强弱拍"), Mathf.Min(r.width - 60, Ui.SegmentedWidth(accents)));
-            s.Accent = (AccentStrength)_ui.Segmented("tileAccent", row, accents, (int)s.Accent);
-        }
-    }
-
-    private void CustomTile(Settings s, Overlay overlay, Rect r)
-    {
-        var artH = Mathf.Min(112, r.height - 170);
-        if (artH > 40)
-        {
-            SettingsArt.EditorArt(new Rect(r.x, r.y, r.width, artH), SettingsArt.KeyLabels(s));
-        }
-
-        var y = r.y + Mathf.Max(0, artH) + 12;
-        var status = overlay.FingeringStatus;
-        var sh = Mathf.Min(WrappedHeight(status, 13, r.width), 54);
-        // 点「编辑本关手序」的结果（不在关卡里、打开失败、已打开）显示在说明文字的位置，说明文字先淡出
-        // （2026-12-13 用户：首页这里点了没有任何提示）
-        var shown = _ui.FeedbackAt(overlay.Feedback, Overlay.EditorArea, new Rect(r.x, y, r.width, r.yMax - 36 - 44 - 8 - y));
-        Label(new Rect(r.x, y, r.width, sh), status, 13, With(Text3, 1 - shown), wrap: true, anchor: TextAnchor.UpperLeft);
-        y = r.yMax - 36 - 44;
-        var sw = new Rect(r.xMax - 44, y + 6, 44, 24);
-        Label(new Rect(r.x, y, r.width - 52, 36), Ellipsize(Lang.T("使用专属手序"), 13, r.width - 52), 13, Text2);
-        s.UseCustomFingering = _ui.SwitchControl("useCustom", sw, new Rect(r.x, y, r.width, 36), s.UseCustomFingering);
-        if (_ui.Button("tileEditor", new Rect(r.x, r.yMax - 36, r.width, 36), Lang.T("编辑本关手序"), "edit", ButtonKind.Primary))
-        {
-            overlay.OpenEditor();
-        }
-    }
-
-    private void CalibTile(Settings s, Rect r)
-    {
-        var value = Signed(s.VisualOffsetMs).Replace(" ms", string.Empty);
-        var vw = Measure(value, 52, Face.Display, true).x;
-        Label(new Rect(r.x, r.y - 10, vw + 4, 64), value, 52, Text, Face.Display, true);
-        Label(new Rect(r.x + vw + 6, r.y + 14, 40, 28), "ms", 15, Text3);
-        var steps = new[] { ("−10", -10), ("−1", -1), ("+1", 1), ("+10", 10) };
-        var bw = Mathf.Min(52, (r.width - 18) / 4);
-        var x = r.x;
-        foreach (var (label, delta) in steps)
-        {
-            if (_ui.Button("tileOff" + delta, new Rect(x, r.yMax - 34, bw, 34), label))
-            {
-                s.VisualOffsetMs = Mathf.Clamp(s.VisualOffsetMs + delta, -200, 200);
-            }
-
-            x += bw + 6;
-        }
-    }
-
-    private void GeneralTile(Settings s, Rect r)
-    {
-        var lang = new Rect(r.x, r.y, r.width, 32);
-        var hover = _ui.Hover("tileLang", lang);
-        Fill(lang, Mix(Surface2, Surface3, hover), 9);
-        Stroke(lang, Border, 1, 9);
-        Icon(new Vector2(lang.x + 18, lang.center.y), 15, "globe", _ui.Hue);
-        Label(new Rect(lang.x + 32, lang.y, lang.width - 40, lang.height), Ellipsize(LanguageName(s), 13, lang.width - 40), 13, Text);
-        if (_ui.Click(lang))
-        {
-            Open(Category.General, null, "lang");
-        }
-
-        if (TileToggle("autoUpdate", new Rect(r.x, r.y + 40, r.width, 32), "refresh", Lang.T("自动更新"), s.AutoUpdate))
-        {
-            s.AutoUpdate = !s.AutoUpdate;
-        }
-
-        Label(new Rect(r.x, r.yMax - 18, r.width, 18), Lang.T("版本 {0}", Main.Mod.Info.Version), 12, Text3, Face.Mono);
     }
 
     // ---------- 搜索 ----------
@@ -537,6 +328,7 @@ internal sealed partial class SettingsWindow
         new Entry("lang", Category.General, Lang.T("界面语言"), Lang.T("语言 中文 英文"), Value: LanguageName),
         new Entry("autoupdate", Category.General, Lang.T("自动更新"), Lang.T("更新 新版本 下载"), s => s.AutoUpdate, (s, v) => s.AutoUpdate = v),
         new Entry("pacing", Category.General, Lang.T("对齐屏幕刷新"), Lang.T("流畅 卡顿 帧率 刷新率"), s => s.NativeFramePacing, (s, v) => s.NativeFramePacing = v),
+        new Entry("uimotion", Category.General, Lang.T("界面动效"), Lang.T("动效 动画 过渡 精简 减少动画 眩晕 晃眼"), Value: s => s.ReduceMotion ? Lang.T("精简") : Lang.T("完整")),
         new Entry("wizard", Category.General, Lang.T("设置向导"), Lang.T("向导 引导 新手")),
         new Entry("status", Category.General, Lang.T("运行状态"), Lang.T("不显示 报错 状态 日志")),
         new Entry("qq", Category.General, Lang.T("交流 QQ 群"), Lang.T("QQ 群 交流 反馈"), Value: _ => QqGroup),

@@ -38,6 +38,12 @@ public sealed partial class Settings
     /// </summary>
     public bool NativeFramePacing = true;
 
+    /// <summary>
+    /// 界面动效精简（2026-12-14 外观升级，通用页「界面动效：完整 / 精简」，用户定）：精简时设置窗口只留淡入淡出，
+    /// 不滑入、不浮上、标题不飞、开关没有涟漪、数字不滚动。只影响设置窗口、向导这类界面，不影响打歌时的提示。
+    /// </summary>
+    public bool ReduceMotion;
+
     /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条（按键框是比横条略大一圈的同形框，2026-12-09 起；原来是判定线下面一排方形按键框）。</summary>
     public bool RoundNotes;
 
@@ -679,6 +685,7 @@ public sealed partial class Settings
         var d = new Settings();
         AutoUpdate = d.AutoUpdate;
         NativeFramePacing = d.NativeFramePacing; // 2.0.0 起「对齐屏幕刷新」放在通用这一类
+        ReduceMotion = d.ReduceMotion;
     }
 
     /// <summary>回放：自动保存、每关保留几局、观看刚才这一局的按键和从哪里开始、结算画面的观看按钮、按键面板。</summary>

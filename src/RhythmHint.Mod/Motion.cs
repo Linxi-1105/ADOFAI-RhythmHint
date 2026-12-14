@@ -18,6 +18,15 @@ internal static class Motion
     private static readonly Dictionary<string, Track> Tracks = new();
 
     /// <summary>
+    /// 精简动效（通用页「界面动效：精简」，2026-12-14 外观升级）：只留淡入淡出，去掉滑入、浮上、标题飞行、涟漪和数字滚动。
+    /// 设置窗口每帧按设置更新。
+    /// </summary>
+    public static bool Reduced { get; set; }
+
+    /// <summary>位移类动效的距离（滑入、浮上多少像素）：精简时为 0。</summary>
+    public static float Move(float distance) => Reduced ? 0 : distance;
+
+    /// <summary>
     /// 指数逼近：<paramref name="duration"/> 秒走完约 95%，开头快、结尾慢（悬停、淡入淡出、位置移动）。
     /// </summary>
     public static float Ease(string id, float target, float duration = 0.16f)

@@ -120,6 +120,38 @@ internal sealed class Ui
 
     private string Key(string id) => Scope + id;
 
+    /// <summary>卡片的圆角（2026-12-14 外观升级从 12 加大到 18）。</summary>
+    public const float CardRadius = 18;
+
+    private readonly Dictionary<string, float> _ripples = new();  // 开关刚打开的时刻（涟漪）
+    private readonly Dictionary<string, float> _sheens = new();   // 主按钮刚悬停上的时刻（扫光）
+
+    /// <summary>主按钮扫光：鼠标刚移上去时，一道窄高光从左扫到右（0.6 秒），只扫一次。精简动效时不扫。</summary>
+    private void Sheen(string id, Rect body, float hover)
+    {
+        var key = Key("sheen:" + id);
+        if (hover < 0.05f)
+        {
+            _sheens.Remove(key);
+            return;
+        }
+
+        if (!_sheens.TryGetValue(key, out var since))
+        {
+            _sheens[key] = since = Time.unscaledTime;
+        }
+
+        var p = (Time.unscaledTime - since) / 0.6f;
+        if (Motion.Reduced || p >= 1 || !Repaint)
+        {
+            return;
+        }
+
+        var w = Mathf.Min(48, body.width * 0.3f);
+        var x = body.x + 6 + ((body.width - 12 - w) * (p < 0.5f ? 2 * p * p : 1 - (2 * (1 - p) * (1 - p))));
+        Glow(new Rect(x, body.y + 2, w, body.height - 4), With(Color.white, 0.35f * Mathf.Sin(p * Mathf.PI)));
+    }
+
     // ---------- 鼠标 ----------
 
     public bool Over(Rect r)
@@ -212,12 +244,13 @@ internal sealed class Ui
         var top = Y;
         _measured.TryGetValue(key, out var height);
         var r = new Rect(X, top, Width, height);
-        Fill(r, fill ?? Surface, 12);
-        Stroke(r, border ?? Border, 1, 12);
+        // 2026-12-14 外观升级（照手序编辑器示意页 v2）：不靠细边框分层，卡片是一层很淡的白底，靠间距和明暗分组
+        Fill(r, fill ?? With(Color.white, 0.035f), CardRadius);
+        Stroke(r, border ?? With(Color.white, 0.055f), 1, CardRadius);
         if (bar is { } color)
         {
             // 左边一道彩色竖条：附属于上面某个选项的一组参数
-            Fill(new Rect(r.x, r.y, 3, r.height), color, new Vector4(12, 0, 0, 12));
+            Fill(new Rect(r.x, r.y, 3, r.height), color, new Vector4(CardRadius, 0, 0, CardRadius));
         }
 
         _blocks.Push(new Block(key, top) { Stretch = stretch });
@@ -399,13 +432,14 @@ internal sealed class Ui
         Mark(id, r);
         if (_blocks.Count > 0)
         {
-            var block = _blocks.Peek();
-            if (block.Rows > 0)
-            {
-                Fill(new Rect(r.x + 1, r.y, r.width - 2, 1), With(Color.white, 0.045f));
-            }
+            _blocks.Peek().Rows++;
+        }
 
-            block.Rows++;
+        // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点
+        var rowHover = Hover("row:" + Mathf.RoundToInt(r.y), r);
+        if (rowHover > 0.01f)
+        {
+            Fill(new Rect(r.x + 6, r.y + 2, r.width - 12, r.height - 4), With(Color.white, 0.035f * rowHover), 12);
         }
 
         var top = r.y + ((r.height - content) / 2);
@@ -648,13 +682,36 @@ internal sealed class Ui
         if (Click(hit, out var pressed))
         {
             value = !value;
+            if (value)
+            {
+                _ripples[Key("sw:" + id)] = Time.unscaledTime;
+            }
         }
 
         var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 4.6f, 0.62f);
         var hover = Hover("sw:" + id, hit);
         var on = Mathf.Clamp01(t);
-        var track = Mix(Mix(Border2, Hue, on), Color.white, hover * 0.07f);
+        if (on > 0.01f)
+        {
+            Glow(new Rect(r.x - 12, r.y - 10, r.width + 24, r.height + 20), With(Hue, 0.32f * on));
+        }
+
+        var track = Mix(Mix(With(Color.white, 0.12f), Hue, on), Color.white, hover * 0.07f);
         Fill(r, track, r.height / 2);
+        if (!Motion.Reduced && _ripples.TryGetValue(Key("sw:" + id), out var since))
+        {
+            var p = (Time.unscaledTime - since) / 0.44f;
+            if (p < 1)
+            {
+                var radius = (r.height / 2) + (12 * (1 - ((1 - p) * (1 - p))));
+                var c = new Vector2(r.xMax - (r.height / 2), r.center.y);
+                Stroke(new Rect(c.x - radius, c.y - radius, radius * 2, radius * 2), With(Hue, 0.7f * (1 - p)), 2, radius);
+            }
+            else
+            {
+                _ripples.Remove(Key("sw:" + id));
+            }
+        }
         var knobW = 18 + (pressed ? 5 : 0);
         var x = Mathf.LerpUnclamped(r.x + 3, r.xMax - 3 - knobW, t);
         Fill(new Rect(x, r.y + 4, knobW, 18), With(Color.black, 0.25f), 9);
@@ -680,8 +737,7 @@ internal sealed class Ui
     /// </summary>
     public int Segmented(string id, Rect r, string[] labels, int selected)
     {
-        Fill(r, Surface2, 9);
-        Stroke(r, Border, 1, 9);
+        Fill(r, With(Color.white, 0.05f), 10);
         var x = r.x + 3;
         var items = new Rect[labels.Length];
         var fit = Mathf.Min(1, (r.width - 6 - (2 * (labels.Length - 1))) / (SegmentedWidth(labels) - 6 - (2 * (labels.Length - 1))));
@@ -702,15 +758,14 @@ internal sealed class Ui
             var px = Motion.Spring(Key("seg:" + id + ":x"), target.x, 4.2f, 0.78f);
             var pw = Motion.Spring(Key("seg:" + id + ":w"), target.width, 4.2f, 0.78f);
             var pill = new Rect(px, target.y, pw, target.height);
-            Fill(new Rect(pill.x, pill.y + 1, pill.width, pill.height), With(Color.black, 0.25f), 7);
-            Fill(pill, Surface3, 7);
-            Stroke(pill, With(Hue, 0.55f), 1, 7);
+            Fill(pill, With(Color.white, 0.12f), 8);
+            Stroke(pill, With(Hue, 0.45f), 1, 8);
         }
 
         for (var i = 0; i < labels.Length; i++)
         {
             var hover = Hover("seg:" + id + i, items[i]);
-            var color = i == selected ? HueLight : Mix(Text2, Text, hover);
+            var color = i == selected ? Text : Mix(Text3, Text2, hover);
             Label(items[i], labels[i], 14, color, bold: i == selected, anchor: TextAnchor.MiddleCenter);
         }
 
@@ -844,13 +899,31 @@ internal sealed class Ui
 
         var shown = Motion.Ease(key, t, 0.1f);
         var hover = dragging ? 1 : Hover("sl:" + id, track);
-        var line = new Rect(track.x, cy - 2, track.width, 4);
-        Fill(line, Border2, 2);
-        Fill(new Rect(line.x, line.y, line.width * shown, 4), Hue, 2);
+        var line = new Rect(track.x, cy - 2.5f, track.width, 5);
+        Fill(line, With(Color.white, 0.1f), 2.5f);
+        var filled = new Rect(line.x, line.y, line.width * shown, 5);
+        if (filled.width > 1)
+        {
+            Glow(new Rect(filled.x - 8, cy - 11, filled.width + 16, 22), With(Hue, 0.3f));
+        }
+
+        Fill(filled, Hue, 2.5f);
         var knob = new Vector2(track.x + (track.width * shown), cy);
-        Circle(knob, 8 + (hover * 5), With(Hue, 0.25f * hover));
-        Circle(new Vector2(knob.x, knob.y + 1), 8, With(Color.black, 0.35f));
-        Circle(knob, 8 + (hover * 0.8f), Color.white);
+        Circle(knob, 9 + (hover * 5), With(Hue, 0.22f * hover));
+        Circle(new Vector2(knob.x, knob.y + 1.5f), 9, With(Color.black, 0.4f));
+        Circle(knob, 9 + (hover * 0.8f), Color.white);
+        if (hover > 0.01f)
+        {
+            // 数值气泡（2026-12-14 外观升级）：拖动或悬停时浮在圆点上方
+            var label = format(touched ? value : original);
+            var bw = Measure(label, 12, Face.Mono, true).x + 16;
+            var bubble = new Rect(knob.x - (bw / 2), cy - 38 + Motion.Move(6 * (1 - hover)), bw, 24);
+            var saved = Alpha;
+            Alpha *= hover;
+            Fill(bubble, Hue, 7);
+            Label(bubble, label, 12, Ink, Face.Mono, true, TextAnchor.MiddleCenter);
+            Alpha = saved;
+        }
 
         if (!compact)
         {
@@ -880,13 +953,17 @@ internal sealed class Ui
     {
         var clicked = Click(r, out var pressed);
         var hover = Hover("bt:" + id, r);
-        var body = new Rect(r.x, r.y + (pressed ? 1 : 0), r.width, r.height);
+        var lift = kind == ButtonKind.Primary ? Motion.Move(2 * hover) : 0;
+        var body = new Rect(r.x, r.y + (pressed ? 1 : 0) - lift, r.width, r.height);
         Color text;
         switch (kind)
         {
             case ButtonKind.Primary:
-                Glow(new Rect(body.x - 18, body.y - 6, body.width + 36, body.height + 30), With(Hue, 0.22f + (0.14f * hover)));
-                Fill(body, Mix(Hue, HueLight, hover), 9);
+                // 2026-12-14 外观升级（照手序编辑器示意页 v2）：唯一的实色主按钮，这一类颜色的渐变，底下一团柔光，悬停时上浮、光变强、扫过一道高光
+                Glow(new Rect(body.x - 22, body.y - 4, body.width + 44, body.height + 34), With(Hue, 0.3f + (0.18f * hover)));
+                Gradient(body, Color.Lerp(Hue, Color.white, 0.42f), Hue, 12);
+                Fill(new Rect(body.x + 6, body.y + 1, body.width - 12, 1), With(Color.white, 0.4f));
+                Sheen(id, body, hover);
                 text = Ink;
                 break;
             case ButtonKind.Ghost:
@@ -899,8 +976,8 @@ internal sealed class Ui
                 text = new Color(1f, 0.6f, 0.6f);
                 break;
             default:
-                Fill(body, Mix(Surface2, Surface3, hover), 8);
-                Stroke(body, Border2, 1, 8);
+                Fill(body, With(Color.white, 0.06f + (0.04f * hover)), 10);
+                Stroke(body, With(Color.white, 0.08f), 1, 10);
                 text = Text;
                 break;
         }
@@ -1045,8 +1122,8 @@ internal sealed class Ui
             Stroke(new Rect(card.x - 4, card.y - 4, card.width + 8, card.height + 8), With(Hue, 0.12f * sel), 4, 15);
         }
 
-        Fill(card, Mix(Mix(Surface2, Surface3, hover), Mix(Surface2, Hue, 0.08f), sel), 11);
-        Stroke(card, Mix(Mix(Border, Border2, hover), Hue, sel), 1 + (sel * 0.6f), 11);
+        Fill(card, Mix(With(Color.white, 0.045f + (0.025f * hover)), With(Hue, 0.14f), sel), 14);
+        Stroke(card, Mix(With(Color.white, 0.07f), With(Hue, 0.85f), sel), 1 + (sel * 0.5f), 14);
         var y = card.y + 12;
         if (artHeight > 0 && art != null)
         {
@@ -1090,7 +1167,7 @@ internal sealed class Ui
     {
         var w = Measure(text, 12, face).x + 18;
         var r = new Rect(at.x, at.y, w, 24);
-        Fill(r, Surface3, 12);
+        Fill(r, With(Color.white, 0.07f), 10);
         Label(r, text, 12, Text2, face, anchor: TextAnchor.MiddleCenter);
         return w;
     }

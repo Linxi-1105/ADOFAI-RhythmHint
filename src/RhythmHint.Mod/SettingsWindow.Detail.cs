@@ -9,14 +9,12 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 设置窗口：详情页的框架。顶上一条：回首页、七类之间切换的分类胶囊、恢复本页默认值；下面能滚动：
-/// 从「遇到问题」来时的一句建议、矮标题（图标、名字、说明、当前值），然后是这一类的卡片（各类见 SettingsWindow.Look.cs 等）。
-/// 卡片两列并排、底边对齐；不常调的收进底部的「更多设置」，标题行写着当前值，不展开也看得到。
+/// 设置窗口：分类标签页的框架（2026-12-14 外观升级：七类之间改在标题栏的标签页切换，原来顶上的「全部设置」和分类胶囊去掉，
+/// 恢复本页默认值挪到页头右边）。整页能滚动：从「遇到问题」来时的一句建议、页头（大标题、说明、当前值），然后是这一类的卡片（各类见 SettingsWindow.Pages.cs 等）。
+/// 卡片两列并排、底边对齐；不常调的收进底部的「更多设置」，标题行写着当前值，不展开也看得到。版式沿用 2.0.0（2026-12-14 用户：详细的设置页尽量按现在的排版来）。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
-    private const float TopBarHeight = 56;
-
     private readonly HashSet<Category> _moreOpen = new(); // 「更多设置」展开了的几类
     private bool _confirmReset;  // 「恢复本页默认值」点了一次、等确认
     private float _confirmUntil;
@@ -34,18 +32,15 @@ internal sealed partial class SettingsWindow
         _keyPicker.LevelKeys = overlay.LevelKeys;
         var hue = Info(_category).Color;
         _ui.Hue = hue;
-        TopBar(s, overlay, new Rect(body.x, body.y, body.width, TopBarHeight));
-        var area = new Rect(body.x, body.y + TopBarHeight, body.width, body.height - TopBarHeight);
-        _detailViewHeight = area.height;
-        Fill(new Rect(area.x, area.y - 1, area.width, 1), Border);
+        _detailViewHeight = body.height;
 
-        // 换页：内容淡入、从下面浮上来 8 像素
-        var appear = Motion.Ease("page:in", 1, 0.26f);
+        // 换页：内容淡入，按标签页的先后从左或从右滑进来（从别处进来时从下面浮上来）
+        var appear = Motion.Ease("page:in", 1, 0.5f);
         var saved = Alpha;
         Alpha *= appear;
         _ui.Scope = _category + ":";
         var scrollId = "detail:" + _category;
-        _ui.BeginScroll(scrollId, area, 28, 22 + ((1 - appear) * 8), _pageChanged);
+        _ui.BeginScroll(scrollId, PageArea(body, appear), 40, 10 + PageRise(appear), _pageChanged);
         _pageChanged = false;
         if (_tip != null)
         {
@@ -89,83 +84,6 @@ internal sealed partial class SettingsWindow
 
         _ui.Scope = string.Empty;
         Alpha = saved;
-    }
-
-    /// <summary>顶栏：「全部设置」回首页、各类的胶囊（当前这一类用它的颜色填上）、右边恢复本页默认值（专属手序没有可恢复的设置，不显示）。</summary>
-    private void TopBar(Settings s, Overlay overlay, Rect bar)
-    {
-        Fill(bar, Surface);
-        var back = Lang.T("全部设置");
-        var bw = Measure(back, 14, Face.Body, true).x + 44;
-        var backRect = new Rect(bar.x + 14, bar.y + 10, bw, 36);
-        if (_ui.Click(backRect))
-        {
-            GoHome();
-        }
-
-        var hover = _ui.Hover("back", backRect);
-        Fill(backRect, With(Surface3, hover), 9);
-        Icon(new Vector2(backRect.x + 17, backRect.center.y), 16, "right", Mix(Text2, Text, hover), 180);
-        Label(new Rect(backRect.x + 31, backRect.y, bw - 31, 36), back, 14, Mix(Text2, Text, hover), bold: true);
-
-        var right = bar.xMax - 14;
-        var reset = ResetAction(s);
-        if (reset != null)
-        {
-            right = ResetButton(overlay, new Rect(bar.x, bar.y + 10, right - bar.x, 36), reset) - 14;
-        }
-
-        Fill(new Rect(backRect.xMax + 12, bar.y + 18, 1, 20), Border2);
-        Pills(new Rect(backRect.xMax + 25, bar.y + 10, right - backRect.xMax - 25, 36));
-    }
-
-    /// <summary>分类胶囊：放得下时带图标，放不下时只写名字。</summary>
-    private void Pills(Rect room)
-    {
-        var withIcon = 0f;
-        var plain = 0f;
-        foreach (var c in Categories)
-        {
-            var w = Measure(Info(c).Title, 13, Face.Body, true).x;
-            withIcon += w + 44 + 6;
-            plain += w + 24 + 6;
-        }
-
-        var icons = withIcon - 6 <= room.width;
-        var x = room.x;
-        foreach (var c in Categories)
-        {
-            var (icon, title, _, color) = Info(c);
-            var tw = Measure(title, 13, Face.Body, true).x;
-            var r = new Rect(x, room.y, tw + (icons ? 44 : 24), room.height);
-            x = r.xMax + 6;
-            if (r.xMax > room.xMax + 0.5f)
-            {
-                break;
-            }
-
-            if (_ui.Click(r) && c != _category)
-            {
-                Open(c, null);
-            }
-
-            var on = Motion.Ease("pill:" + c, c == _category ? 1 : 0, 0.18f);
-            var hover = _ui.Hover("pill" + c, r);
-            Fill(r, Mix(With(Surface3, hover * 0.8f), With(color, 0.17f), on), 18);
-            if (on > 0.01f)
-            {
-                Stroke(r, With(color, 0.55f * on), 1, 18);
-            }
-
-            var tx = r.x + 12;
-            if (icons)
-            {
-                Icon(new Vector2(r.x + 20, r.center.y), 15, icon, Mix(Mix(Text3, Text2, hover), color, on));
-                tx += 20;
-            }
-
-            Label(new Rect(tx, r.y, tw + 4, r.height), title, 13, Mix(Mix(Text2, Text, hover), Color.Lerp(color, Color.white, 0.3f), on), bold: true);
-        }
     }
 
     /// <summary>这一类的「恢复本页默认值」做什么；没有可恢复的为 null。</summary>
@@ -236,59 +154,69 @@ internal sealed partial class SettingsWindow
         _ui.Gap(14);
     }
 
-    /// <summary>矮标题：彩色图标块、名字（试验性的带标签）、一句说明、「修改即时生效」，右边几颗当前值。</summary>
+    /// <summary>
+    /// 页头（2026-12-14 外观升级）：40 号大标题（从总览分区标题飞过来时先不画，等它落到位），试验性的带标签；下面一句说明和当前值；
+    /// 右上角恢复本页默认值（原来在顶栏），排键页多一个重新排键、回放页多一个打开回放文件夹。
+    /// </summary>
     private void Hero(Settings s, Overlay overlay)
     {
-        var (icon, title, sub, hue) = Info(_category);
-        var chips = HeroChips(s, overlay);
-        // 回放页右上角放打开回放文件夹（见 SettingsWindow.Replay.cs），排键页放重新排键（2026-12-13 示意页定）
-        var rebuild = Lang.T("重新排键");
-        var rebuildW = Ui.ButtonWidth(rebuild, "refresh");
-        var chipsW = _category switch { Category.Replay => ReplayHeroWidth(), Category.Rules => rebuildW + 12, _ => 0f };
-        foreach (var chip in chips)
+        var (_, title, sub, _) = Info(_category);
+        var r = _ui.Take(104);
+        var right = r.xMax;
+        var reset = ResetAction(s);
+        if (reset != null)
         {
-            chipsW += Ui.ChipWidth(chip) + 8;
+            right = ResetButton(overlay, new Rect(r.x, r.y + 12, right - r.x, 36), reset) - 10;
         }
 
-        var r = _ui.Take(72);
-        var tile = new Rect(r.x, r.y + 8, 54, 54);
-        Fill(tile, With(hue, 0.16f), 14);
-        Stroke(tile, With(hue, 0.3f), 1, 14);
-        Icon(tile.center, 26, icon, Color.Lerp(hue, Color.white, 0.15f));
-        var textX = tile.xMax + 16;
-        var textW = r.width - (textX - r.x) - chipsW - 12;
-        Label(new Rect(textX, r.y + 2, textW, 32), title, 25, Text, Face.Display, true);
-        if (_category == Category.Replay)
+        if (_category == Category.Rules)
         {
-            Ui.Tag(new Vector2(textX + Measure(title, 25, Face.Display, true).x + 12, r.y + 9), Lang.T("试验性"), Warn);
-        }
-
-        var live = _category is Category.Look or Category.Keys or Category.Rules or Category.Calib;
-        var line = live ? Lang.T("修改即时生效，可在后方的提示画面中查看效果。") : sub;
-        Icon(new Vector2(textX + 7, r.y + 50), 13, live ? "check" : "info", live ? Ok : Text3);
-        Label(new Rect(textX + 20, r.y + 38, textW - 20, 24), Ellipsize(line, 13, textW - 20), 13, live ? Mix(Ok, Text2, 0.35f) : Text3);
-
-        var x = r.xMax - chipsW + 8;
-        foreach (var chip in chips)
-        {
-            x += Ui.Chip(new Vector2(x, r.y + 24), chip) + 8;
-        }
-
-        if (_category == Category.Replay)
-        {
-            ReplayHeroTools(new Rect(r.xMax - chipsW, r.y, chipsW, r.height));
-        }
-        else if (_category == Category.Rules)
-        {
-            var button = new Rect(r.xMax - rebuildW, r.y + 19, rebuildW, 34);
+            var rebuild = Lang.T("重新排键");
+            var rebuildW = Ui.ButtonWidth(rebuild, "refresh");
+            var button = new Rect(right - rebuildW, r.y + 12, rebuildW, 36);
             _ui.Mark("rebuild", button); // 搜索「重新排键」跳过来时闪这里
             if (_ui.Button("rebuild", button, rebuild, "refresh"))
             {
                 overlay.RequestRebuild();
             }
         }
+        else if (_category == Category.Replay)
+        {
+            var w = ReplayHeroWidth();
+            ReplayHeroTools(new Rect(right - w, r.y - 4, w, 72));
+        }
 
-        _ui.Gap(18);
+        var titleRect = new Rect(r.x, r.y + 4, Mathf.Max(80, Measure(title, 40, Face.Display, true).x + 8), 56);
+        if (!FlyTarget(titleRect, title))
+        {
+            Label(titleRect, title, 40, Text, Face.Display, true);
+        }
+
+        if (_category == Category.Replay)
+        {
+            Ui.Tag(new Vector2(titleRect.xMax + 8, r.y + 22), Lang.T("试验性"), Warn);
+        }
+
+        // 说明一行和右边的当前值
+        var chips = HeroChips(s, overlay);
+        var chipsW = 0f;
+        foreach (var chip in chips)
+        {
+            chipsW += Ui.ChipWidth(chip) + 8;
+        }
+
+        var live = _category is Category.Look or Category.Keys or Category.Rules or Category.Calib;
+        var line = live ? Lang.T("修改即时生效，可在后方的提示画面中查看效果。") : sub;
+        var lineW = r.width - chipsW - 34;
+        Icon(new Vector2(r.x + 8, r.y + 80), 14, live ? "check" : "info", live ? Ok : Text3);
+        Label(new Rect(r.x + 22, r.y + 68, lineW, 24), Ellipsize(line, 14, lineW), 14, live ? Mix(Ok, Text2, 0.35f) : Text2);
+        var x = r.xMax - chipsW + 8;
+        foreach (var chip in chips)
+        {
+            x += Ui.Chip(new Vector2(x, r.y + 68), chip) + 8;
+        }
+
+        _ui.Gap(16);
     }
 
     /// <summary>矮标题右边的当前值。</summary>

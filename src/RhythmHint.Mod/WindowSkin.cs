@@ -39,6 +39,11 @@ internal static class WindowSkin
     /// <summary>橙色底上的字（深棕，比纯黑柔和）。</summary>
     public static readonly Color Ink = Hex(0x1a0d03);
 
+    /// <summary>
+    /// 设置窗口的底色（2026-12-14 外观升级，照手序编辑器示意页 v2：更深的底，上面铺两团分类色晕，见 <see cref="Wash"/>）。
+    /// </summary>
+    public static readonly Color Base = Hex(0x08090c);
+
     private static readonly GUIContent Content = new();
     private static readonly Dictionary<string, Texture2D?> Icons = new();
 
@@ -48,6 +53,8 @@ internal static class WindowSkin
     private static GUIStyle _text = null!;
     private static GUIStyle _shadow = null!;
     private static Texture2D _glow = null!;
+    private static Texture2D _fadeRight = null!; // 左边不透明、往右淡出（渐变按钮）
+    private static Texture2D _fadeUp = null!;    // 底部不透明、往上淡出（窗口底部压暗）
     private static bool _ready;
 
     private static Font? _body;
@@ -71,7 +78,7 @@ internal static class WindowSkin
     // 系统字体第一次排某个字号的字很慢，档位少，开窗口前要预先排好的字形就少（见 Preload）
     private static readonly int[] BodySizes = { 12, 13, 14, 15 };
     private static readonly int[] BodyBoldSizes = { 11, 13, 14, 15 };
-    private static readonly int[] DisplaySizes = { 18, 25, 52 }; // 标题字都是粗体
+    private static readonly int[] DisplaySizes = { 18, 25, 40, 52 }; // 标题字都是粗体；40 是分类页的大标题（2026-12-14 外观升级）
     private static readonly int[] MonoSizes = { 12, 13 };
     private static readonly int[] MonoBoldSizes = { 12, 13, 15, 18 };
 
@@ -104,6 +111,8 @@ internal static class WindowSkin
             _shadow = new GUIStyle { border = new RectOffset(ShadowEdge, ShadowEdge, ShadowEdge, ShadowEdge) };
             _shadow.normal.background = ShadowTexture();
             _glow = GlowTexture();
+            _fadeRight = FadeTexture(true);
+            _fadeUp = FadeTexture(false);
         }
 
         if (_fontLanguage != Lang.Current)
@@ -526,6 +535,42 @@ internal static class WindowSkin
         }
     }
 
+    /// <summary>
+    /// 渐变圆角块（主按钮）：右边是 right，往左渐渐变成 left。先铺 right，再叠一层往右淡出的 left。
+    /// GUI.DrawTexture 带圆角参数时任何贴图都画成圆角，所以渐变也是圆角的。
+    /// </summary>
+    public static void Gradient(Rect r, Color left, Color right, float radius)
+    {
+        if (!Repaint || r.width <= 0 || r.height <= 0)
+        {
+            return;
+        }
+
+        Fill(r, right, radius);
+        GUI.DrawTexture(r, _fadeRight, ScaleMode.StretchToFill, true, 0f, Fade(left), 0f, Radius(r, radius));
+    }
+
+    /// <summary>底部不透明、往上淡出的一块（窗口底部压暗、浮在画面上的控制条下方）。</summary>
+    public static void FadeUp(Rect r, Color c, float radius = 0)
+    {
+        if (Repaint && r.width > 0 && r.height > 0)
+        {
+            GUI.DrawTexture(r, _fadeUp, ScaleMode.StretchToFill, true, 0f, Fade(c), 0f, Radius(r, radius));
+        }
+    }
+
+    /// <summary>
+    /// 窗口的底和氛围（2026-12-14 外观升级，照手序编辑器示意页 v2）：深底色，右上一团 hue、右下一团 hue2 的柔光，底部压暗。
+    /// 柔光贴图是预先画好的（<see cref="GlowTexture"/>），不做实时模糊。色晕放在离四角较远的地方，圆角外面不漏色。
+    /// </summary>
+    public static void Wash(Rect r, Color hue, Color hue2, float radius)
+    {
+        Fill(r, Base, radius);
+        Glow(new Rect(r.x + (r.width * 0.42f), r.y - (r.height * 0.18f), r.width * 0.62f, r.height * 0.78f), With(hue, 0.26f));
+        Glow(new Rect(r.x + (r.width * 0.6f), r.y + (r.height * 0.55f), r.width * 0.5f, r.height * 0.62f), With(hue2, 0.16f));
+        FadeUp(new Rect(r.x, r.y + (r.height * 0.6f), r.width, r.height * 0.4f), With(Base, 0.7f), radius);
+    }
+
     /// <summary>软阴影：r 是投影的物体，往外扩 spread 像素淡出（淡出的宽度固定是 <see cref="ShadowEdge"/>，spread 小于它时从物体里面开始淡）。</summary>
     public static void Shadow(Rect r, float spread, float alpha, float offsetY = 0)
     {
@@ -662,6 +707,26 @@ internal static class WindowSkin
     }
 
     /// <summary>64×64 的圆形柔光：中心不透明，到边缘按平方曲线透明。</summary>
+    /// <summary>一条 64 像素的淡出贴图：horizontal 为真时左边不透明、往右淡出；否则底部不透明、往上淡出（Unity 贴图第 0 行在底部）。</summary>
+    private static Texture2D FadeTexture(bool horizontal)
+    {
+        const int size = 64;
+        var t = new Texture2D(horizontal ? size : 1, horizontal ? 1 : size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+            hideFlags = HideFlags.HideAndDontSave,
+        };
+        for (var i = 0; i < size; i++)
+        {
+            var a = 1f - (i / (size - 1f));
+            t.SetPixel(horizontal ? i : 0, horizontal ? 0 : i, new Color(1, 1, 1, a * a));
+        }
+
+        t.Apply();
+        return t;
+    }
+
     private static Texture2D GlowTexture()
     {
         const int size = 64;
