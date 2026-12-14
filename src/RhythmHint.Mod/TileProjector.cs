@@ -63,8 +63,12 @@ internal readonly struct TileProjector
     /// scrController.camy、scrCamera.camobj / quad / Overlaycam 是 1.5.1 之前没用过的接口，只写在这个方法里、不内联：
     /// 旧版游戏缺哪个时第一次调用就抛 MissingMemberException，由调用处接住、只关掉用到它的功能（同 JudgmentApi 的规矩；回放的砖旁毫秒数在 ReplayHud 里用）。
     /// </summary>
+    /// <param name="inPicture">
+    /// 画进游戏画面（回放的砖上标记在 camobj 渲染过程中用 GL 画，扭曲类滤镜开着时，见 ReplayHud.Picture.cs）：只按 camobj 自己的画面换算，
+    /// 不经面片、Overlaycam，也不用自定义帧率拷图时的矩阵（标记跟着这次渲染一起拷过去）。
+    /// </param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static bool TryCreate(out TileProjector projector)
+    public static bool TryCreate(out TileProjector projector, bool inPicture = false)
     {
         projector = default;
         var controller = ADOBase.controller;
@@ -75,7 +79,7 @@ internal readonly struct TileProjector
             return false;
         }
 
-        if (camera.targetTexture == null)
+        if (camera.targetTexture == null || inPicture)
         {
             projector = new TileProjector(camera, null, null, null);
             return true;

@@ -21,6 +21,7 @@ namespace RhythmHint;
 /// 砖进画面之前就准备好，砖上一圈粗的判定色环、环内填色、外圈光晕，环随呼吸放大缩小，上方一个实心判定色的标签写偏了多少（同样出现时定好位置）；
 /// 每帧按这一帧的摄像机换算，环紧贴着砖；打到这一下的那一帧立刻换成毫秒标签，环向外扩散消失。
 /// 只是叠在画面上的标记，不改砖块的颜色和贴图；开不开下落面板都画。
+/// 关卡开着扭曲类滤镜时，这些标记改为画进游戏画面、在滤镜之前（跟着画面一起扭），画法见 ReplayHud.Picture.cs；画图、量字宽都经过那里的 Mark* 两套画法。
 /// </summary>
 internal sealed partial class ReplayHud
 {
@@ -61,15 +62,24 @@ internal sealed partial class ReplayHud
             return;
         }
 
+        if (!_inPicture && _pictureFrame == Time.frameCount)
+        {
+            return; // 这一帧已经画进游戏画面（扭曲类滤镜开着，见 ReplayHud.Picture.cs）
+        }
+
         try
         {
-            if (!TileProjector.TryCreate(out var projector))
+            if (!TileProjector.TryCreate(out var projector, _inPicture))
             {
                 return;
             }
 
             // 先占位置的：已有的标签、已有的提前标记、星球和后两块砖；然后新出现的标签、新的提前标记去避让
-            LogCamera(projector);
+            if (!_inPicture)
+            {
+                LogCamera(projector); // 画进画面时换算方式固定（camobj 自己的画面），换画法时另记一行（NotePictureState）
+            }
+
             _labelRects.Clear();
             _tileLabels.Clear();
             var labels = !PanelOverride.Lanes(Main.Settings);
@@ -360,8 +370,8 @@ internal sealed partial class ReplayHud
 
     private Vector2 LabelSize(ReplayPress press, bool withKey)
     {
-        var valueWidth = MeasureText(LabelValue(press), Font(13), WindowSkin.Face.Display, true).x;
-        var subWidth = withKey ? MeasureText(LabelSub(press), Font(10.5f)).x : 0;
+        var valueWidth = MarkWidth(LabelValue(press), Font(13), WindowSkin.Face.Display, true);
+        var subWidth = withKey ? MarkWidth(LabelSub(press), Font(10.5f)) : 0;
         return new Vector2(Mathf.Max(valueWidth + S(18), subWidth + S(16)), withKey ? S(36) : S(22));
     }
 
@@ -380,25 +390,24 @@ internal sealed partial class ReplayHud
         var scale = (label.Rect.width / Mathf.Max(1, size.x)) * label.Scale;
         var r = new Rect(center.x - (size.x / 2), center.y - (size.y / 2), size.x, size.y);
         var saved = WindowSkin.Alpha;
-        var matrix = GUI.matrix;
-        GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), center);
+        var matrix = MarkScale(center, scale);
         WindowSkin.Alpha = label.Alpha;
-        SoftShadow(r, S(7), 0.8f);
-        WindowSkin.Fill(r, new Color(14 / 255f, 15 / 255f, 18 / 255f, 0.86f), S(7));
+        MarkShadow(r, S(7), 0.8f);
+        MarkFill(r, new Color(14 / 255f, 15 / 255f, 18 / 255f, 0.86f), S(7));
         if (label.Selected)
         {
-            WindowSkin.Stroke(new Rect(r.x - S(1), r.y - S(1), r.width + S(2), r.height + S(2)), new Color(1, 1, 1, 0.9f), S(1.5f), S(8));
+            MarkStroke(new Rect(r.x - S(1), r.y - S(1), r.width + S(2), r.height + S(2)), new Color(1, 1, 1, 0.9f), S(1.5f), S(8));
         }
 
-        Text(new Rect(r.x, r.y, r.width, S(22)), LabelValue(press), Font(13), color, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+        MarkText(new Rect(r.x, r.y, r.width, S(22)), LabelValue(press), Font(13), color, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
         var sub = LabelSub(press);
         if (label.WithKey && sub.Length > 0)
         {
-            Text(new Rect(r.x, r.y + S(18), r.width, S(16)), sub, Font(10.5f), new Color(1, 1, 1, 0.62f), anchor: TextAnchor.MiddleCenter);
+            MarkText(new Rect(r.x, r.y + S(18), r.width, S(16)), sub, Font(10.5f), new Color(1, 1, 1, 0.62f), anchor: TextAnchor.MiddleCenter);
         }
 
         WindowSkin.Alpha = saved;
-        GUI.matrix = matrix;
+        MarkUnscale(matrix);
     }
 
     /// <summary>
@@ -476,7 +485,7 @@ internal sealed partial class ReplayHud
         }
     }
 
-    private Vector2 AheadTagSize(ReplayPress press) => new(MeasureText(LabelValue(press), Font(15), WindowSkin.Face.Display, true).x + S(20), S(26));
+    private Vector2 AheadTagSize(ReplayPress press) => new(MarkWidth(LabelValue(press), Font(15), WindowSkin.Face.Display, true) + S(20), S(26));
 
     private float RingRadius(float unit) => Mathf.Max(S(15), unit * 0.46f);
 
@@ -492,7 +501,7 @@ internal sealed partial class ReplayHud
             var r = mark.Radius * Mathf.Lerp(1, 1.7f, 1 - ((1 - b) * (1 - b)));
             WindowSkin.Alpha = saved * (1 - b);
             var burstRing = new Rect(mark.Tile.x - r, mark.Tile.y - r, r * 2, r * 2);
-            WindowSkin.Stroke(burstRing, new Color(bright.r, bright.g, bright.b, 0.95f), Mathf.Lerp(S(4), S(1.5f), b), r);
+            MarkStroke(burstRing, new Color(bright.r, bright.g, bright.b, 0.95f), Mathf.Lerp(S(4), S(1.5f), b), r);
             WindowSkin.Alpha = saved;
             return;
         }
@@ -502,10 +511,10 @@ internal sealed partial class ReplayHud
         var radius = mark.Radius * pop * (1 + (0.07f * pulse));
         WindowSkin.Alpha = saved * Mathf.Clamp01(mark.Appear / 0.4f);
         var glow = radius + S(7) + (S(3) * pulse);
-        WindowSkin.Fill(new Rect(mark.Tile.x - glow, mark.Tile.y - glow, glow * 2, glow * 2), new Color(color.r, color.g, color.b, 0.12f + (0.1f * pulse)), glow);
+        MarkFill(new Rect(mark.Tile.x - glow, mark.Tile.y - glow, glow * 2, glow * 2), new Color(color.r, color.g, color.b, 0.12f + (0.1f * pulse)), glow);
         var ring = new Rect(mark.Tile.x - radius, mark.Tile.y - radius, radius * 2, radius * 2);
-        WindowSkin.Fill(ring, new Color(color.r, color.g, color.b, 0.24f + (0.12f * pulse)), radius);
-        WindowSkin.Stroke(ring, new Color(bright.r, bright.g, bright.b, 0.98f), S(4), radius);
+        MarkFill(ring, new Color(color.r, color.g, color.b, 0.24f + (0.12f * pulse)), radius);
+        MarkStroke(ring, new Color(bright.r, bright.g, bright.b, 0.98f), S(4), radius);
         WindowSkin.Alpha = saved;
     }
 
@@ -520,14 +529,13 @@ internal sealed partial class ReplayHud
         var luminance = (0.299f * color.r) + (0.587f * color.g) + (0.114f * color.b);
         var ink = luminance > 0.6f ? new Color(0.08f, 0.08f, 0.1f) : Color.white;
         var saved = WindowSkin.Alpha;
-        var matrix = GUI.matrix;
-        GUIUtility.ScaleAroundPivot(Vector2.one * Mathf.LerpUnclamped(0.6f, 1, EaseOutBack(mark.Appear)), r.center);
+        var matrix = MarkScale(r.center, Mathf.LerpUnclamped(0.6f, 1, EaseOutBack(mark.Appear)));
         WindowSkin.Alpha = saved * Mathf.Clamp01(mark.Appear / 0.4f);
-        SoftShadow(r, S(8), 1);
-        WindowSkin.Fill(r, new Color(color.r, color.g, color.b, 0.96f), S(8));
-        Text(r, LabelValue(mark.Press), Font(15), ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+        MarkShadow(r, S(8), 1);
+        MarkFill(r, new Color(color.r, color.g, color.b, 0.96f), S(8));
+        MarkText(r, LabelValue(mark.Press), Font(15), ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
         WindowSkin.Alpha = saved;
-        GUI.matrix = matrix;
+        MarkUnscale(matrix);
     }
 
     /// <summary>
@@ -609,7 +617,7 @@ internal sealed partial class ReplayHud
     {
         var size = Font(15);
         var value = LabelValue(press);
-        var baseSize = new Vector2(MeasureText(value, size, WindowSkin.Face.Display, true).x + S(16), size * 1.5f);
+        var baseSize = new Vector2(MarkWidth(value, size, WindowSkin.Face.Display, true) + S(16), size * 1.5f);
         var scale = Mathf.Clamp(box.height / S(30), 14f / size, 1.6f); // 按那行字缩放，屏幕上不小于 14 像素
         var w = baseSize.x * scale;
         var h = baseSize.y * scale;
@@ -686,20 +694,19 @@ internal sealed partial class ReplayHud
     {
         var size = Font(15);
         var value = LabelValue(label.Press);
-        var w = MeasureText(value, size, WindowSkin.Face.Display, true).x + S(16);
+        var w = MarkWidth(value, size, WindowSkin.Face.Display, true) + S(16);
         var h = size * 1.5f;
         var center = label.Rect.center;
         var r = new Rect(center.x - (w / 2), center.y - (h / 2), w, h);
         var color = GameJudgments.Color(label.Press.Judgment);
         var saved = WindowSkin.Alpha;
-        var matrix = GUI.matrix;
-        GUIUtility.ScaleAroundPivot(new Vector2(label.Scale, label.Scale), center);
+        var matrix = MarkScale(center, label.Scale);
         WindowSkin.Alpha = saved * label.Alpha;
-        WindowSkin.Fill(r, new Color(0.05f, 0.05f, 0.07f, 0.82f), h / 2);
-        WindowSkin.Stroke(r, new Color(color.r, color.g, color.b, 0.6f), S(1.2f), h / 2);
-        Text(r, value, size, Color.Lerp(color, Color.white, 0.25f), WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+        MarkFill(r, new Color(0.05f, 0.05f, 0.07f, 0.82f), h / 2);
+        MarkStroke(r, new Color(color.r, color.g, color.b, 0.6f), S(1.2f), h / 2);
+        MarkText(r, value, size, Color.Lerp(color, Color.white, 0.25f), WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
         WindowSkin.Alpha = saved;
-        GUI.matrix = matrix;
+        MarkUnscale(matrix);
     }
 
     /// <summary>贴在判定字旁的一个标签：屏幕上的位置（已按 Scale 缩放后的大小）、哪一下、透明度、缩放。</summary>
