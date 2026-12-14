@@ -415,7 +415,13 @@ test('saving does not overwrite another chart\'s fingering with the same name', 
   assert.equal(await M.saveName(doc, folder({ [base]: other, [second]: mine })), second, 'saved as (2) before: overwrite that one');
   assert.equal(await M.saveName(doc, folder({ [base]: other, [second]: other })), third);
   doc.usedFile = base;
-  assert.equal(await M.saveName(doc, folder({ [base]: '{ broken' })), base, 'the file the game uses for this level');
+  assert.equal(await M.saveName(doc, folder({ [base]: mine })), base, 'the file the game uses for this level');
+  // 正用着的那份也要是这一关的（2026-12-14，同 C# EditSaverTests.AFileOfAnotherChartIsNotOverwrittenEvenWhenItWasOpenedAsTheUsedFile）：
+  // 另一首谱的、读不出来的都不覆盖（原来正用着的那份不看内容直接覆盖）
+  assert.equal(await M.saveName(doc, folder({ [base]: other })), second, 'the used file belongs to another chart: keep it');
+  assert.equal(await M.saveName(doc, folder({ [base]: '{ broken' })), second, 'the used file is unreadable: keep it');
+  doc.usedFile = base.toUpperCase();
+  assert.equal(await M.saveName(doc, folder({ [base]: mine })), base, 'file names ignore case, as on Windows');
   // 同一关、别的键数的手序也不覆盖（2026-11-22：4K、6K 各一份）
   doc.usedFile = '';
   const sixKeys = mine.replace(/"keys":4/, '"keys":6');
