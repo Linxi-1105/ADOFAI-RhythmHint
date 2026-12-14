@@ -108,7 +108,10 @@ internal sealed class ReplayController : MonoBehaviour
             TryStartPending();
         }
 
-        if (!ReplayApi.InCustomGame())
+        // 关卡里：正式游玩，或关卡编辑器里在试玩（2026-12-14 用户：回放要支持关卡编辑器里的关卡）。编辑器里回放刚重开的那几帧也算，
+        // 免得重开途中游戏短暂停着时被当成回到了编辑
+        var inLevel = ReplayApi.InCustomGame() || ReplayApi.InEditorPlaytest() || (ReplayPlayer.Active && ReplayPlayer.Busy && ReplayApi.InLevelEditor());
+        if (!inLevel)
         {
             if (State.Length > 0)
             {
@@ -117,8 +120,8 @@ internal sealed class ReplayController : MonoBehaviour
                 State = string.Empty;
             }
 
-            // 菜单、选关界面里也能按快捷键看最近一局（会先载入那一关）；关卡编辑器里不响应，免得换场景丢掉没保存的改动
-            if (HotkeyDown() && !ReplayApi.InLevelEditor())
+            // 菜单、选关界面里也能按快捷键看最近一局（会先载入那一关）；关卡编辑器里看这一关的最近一局，在编辑器里当场重演、不换场景
+            if (HotkeyDown())
             {
                 StartLast();
             }
@@ -177,7 +180,15 @@ internal sealed class ReplayController : MonoBehaviour
             ReplayRecorder.Finish("quit", -1);
             var (path, hash, title) = ReplayApi.Level();
             LevelPath = path;
-            var (checkpoint, _, speed) = ReplayApi.SpeedState();
+            if (ReplayApi.AutoPlay())
+            {
+                // 自动播放（编辑器里按 A）：星球自己走、没有按键，录下来也回放不了
+                Main.Mod.Logger.Log("回放：自动播放开着，这一局不录制");
+                return;
+            }
+
+            var (checkpoint, _, _) = ReplayApi.SpeedState();
+            var speed = ReplayApi.PlaySpeed(); // 编辑器里是试玩速度（按住 Ctrl 试玩时不是 1）
             var pitch = ReplayApi.Clock().Pitch;
             ReplayRecorder.Begin(new Core.ReplayRecording
             {
@@ -190,8 +201,10 @@ internal sealed class ReplayController : MonoBehaviour
                 Speed = speed,
                 Pitch = pitch,
                 AsyncInput = ReplayApi.AsyncInputActive(),
+                NoFail = ReplayApi.NoFail(),
             });
-            Main.Mod.Logger.Log($"回放：开始录制（第 {checkpoint} 块起，{speed}×，pitch {pitch}，异步输入{(ReplayApi.AsyncInputActive() ? "开" : "关")}）");
+            Main.Mod.Logger.Log($"回放：开始录制（第 {checkpoint} 块起，{speed}×，pitch {pitch}，异步输入{(ReplayApi.AsyncInputActive() ? "开" : "关")}"
+                + $"{(ReplayApi.NoFail() ? "，不死模式" : string.Empty)}）");
         }
         else if (state is "Fail" or "Fail2" && before is not ("Fail" or "Fail2"))
         {
@@ -278,7 +291,8 @@ internal sealed class ReplayController : MonoBehaviour
     /// </summary>
     internal static void StartLast()
     {
-        if (State.Length > 0)
+        // 在关卡里或关卡编辑器里（编辑中也算）：只找这一关的
+        if (State.Length > 0 || ReplayApi.InLevelEditor())
         {
             var level = ReplayApi.Level().Path;
             Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), Main.Settings.ReplayStartSeconds);
@@ -353,11 +367,18 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        if (State.Length > 0 && SameLevel(recording.LevelPath, ReplayApi.Level().Path))
+        // 就在这一关里（关卡编辑器里编辑中也算：在编辑器里选中起点的砖开始试玩，不换场景）
+        if ((State.Length > 0 || ReplayApi.InLevelEditor()) && SameLevel(recording.LevelPath, ReplayApi.Level().Path))
         {
             if (!ReplayApi.AsyncInputActive())
             {
                 ReplayHud.Notice(Lang.M("回放须开启游戏的异步输入。"));
+                return;
+            }
+
+            if (ReplayApi.InLevelEditor() && !ReplayApi.InEditorPlaytest() && !ReplayApi.EditorReady())
+            {
+                ReplayHud.Notice(Lang.M("关卡编辑器中的关卡尚未就绪，暂时无法回放。"));
                 return;
             }
 

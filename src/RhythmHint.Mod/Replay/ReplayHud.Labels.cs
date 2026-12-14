@@ -731,10 +731,27 @@ internal sealed partial class ReplayHud
         var here = ReplayApi.CurrentFloor();
         var found = Project(projector, here, out var p, out var u);
         var r = projector.Viewport;
+        var planets = ReplayApi.PlanetPositions();
+        var tile = ReplayApi.FloorPosition(here);
+        var red = planets is var (r1, _) ? At(projector, r1) : "-";
+        var blue = planets is var (_, b1) ? At(projector, b1) : "-";
+        var tileAt = tile is Vector3 t1 ? At(projector, t1) : "-";
+        var tex = projector.TextureInfo;
+        // 世界坐标那一段给日志对照（2026-12-14 用户截图：编辑器里提前标记的圈和砖块错开半块砖左右，方向一致）：
+        // 砖和其中一颗星球世界坐标相同、屏幕位置却和画面对不上时是换算的问题，世界坐标就不同时是读砖块位置的问题
         Main.Mod.Logger.Log($"回放：镜头 正交大小 {projector.Zoom:0.###}，视口 ({r.x:0.###}, {r.y:0.###}, {r.width:0.###}, {r.height:0.###})，镜头角度 {projector.Angle:0.#}°，"
             + (projector.ToTexture ? "画到贴图再显示" : "直接画到屏幕") + (projector.CustomFrame ? "，自定义帧率（按拷图时的矩阵换算）" : string.Empty) + "；"
-            + (found ? $"第 {here} 块砖换算到屏幕 ({p.x:0}, {p.y:0})，1 个单位 {u:0.#} 像素" : "星球所在的砖换算不出来"));
+            + (found ? $"第 {here} 块砖换算到屏幕 ({p.x:0}, {p.y:0})，1 个单位 {u:0.#} 像素" : "星球所在的砖换算不出来")
+            + $"；世界坐标 → 屏幕：第 {here} 块砖 {tileAt}，红星球 {red}，蓝星球 {blue}"
+            + (tex is { } x
+                ? $"；面片 ({x.Quad.x:0.###}, {x.Quad.y:0.###}) 大小 ({x.QuadScale.x:0.###}, {x.QuadScale.y:0.###})，Overlaycam ({x.Overlay.x:0.###}, {x.Overlay.y:0.###}) 正交大小 {x.OverlayZoom:0.###} "
+                    + $"视口 ({x.OverlayRect.x:0.###}, {x.OverlayRect.y:0.###}, {x.OverlayRect.width:0.###}, {x.OverlayRect.height:0.###})，贴图 {x.TextureWidth}×{x.TextureHeight}，屏幕 {Screen.width}×{Screen.height}"
+                : string.Empty));
     }
+
+    /// <summary>世界坐标和它换算到的屏幕坐标（日志用）；换算不出时屏幕坐标写 -。</summary>
+    private static string At(TileProjector projector, Vector3 world) =>
+        $"({world.x:0.###}, {world.y:0.###}) → " + (projector.TryPoint(world, out var gui) ? $"({gui.x:0}, {gui.y:0})" : "-");
 
     private string _cameraKey = string.Empty;
     private float _cameraLogAt = float.NegativeInfinity;

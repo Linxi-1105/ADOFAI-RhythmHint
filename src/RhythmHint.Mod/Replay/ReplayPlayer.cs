@@ -85,7 +85,7 @@ internal static class ReplayPlayer
     /// 这个方法也被补丁压成 false，所以由回放替玩家按（2026-12-09 实测卡在这里）。只在这次重开真的开始等了以后才按：
     /// 擦黑期间旧的一局可能也停在开始前，替它按了会让旧的一局开跑；同一次等待里多按几帧没关系，游戏收到第一下就不再问。
     /// </summary>
-    public static bool StartPressDue => Active && _waitingForStart && _state == "Start" && ResetStarted && ReplayApi.SongReady();
+    public static bool StartPressDue => Active && _waitingForStart && _state == "Start" && ResetStarted && ReplayApi.SongReady() && !ReplayApi.InLevelEditor();
 
     /// <summary>
     /// 这次重开已经把关卡重置好、开始等「按任意键开始」了：游戏每重置一次关卡就新开一次等待（scnGame.Play → WaitForStartCo，
@@ -96,10 +96,24 @@ internal static class ReplayPlayer
     {
         get
         {
+            if (_editorRestart)
+            {
+                return true; // 编辑器里没有「按任意键开始」，重开当场完成（ReplayApi.RestartInEditor），等计数永远不涨
+            }
+
             var count = ReplayApi.WaitForStartCount();
             return count >= 0 ? count > _waitCount : _resetSeen;
         }
     }
+
+    /// <summary>这次重开是在关卡编辑器里（见 <see cref="ResetStarted"/>）。</summary>
+    private static bool _editorRestart;
+
+    /// <summary>回放开始前自动播放开着（编辑器里按 A），回放时关掉、结束后还原。</summary>
+    private static bool _savedAutoPlay;
+
+    /// <summary>回放开始前控制器的不死模式；回放照录制时的设（<see cref="Core.ReplayRecording.NoFail"/>），结束后还原。没有记下时为 null。</summary>
+    private static bool? _savedNoFail;
 
     private static int _forcedCount;
 
@@ -171,6 +185,15 @@ internal static class ReplayPlayer
         if (!Active)
         {
             (_savedCheckpoint, _savedNextSpeed, _) = ReplayApi.SpeedState();
+            // 自动播放开着时星球自己走、注入的按键会打乱它（编辑器里试玩常开着）：回放期间关掉，结束后还原
+            _savedAutoPlay = ReplayApi.AutoPlay();
+            if (_savedAutoPlay)
+            {
+                ReplayApi.SetAutoPlay(false);
+            }
+
+            _savedNoFail = ReplayApi.NoFail();
+
             Origin = origin;
             (_exitLeaves, _exitFloor) = ExitPlan(origin != null);
             PanelOverride.Clear();
@@ -181,8 +204,10 @@ internal static class ReplayPlayer
         Active = true;
         _realignFloor = -1;
         ReplayApi.LockOtherInputs(true);
+        ReplayApi.SetNoFail(recording.NoFail); // 照录制时：开着不死模式录的一局，漏按的地方星球要自己走过去，不然在第一处漏按就死
         Speed = (float)recording.Speed;
-        Main.Mod.Logger.Log($"回放：开始（{recording.DisplayTitle}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}）");
+        Main.Mod.Logger.Log($"回放：开始（{recording.DisplayTitle}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}"
+            + $"{(recording.NoFail ? "，不死模式" : string.Empty)}）");
         if (startAt is double at)
         {
             _arrive = at;
@@ -349,6 +374,15 @@ internal static class ReplayPlayer
             return;
         }
 
+        if (ReplayApi.InLevelEditor())
+        {
+            // 编辑器里：退出回放就回到编辑（同试玩中按 Esc），回到开始试玩的那块砖
+            Stop(unpause: false);
+            ReplayApi.BackToEditing();
+            Main.Mod.Logger.Log("回放：退出后回到关卡编辑器的编辑状态");
+            return;
+        }
+
         Stop();
         Main.Mod.Logger.Log($"回放：退出后从第 {floor} 块重开，停在「按任意键开始」");
         ReplayApi.Restart(floor, speed, rebuild: true);
@@ -395,6 +429,7 @@ internal static class ReplayPlayer
         // 星球冲过去死掉；之后死后跳转到第 3 块（不重建）一直播到了后面
         var rebuild = reason is RestartReason.Start or RestartReason.Realign;
         var remake = ReplayApi.Restart(floor, Speed, rebuild);
+        _editorRestart = ReplayApi.InLevelEditor();
         Main.Mod.Logger.Log($"回放：{(reason == RestartReason.Start ? "从头重演" : reason == RestartReason.Speed ? $"倍速改为 {Speed}×" : reason == RestartReason.Realign ? "对齐" : "跳转")}，从第 {floor} 块、{Speed}× 重开"
             + $"{(remake ? rebuild ? "（重建砖块）" : "（倍速变了，重建砖块）" : string.Empty)}，从第 {_firstKey} 个按键事件注入");
     }
@@ -715,6 +750,19 @@ internal static class ReplayPlayer
         ForcedMargin = null;
         _expectations = null;
         ReplayApi.RestoreSpeedState(_savedCheckpoint, _savedNextSpeed);
+        if (_savedAutoPlay)
+        {
+            ReplayApi.SetAutoPlay(true);
+            _savedAutoPlay = false;
+        }
+
+        if (_savedNoFail is bool noFail)
+        {
+            ReplayApi.SetNoFail(noFail); // 记下的是这个场景的控制器进场景时读的选项（或编辑器的不死按钮）；已经换了场景时新控制器读的也是同一个选项
+            _savedNoFail = null;
+        }
+
+        _editorRestart = false;
         ReplayApi.LockOtherInputs(false);
         ReplayApi.ClearHeldKeys(); // 回放停在某个键按着时，不清掉的话玩家接着打时这个键的第一下不算
         Main.Mod.Logger.Log("回放：结束，倍速和检查点已还原");

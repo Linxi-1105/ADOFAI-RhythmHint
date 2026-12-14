@@ -76,6 +76,13 @@ public sealed class ReplayRecording
 
     public bool AsyncInput { get; set; }
 
+    /// <summary>
+    /// 录制时开着不死模式（编辑器的不死按钮，或自制关卡选关界面的「不死」选项）：漏按、过载不会死，星球自己走到下一块（判定 FailMiss）。
+    /// 重演时照这个设，不然开着不死模式录的一局在第一处漏按就死（2026-12-14 用户：编辑器里开着不死模式录的，从主菜单打开看不了）。
+    /// 只加的字段，以前的回放没有，按没开读。
+    /// </summary>
+    public bool NoFail { get; set; }
+
     /// <summary>won、died、quit。</summary>
     public string Result { get; set; } = string.Empty;
 
@@ -130,8 +137,16 @@ public sealed class ReplayRecording
         }
 
         value.RemoveKeys(key => IsPauseKey(key.Label)); // 之前录下的回放里有暂停键，读进来时去掉
+        value.NoFail |= SurvivedAMiss(value);
         return value;
     }
+
+    /// <summary>
+    /// 漏按、过载（FailMiss、FailOverload）了却没有死在这一局：录的时候一定开着不死模式（没开时漏按就死，只有少数安全砖例外，那样的局也没有死，照不死模式重演结果一样）。
+    /// 记下 <see cref="NoFail"/> 以前录的回放没有这一项，读进来时按这个补上（2026-12-14 用户：编辑器里开着不死模式录的那一局，从主菜单打开在第 1 块漏按处死掉）。
+    /// </summary>
+    public static bool SurvivedAMiss(ReplayRecording recording) =>
+        recording.Result != "died" && recording.Hits.Exists(h => h.Margin is "FailMiss" or "FailOverload");
 
     /// <summary>
     /// 暂停键（Esc，SkyHook 的键名 Escape）：打到一半按 Esc 暂停时这一下也进了异步输入。它不是打砖的键，

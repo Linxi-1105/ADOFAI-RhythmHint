@@ -44,6 +44,64 @@ internal static class ReplayApi
     public static bool InLevelEditor() => ADOBase.isLevelEditor;
 
     /// <summary>
+    /// 关卡编辑器里正在试玩（2026-12-14 用户：回放要支持关卡编辑器里的关卡）。按 scnEditor.playMode 判断：试玩中、试玩里暂停（pausedInPlayMode）都算；
+    /// 回到编辑后状态机的状态名不会清（还是 PlayerControl、Fail2、Won），不能看状态名判断。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool InEditorPlaytest() =>
+        ADOBase.isLevelEditor && scnEditor.instance != null && scnEditor.instance.playMode && ADOBase.customLevel != null && scrController.instance != null;
+
+    /// <summary>编辑器里的关卡可以开始试玩了：编辑器初始化好、不在载入、至少两块砖（scnEditor.Play 只有一块砖时什么都不做）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool EditorReady()
+    {
+        var editor = scnEditor.instance;
+        return editor != null && editor.initialized && !editor.isLoading && editor.floors != null && editor.floors.Count > 1;
+    }
+
+    /// <summary>编辑器里回到编辑（同试玩中按 Esc，scnEditor.SwitchToEditMode）；不在试玩时什么都不做。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void BackToEditing()
+    {
+        if (InEditorPlaytest())
+        {
+            scnEditor.instance.SwitchToEditMode();
+        }
+    }
+
+    /// <summary>
+    /// 这一局的倍速：正式游玩是速度挑战的倍速（GCS.currentSpeedTrial）；编辑器里那个一直是 1，试玩速度存在 scnEditor.playbackSpeed
+    /// （按住 Ctrl 试玩时是设置里的快捷试玩速度，歌曲 pitch 按它算）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static float PlaySpeed() => ADOBase.isLevelEditor && scnEditor.instance != null ? scnEditor.instance.playbackSpeed : GCS.currentSpeedTrial;
+
+    /// <summary>
+    /// 不死模式（scrController.noFail）：正式游玩时控制器进场景时读自制关卡选关界面的「不死」选项（GCS.useNoFail，只在 Awake 读一次，重开不再读），
+    /// 编辑器里由不死按钮直接切换它。漏按、过载不死，星球自己走到下一块。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool NoFail() => scrController.instance != null && scrController.instance.noFail;
+
+    /// <summary>设这个场景里控制器的不死模式（回放照录制时的设，结束后还原；不改选关界面的选项）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetNoFail(bool on)
+    {
+        var controller = scrController.instance;
+        if (controller != null)
+        {
+            controller.noFail = on;
+        }
+    }
+
+    /// <summary>自动播放开着（编辑器里按 A 或点自动播放按钮；RDC.auto）：这时星球自己走，没有按键，不录制，回放时先关掉。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool AutoPlay() => RDC.auto;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetAutoPlay(bool on) => RDC.auto = on;
+
+    /// <summary>
     /// 载入一个自制关卡（播回放库里别的关卡的回放用）：同自制关卡选关界面开始一关的做法（scrController.LoadCustomLevel，
     /// 擦黑后进 scnGame），先把速度试炼、练习模式、检查点清回原速从头。没有 scrController 的场景直接让 scrLoader 换场景。
     /// </summary>
@@ -381,12 +439,70 @@ internal static class ReplayApi
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Restart(int floor, float speed, bool rebuild = false)
     {
+        if (ADOBase.isLevelEditor && scnEditor.instance is { } editor)
+        {
+            return RestartInEditor(editor, floor, speed, rebuild);
+        }
+
         GCS.checkpointNum = floor;
         GCS.nextSpeedRun = speed;
         var remake = rebuild || SpeedChanges();
         var controller = scrController.instance;
         controller.StartCoroutine(controller.ResetCustomLevel(remake));
         return remake;
+    }
+
+    /// <summary>
+    /// 编辑器里重开（2026-12-14 用户：回放要支持关卡编辑器里的关卡）。不换场景，编辑器里没保存的改动都在。
+    /// 开始、对齐、换倍速（要重建砖块的）照编辑器自己开始试玩的做法：试玩中先回到编辑（同 Esc，scnEditor.SwitchToEditMode），选中起点的砖再试玩
+    /// （同选中一块砖后按 P，scnEditor.Play：重做砖块、关卡事件只套一遍，没有「按任意键开始」），录制就是这样开始的。
+    /// 不用 scrController.ResetCustomLevel(remakeFloors: true)：编辑器里它重做砖块时把关卡事件套两遍（RemakePath 和 FinishCustomLevelLoading 各一遍），
+    /// 2026-12-14 用户实测在编辑器里从头重演，注入的按键游戏都收到了却一下都不判定，星球在第 0 块漏按死掉；同一份回放从主菜单打开能正常看。
+    /// 只跳转（不重建、倍速不变）走游戏死后按键重开的路（ResetCustomLevel()，编辑器里当场重开）。
+    /// </summary>
+    private static bool RestartInEditor(scnEditor editor, int floor, float speed, bool rebuild)
+    {
+        var speedChanged = Math.Abs(editor.playbackSpeed - speed) > 1e-3f;
+        if (editor.playMode && !rebuild && !speedChanged)
+        {
+            GCS.checkpointNum = Math.Max(0, Math.Min(floor, editor.floors.Count - 1));
+            var controller = scrController.instance;
+            controller.StartCoroutine(controller.ResetCustomLevel());
+            return false;
+        }
+
+        if (editor.playMode)
+        {
+            editor.SwitchToEditMode(); // 会重做砖块，下面要重新取
+        }
+
+        var floors = editor.floors;
+        floor = Math.Max(0, Math.Min(floor, floors.Count - 1));
+        editor.selectedFloors.Clear();
+        editor.selectedFloors.Add(floors[floor]);
+        editor.Play();
+        if (Math.Abs(editor.playbackSpeed - speed) > 1e-3f)
+        {
+            SetEditorSpeed(editor, floor, speed);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 刚开始试玩后换成回放的倍速：scnEditor.Play 按有没有按着 Ctrl 设试玩速度（playbackSpeed），回放的倍速只能开始后再改。
+    /// 照游戏死后重开的做法不重做砖块（scnGame.ResetScene / Play 不带重建），中间按新倍速重算砖块时间：
+    /// 重置场景时歌曲 pitch 按 playbackSpeed 重设（scrConductor.SetupConductorWithLevelData），砖块按 pitch 换算的时间（entryTimePitchAdj，
+    /// 打击声、倒计时按它排）由 scrLevelMaker.CalculateFloorEntryTimes 重算，和游戏重建砖块时算的一样。
+    /// </summary>
+    private static void SetEditorSpeed(scnEditor editor, int floor, float speed)
+    {
+        editor.playbackSpeed = speed;
+        var level = ADOBase.customLevel;
+        level.ResetScene(isResetCustomLevel: false);
+        ADOBase.lm.CalculateFloorEntryTimes();
+        GCS.checkpointNum = floor;
+        level.Play(floor, remakeFloors: false);
     }
 
     /// <summary>现在所在的地方（场景、游戏记的自制关卡文件和官方关卡编号）：回放为播别的关卡载入它之前记下，退出时回到这里。</summary>
@@ -486,8 +602,25 @@ internal static class ReplayApi
         GCS.nextSpeedRun = nextSpeed;
     }
 
+    /// <summary>
+    /// 暂停或继续。编辑器里照它自己试玩中暂停的做法（scnEditor.Update）同时记下 pausedInPlayMode：只切游戏的暂停时编辑器以为回到了编辑，
+    /// 显示编辑界面、接管快捷键和鼠标，Esc 也不再退出试玩。
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static bool TogglePause() => scrController.instance.TogglePauseGame();
+    public static bool TogglePause()
+    {
+        var controller = scrController.instance;
+        if (ADOBase.isLevelEditor && scnEditor.instance is { } editor)
+        {
+            editor.pausedInPlayMode = !controller.paused;
+            if (editor.buttonAuto != null)
+            {
+                editor.buttonAuto.interactable = !editor.pausedInPlayMode;
+            }
+        }
+
+        return controller.TogglePauseGame();
+    }
 
     /// <summary>
     /// 确实解除暂停再重开：游戏在擦黑、载入的几帧里不理暂停切换（TogglePauseGame 开头几条直接返回），这时照它解除暂停的做法补齐。
@@ -500,6 +633,17 @@ internal static class ReplayApi
         var controller = scrController.instance;
         if (controller == null || !controller.paused)
         {
+            return;
+        }
+
+        if (ADOBase.isLevelEditor && scnEditor.instance is { } editor)
+        {
+            // 编辑中本来就停着，不能放开；试玩里暂停的照编辑器的做法继续
+            if (editor.playMode)
+            {
+                TogglePause();
+            }
+
             return;
         }
 
@@ -544,6 +688,16 @@ internal static class ReplayApi
         }
 
         return floors[floor].transform.position;
+    }
+
+    /// <summary>两颗星球现在的世界坐标（第一位玩家），日志对照砖块位置用；读不到时 null。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static (UnityEngine.Vector3 Red, UnityEngine.Vector3 Blue)? PlanetPositions()
+    {
+        var system = scrController.instance != null && scrController.instance.playerOne != null ? scrController.instance.playerOne.planetarySystem : null;
+        return system != null && system.planetRed != null && system.planetBlue != null
+            ? (system.planetRed.transform.position, system.planetBlue.transform.position)
+            : null;
     }
 
     /// <summary>星球现在站的砖。</summary>

@@ -624,5 +624,6 @@
   "进度": "Progress",
   "选择一局后在此查看详情。": "Select a run to see its details here.",
   "设置惯用手与手区": "Set your dominant hand and hand zones",
-  "惯用手的一号键负责慢速单点和停顿后起手。此处的设置与排键页相同，之后可在设置窗口的排键页修改。": "The primary key of your dominant hand plays slow taps and the first hit after a pause. These are the same settings as the Fingering page and can be changed there later."
+  "惯用手的一号键负责慢速单点和停顿后起手。此处的设置与排键页相同，之后可在设置窗口的排键页修改。": "The primary key of your dominant hand plays slow taps and the first hit after a pause. These are the same settings as the Fingering page and can be changed there later.",
+  "关卡编辑器中的关卡尚未就绪，暂时无法回放。": "The level in the editor is not ready yet, so the replay cannot start."
 }

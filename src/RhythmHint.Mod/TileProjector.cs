@@ -52,6 +52,12 @@ internal readonly struct TileProjector
     /// <summary>按自定义帧率拷图时记下的矩阵换算。</summary>
     public bool CustomFrame => _frozen != null;
 
+    /// <summary>画到贴图时显示它的面片和 Overlaycam（位置、大小、正交大小、视口）和贴图大小，日志对照用；直接画到屏幕时为 null。</summary>
+    public (Vector3 Quad, Vector3 QuadScale, Vector3 Overlay, float OverlayZoom, Rect OverlayRect, int TextureWidth, int TextureHeight)? TextureInfo =>
+        _quad == null || _overlay == null ? null
+        : (_quad.position, _quad.lossyScale, _overlay.transform.position, _overlay.orthographicSize, _overlay.rect,
+            _camera.targetTexture != null ? _camera.targetTexture.width : 0, _camera.targetTexture != null ? _camera.targetTexture.height : 0);
+
     /// <summary>
     /// 读游戏现在的摄像机；读不到、或者画到贴图上却找不到显示它的面片时为 false（这一帧不画）。
     /// scrController.camy、scrCamera.camobj / quad / Overlaycam 是 1.5.1 之前没用过的接口，只写在这个方法里、不内联：

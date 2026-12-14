@@ -107,6 +107,21 @@ public class ReplayTests
         Assert.Equal("J", loaded.Keys[loaded.Hits[1].KeyIndex].Label);
     }
 
+    [Theory]
+    [InlineData("won", "FailMiss", false, true)]
+    [InlineData("quit", "FailOverload", false, true)]
+    [InlineData("died", "FailMiss", false, false)]
+    [InlineData("won", "XPerfect", false, false)]
+    [InlineData("died", "XPerfect", true, true)]
+    public void NoFailIsKeptOrInferredFromASurvivedMiss(string result, string margin, bool recorded, bool expected)
+    {
+        // 2026-12-14 用户：编辑器里开着不死模式录的一局（开头几块漏按），从主菜单打开在第 1 块漏按处死掉
+        var recording = new ReplayRecording { Result = result, NoFail = recorded };
+        recording.Hits.Add(new ReplayHit { Floor = 1, T = 1.0, KeyIndex = -1, Margin = margin, Advanced = true });
+
+        Assert.Equal(expected, ReplayRecording.FromJson(recording.ToJson()).NoFail);
+    }
+
     [Fact]
     public void FirstKeyFromStartIsZero() => Assert.Equal(0, ReplayPlan.FirstKeyFrom(Sample(), 0));
 

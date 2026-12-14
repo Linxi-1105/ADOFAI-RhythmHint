@@ -194,6 +194,13 @@ internal static class ReplayRecorder
             return;
         }
 
+        if (recording.LevelPath.Length == 0)
+        {
+            // 关卡编辑器里还没保存过的新关卡没有文件路径：回放库按关卡文件分组、换关时按路径载入，存了也找不回这一关，只留在内存里（快捷键能看）
+            Main.Mod.Logger.Log($"回放：关卡还没有保存过，这一局只留在内存里（{recording.Result}，第 {recording.StartFloor}–{endFloor} 块）");
+            return;
+        }
+
         // 写文件、清理旧回放放到后台（2026-12-13 用户：打完歌时卡一下）。这一局已经记成 Last，
         // 结算画面的「观看这一局」和快捷键直接用内存里的，不等文件写完；结束后没人再改它，后台读是安全的
         var folder = ReplayFolder;
