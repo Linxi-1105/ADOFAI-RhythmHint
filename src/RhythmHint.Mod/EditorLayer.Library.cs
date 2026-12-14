@@ -288,6 +288,13 @@ internal sealed partial class EditorLayer
 
     private void LibraryPage(Rect whole)
     {
+        if (_browsePicked is { } picked)
+        {
+            // 「打开文件」选中的关卡：和曲库里的一样载入、进编辑（打开后进「最近编辑」）
+            _browsePicked = null;
+            OpenFile(picked);
+        }
+
         BuildEntries();
         var entry = _libSelected >= 0 && _libSelected < _entries.Count ? _entries[_libSelected] : null;
         if (entry?.Level != null)
@@ -340,7 +347,14 @@ internal sealed partial class EditorLayer
         }
 
         var legend = Build(_pageAt, 0.5f, 0.5f);
-        Shifted(0, 0, legend, () => Legend(new Rect(SidePad + 22, whole.height - 52, listW, 24)));
+        Shifted(0, 0, legend, () =>
+        {
+            Legend(new Rect(SidePad + 22, whole.height - 52, listW, 24));
+
+            // 当前关卡可直接编辑（2026-12-14 用户问玩家自己的谱怎么办：在关卡或关卡编辑器里试玩时按快捷键最直接）
+            var hint = Lang.T("在关卡中或在关卡编辑器中试玩时按 {0}，可直接编辑当前关卡。", Overlay.EditorKey);
+            Label(new Rect(whole.width - SidePad - 760, whole.height - 52, 760, 24), hint, 12, Text3, anchor: TextAnchor.MiddleRight);
+        });
     }
 
     /// <summary>顶栏（示意页 .top2）：绿色圆角方块标志、标题、带数量的分页；右边搜索框（带 Ctrl F）和「Esc 返回游戏」。</summary>
@@ -420,6 +434,14 @@ internal sealed partial class EditorLayer
 
         // 搜索框（示意页 .searchmini：340×44，右边 Ctrl F 键帽）
         var search = new Rect(br.x - 28 - 340, cy - 22, 340, 44);
+
+        // 打开文件：任意文件夹里的 .adofai（2026-12-14 用户定：玩家自己的谱、下载的谱也要能打开）
+        var open = Lang.T("打开文件");
+        var ow = Ui.ButtonWidth(open, "folder");
+        if (_ui.Button("lopen", new Rect(search.x - 16 - ow, cy - 20, ow, 40), open, "folder", ButtonKind.Ghost))
+        {
+            OpenBrowser();
+        }
         var focused = GUI.GetNameOfFocusedControl() == SearchField;
         var lit = Motion.Ease("ed:searchlit", focused ? 1 : 0, 0.2f);
         var sh = _ui.Hover("lsearch", search);
@@ -643,7 +665,7 @@ internal sealed partial class EditorLayer
         else
         {
             title = Lang.T("未找到自制关卡");
-            body = Lang.T("请订阅创意工坊关卡，或将关卡放入「文档\\A Dance of Fire and Ice\\Worlds」后重新打开曲库。");
+            body = Lang.T("可点击「打开文件」选择任意文件夹中的关卡，并可将其加入常用文件夹；也可订阅创意工坊关卡。");
         }
 
         var p = Build(_pageAt, 0.1f, 0.6f);
@@ -679,6 +701,21 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>开始编辑：现在所在的关卡直接进编辑；别的关卡让游戏载入，载入好了再进（见 TickLoading）。封面从大封面飞走。</summary>
+    /// <summary>编辑「打开文件」选中的关卡：曲库里认得出就用曲库的信息，否则先用文件夹名当曲名（载入后换成关卡里的）。</summary>
+    private void OpenFile(string path)
+    {
+        var level = _library.Find(path);
+        var current = CurrentLevelEntry();
+        if (current != null && SamePath(current.Path, path))
+        {
+            StartEdit(current);
+            return;
+        }
+
+        var folder = Path.GetFileName(Path.GetDirectoryName(path) ?? string.Empty) ?? string.Empty;
+        StartEdit(new LibEntry(path, level?.Header.Song ?? folder, level?.Header.Artist ?? string.Empty, level, false));
+    }
+
     private void StartEdit(LibEntry entry)
     {
         var prefer = _libCard; // 没点卡片：用游戏这一关会用的那份

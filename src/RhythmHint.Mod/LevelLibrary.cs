@@ -343,26 +343,39 @@ internal sealed class LevelLibrary
         }
     }
 
-    /// <summary>扫哪些文件夹：本地关卡文件夹（Worlds）和创意工坊下载的。</summary>
+    /// <summary>扫哪些文件夹：本地关卡文件夹（Worlds）、创意工坊下载的，以及玩家加的常用文件夹（2026-12-14 用户定）。</summary>
     private static List<string> Roots()
     {
         var roots = new List<string>();
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        if (!string.IsNullOrEmpty(documents))
+        var worlds = WorldsFolder();
+        if (worlds.Length > 0)
         {
-            roots.Add(System.IO.Path.Combine(documents, "A Dance of Fire and Ice", "Worlds"));
+            roots.Add(worlds);
         }
 
-        // 游戏在 steamapps\common\A Dance of Fire and Ice\…_Data；创意工坊在 steamapps\workshop\content\977950
-        var data = Application.dataPath;
-        var common = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(data));
-        var steamapps = common != null ? System.IO.Path.GetDirectoryName(common) : null;
-        if (steamapps != null)
+        var workshop = WorkshopFolder();
+        if (workshop.Length > 0)
         {
-            roots.Add(System.IO.Path.Combine(steamapps, "workshop", "content", SteamAppId));
+            roots.Add(workshop);
         }
 
+        roots.AddRange(EditorLayer.CommonFolders());
         return roots;
+    }
+
+    /// <summary>文档里的 Worlds 文件夹（游戏关卡编辑器默认存关卡的地方，可能不存在）；读不到文档时为空串。</summary>
+    internal static string WorldsFolder()
+    {
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return string.IsNullOrEmpty(documents) ? string.Empty : System.IO.Path.Combine(documents, "A Dance of Fire and Ice", "Worlds");
+    }
+
+    /// <summary>创意工坊下载的关卡：游戏在 steamapps\common\A Dance of Fire and Ice\…_Data，创意工坊在 steamapps\workshop\content\977950（可能不存在）。</summary>
+    internal static string WorkshopFolder()
+    {
+        var common = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(Application.dataPath));
+        var steamapps = common != null ? System.IO.Path.GetDirectoryName(common) : null;
+        return steamapps != null ? System.IO.Path.Combine(steamapps, "workshop", "content", SteamAppId) : string.Empty;
     }
 
     private static List<LibraryLevel> Scan(List<string> roots, Dictionary<string, LibraryLevel> known)

@@ -173,6 +173,15 @@ public sealed partial class Settings
     public string EditorHotkey = "F9";
 
     /// <summary>
+    /// 手序编辑器曲库另外扫描的常用文件夹，多个用 | 隔开（Windows 路径里不会有 |）：里面的关卡和创意工坊的一起列在「自制关卡」。
+    /// 2026-12-14 用户定：曲库加打开文件和常用文件夹（原来只扫文档里的 Worlds 和创意工坊，玩家放在别处的谱打不开）。
+    /// </summary>
+    public string EditorFolders = string.Empty;
+
+    /// <summary>手序编辑器「打开文件」上次浏览到的文件夹（空为从文档里的 Worlds 开始）。</summary>
+    public string EditorBrowseFolder = string.Empty;
+
+    /// <summary>
     /// 回放（试验性，2.0.0 起）：每一局结束时把回放存进「文档\RhythmHint\Replays」（2026-12-09 用户：应该自动保存所有回放）。
     /// 关掉后只留在内存里，退出游戏前仍可观看刚才这一局。
     /// </summary>
@@ -545,6 +554,8 @@ public sealed partial class Settings
 
         SettingsHotkey = Fix(nameof(SettingsHotkey), SettingsHotkey, d.SettingsHotkey, changed);
         EditorHotkey = Fix(nameof(EditorHotkey), EditorHotkey, d.EditorHotkey, changed);
+        EditorFolders = Fix(nameof(EditorFolders), EditorFolders, d.EditorFolders, changed);
+        EditorBrowseFolder = Fix(nameof(EditorBrowseFolder), EditorBrowseFolder, d.EditorBrowseFolder, changed);
         ReplayHotkey = Fix(nameof(ReplayHotkey), ReplayHotkey, d.ReplayHotkey, changed);
         if (ReplaysPerLevel < 0 || ReplaysPerLevel > 1000)
         {

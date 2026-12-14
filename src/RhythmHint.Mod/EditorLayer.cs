@@ -124,6 +124,10 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 Escape();
             }
+            else if (_browsing)
+            {
+                BrowseKeys();
+            }
             else if (_page == Page.Edit && _session != null && !_drawer)
             {
                 EditKeys(_session);
@@ -267,6 +271,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         }
 
         _visible = false;
+        _browsing = false;
         _closedAt = Now;
         _blockUntil = Now + CurtainOut + 0.2f;
         _player.Stop();
@@ -281,7 +286,11 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
     private void Escape()
     {
-        if (_refMenu)
+        if (_browsing)
+        {
+            CloseBrowser();
+        }
+        else if (_refMenu)
         {
             _refMenu = false;
         }
@@ -620,7 +629,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _ui.BeginFrame();
         Alpha = Presence;
         var whole = new Rect(0, 0, _width, _height);
-        _ui.Interactive = _visible && _modal == null;
+        _ui.Interactive = _visible && _modal == null && !_browsing;
         _ui.Clip = whole;
         _ui.Scope = "ed:";
         _ui.Hue = Accent; // 精简动效由 Motion.Reduced 直接读设置
@@ -647,6 +656,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
             if (_loadingPath != null)
             {
                 LoadingVeil(whole);
+            }
+
+            if (_browsing && _page == Page.Library)
+            {
+                _ui.Interactive = _visible && _modal == null;
+                DrawBrowser(whole);
             }
 
             DrawFlight(_heroCover);
