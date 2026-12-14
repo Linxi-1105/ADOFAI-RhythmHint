@@ -458,7 +458,7 @@ internal sealed partial class SettingsWindow
         for (var i = 0; i < problems.Count; i++)
         {
             var p = problems[i];
-            var r = ResultRow("p" + i, "bulb", Warn, p.Title, Lang.T("遇到问题") + "  ·  " + Info(p.Cat).Title, 0, out var row);
+            var r = ResultRow("p" + i, "bulb", Warn, p.Title, Lang.T("遇到问题：{0}", Info(p.Cat).Title), 0, out var row);
             if (_ui.Click(row))
             {
                 Open(p.Cat, p.Tip, p.Flash);
@@ -531,7 +531,7 @@ internal sealed partial class SettingsWindow
             return;
         }
 
-        var label = Lang.T("知道了");
+        var label = Lang.T("确定");
         _ui.BeginCard("settingsNotice", fill: new Color(0.17f, 0.12f, 0.115f), border: With(Danger, 0.35f));
         var r = _ui.Row("alert", Lang.T("设置文件读取出错"), Lang.T(notice), Ui.ButtonWidth(label, "check"), 36);
         if (_ui.Button("settingsNoticeOk", r, label, "check"))

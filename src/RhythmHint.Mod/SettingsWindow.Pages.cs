@@ -412,7 +412,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 新版本卡片（和自动更新开关同一类）：自动更新装好了（重启生效）、正在下载、失败了（重试 / 下载页），
-    /// 或者只知道有新版本（自动更新关着、测试版）时照旧给 UMM 一键更新和下载页。
+    /// 或者只知道有新版本（自动更新关着、测试版）时照旧给 UMM 更新和下载页。
     /// </summary>
     private void UpdateCard(string? home)
     {
@@ -442,7 +442,7 @@ internal sealed partial class SettingsWindow
         var failed = state == UpdateState.Failed;
         var text = failed
             ? Lang.T("自动更新失败（{0}）。可重试，或从交流 QQ 群的群文件、夸克网盘下载。", Lang.T(AutoUpdater.Error))
-            : Lang.T("可在 UMM 安装器的 Mods 页右键本 Mod，选择 Update 一键更新；也可从交流 QQ 群的群文件下载。");
+            : Lang.T("可在 UMM 安装器的 Mods 页右键本 Mod，选择 Update 进行更新；也可从交流 QQ 群的群文件下载。");
         var retry = Lang.T("重试");
         var label = Lang.T("打开下载页");
         var rw = failed ? Ui.ButtonWidth(retry, "refresh") : 0;

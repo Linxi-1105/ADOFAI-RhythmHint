@@ -806,7 +806,7 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private static string AccentTag(Settings s) =>
         s.Accent == AccentStrength.Off || !AccentApplies(s) ? string.Empty
-        : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍 · 中") : Lang.T("强弱拍 · 高力度");
+        : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍：中") : Lang.T("强弱拍：高力度");
 
     /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
     private static string SongTitle(LevelInfo info)

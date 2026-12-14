@@ -189,8 +189,8 @@ internal sealed class DemoPlayer
         frame.DifficultyTier = DifficultyEstimator.Estimate(tiles).Tier; // 设置窗口里预览徽章的样子
         frame.Bpm = (float)bpm;
         frame.Caption = _followingMusic
-            ? Lang.M("演示 · 跟随当前音乐 {0:0.#} BPM · 每轮前 4 拍逐拍出现音符，音符到达判定线时应与节拍一致，如有偏差请调整「画面偏移」", bpm)
-            : Lang.M("演示 · {0:0} BPM · 请对照提示音调整「画面偏移」", bpm);
+            ? Lang.M("正在播放演示，跟随当前音乐（{0:0.#} BPM）。每轮前 4 拍逐拍出现音符，音符到达判定线时应与节拍一致，如有偏差，请调整「画面偏移」。", bpm)
+            : Lang.M("正在播放 {0:0} BPM 的演示，请对照提示音调整「画面偏移」。", bpm);
         _clickIndex = 0;
         _clickLoop = 0;
     }
