@@ -6,7 +6,7 @@ using UnityEngine;
 namespace RhythmHint;
 
 /// <summary>一帧的绘制数据：关卡模式和演示模式都往这里填，视图只读它。</summary>
-internal sealed class OverlayFrame
+internal sealed class OverlayFrame : INoteLanes
 {
     public double Now;
     public float Bpm;
@@ -52,6 +52,9 @@ internal sealed class OverlayFrame
     public void Load(IReadOnlyList<PlannedNote> notes, IReadOnlyList<TileHit> hits, IReadOnlyList<BeatLine> beats, double endTime, int keys = 4)
     {
         Notes = notes;
+        _laneKeys = new int[notes.Count][];
+        _laneHolds = new double[notes.Count][];
+        _holdsFrame = -1;
         _hintTimes = HintTiming.Times(notes, hits);
         Keys = keys;
         Beats = beats;
@@ -61,6 +64,64 @@ internal sealed class OverlayFrame
         Passed.Clear();
         Judgments.Clear();
         _lastSeq = -1;
+    }
+
+    // ---------- 每帧要读的音符轨道（不分配） ----------
+
+    private int[][] _laneKeys = Array.Empty<int[]>();
+    private double[][] _laneHolds = Array.Empty<double[]>();
+    private readonly List<ActiveHold> _holds = new();
+    private int _holdsFrame = -1;
+    private double _holdsNow = double.NaN;
+    private int _holdsNext = -1;
+
+    /// <summary>
+    /// 第 index 个音符的轨道和长按时长（轨道从小到大）：第一次用到时从 <see cref="PlannedNote.Lanes"/> 拷成数组，之后按下标读。
+    /// 打歌时每个音符每帧都要读几遍，原来每次 foreach SortedDictionary 都分配（2026-12-14 验收）。轨道数变了（重新排过）时重新拷。
+    /// </summary>
+    public int LanesOf(int index, out int[] lanes, out double[] holds)
+    {
+        if (_laneKeys.Length != Notes.Count)
+        {
+            _laneKeys = new int[Notes.Count][];
+            _laneHolds = new double[Notes.Count][];
+        }
+
+        var map = Notes[index].Lanes;
+        var keys = _laneKeys[index];
+        if (keys == null || keys.Length != map.Count)
+        {
+            keys = new int[map.Count];
+            var values = new double[map.Count];
+            var k = 0;
+            foreach (var kv in map)
+            {
+                keys[k] = kv.Key;
+                values[k] = kv.Value;
+                k++;
+            }
+
+            _laneKeys[index] = keys;
+            _laneHolds[index] = values;
+        }
+
+        lanes = keys;
+        holds = _laneHolds[index];
+        return keys.Length;
+    }
+
+    /// <summary>正在按住的长按（同 <see cref="Holds.Active(IReadOnlyList{PlannedNote}, int, double)"/>）：同一帧、同一时刻只算一次，复用同一个列表。</summary>
+    public List<ActiveHold> ActiveHolds()
+    {
+        if (_holdsFrame != Time.frameCount || _holdsNow != Now || _holdsNext != NextNote)
+        {
+            _holdsFrame = Time.frameCount;
+            _holdsNow = Now;
+            _holdsNext = NextNote;
+            Holds.Active(Notes, NextNote, Now, this, _holds);
+        }
+
+        return _holds;
     }
 
     /// <summary>

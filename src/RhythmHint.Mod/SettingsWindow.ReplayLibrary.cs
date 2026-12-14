@@ -41,6 +41,41 @@ internal sealed partial class SettingsWindow
     private ReplaySort _replaySort;
     private float _replayClickedAt;               // 上次点中间一栏某一行的时间（双击观看）
     private string _replayListKey = string.Empty; // 中间一栏列的是哪一关、哪种筛选和排序（变了就滚回顶上、重新淡入）
+    private ReplayFilter _replayListFilter;
+    private ReplaySort _replayListSort;
+    private readonly List<ReplaySummary> _runRows = new();
+    private readonly List<float> _runHeights = new();
+    private string[] _filterLabels = Array.Empty<string>();
+    private string? _filterLanguage;
+
+    private string[] ReplayFilters()
+    {
+        if (!string.Equals(_filterLanguage, Lang.Current, StringComparison.Ordinal))
+        {
+            _filterLanguage = Lang.Current;
+            _filterLabels = new[] { Lang.T("全部"), Lang.T("通关"), Lang.T("死亡"), Lang.T("已保留") };
+        }
+
+        return _filterLabels;
+    }
+
+    /// <summary>中间一栏标题下的「共 N 局    最好成绩：…」（两项之间留空，不用间隔号拼接）。</summary>
+    private string HeadingMeta(ReplayLevel level)
+    {
+        var (_, total, best) = LevelTexts(level);
+        if (best.Length == 0)
+        {
+            return total;
+        }
+
+        if (!_names.TryGetValue((total, best), out var meta))
+        {
+            meta = total + "    " + Lang.T("最好成绩：{0}", best);
+            _names[(total, best)] = meta;
+        }
+
+        return meta;
+    }
     private string? _replayLevelsKey;             // 左栏的搜索词（变了就重新淡入）
     private string _replayHeadKey = string.Empty; // 中间标题是哪一关（变了就淡入）
     private bool _replayScrollToRun;              // 键盘换了一局：把它滚进可见区
@@ -74,13 +109,70 @@ internal sealed partial class SettingsWindow
         return a * a * (3 - (2 * a));
     }
 
-    private void ReplayLibrarySection(Settings s, Overlay overlay)
+    // 回放库这一节算出来的东西（合并刚才这一局、按关卡分组、选中的关卡、这一关筛选排序后的每一局、最新一局、搜索结果）：
+    // 输入没变时直接用，原来每个界面事件都重新分组、排序（2026-12-14 验收：开着窗口待一会儿会卡）
+    private IReadOnlyList<ReplaySummary>? _shelfSource;
+    private ReplayRecording? _shelfLast;
+    private bool _shelfAutoSave;
+    private string? _shelfCurrent;
+    private int _shelfTier = -1;
+    private string? _shelfLevelWanted;
+    private ReplayFilter _shelfFilter;
+    private ReplaySort _shelfSort;
+    private string? _shelfQuery;
+    private List<ReplaySummary> _shelfRuns = new();
+    private List<ReplayLevel> _shelfLevels = new();
+    private List<ReplayLevel> _shelfSearched = new();
+    private ReplayLevel? _shelfLevel;
+    private List<ReplaySummary> _shelfList = new();
+    private ReplaySummary? _shelfNewest;
+
+    private void Shelf(Settings s, int tier)
     {
-        var runs = ReplayRuns().ToList();
+        var source = ReplayRuns();
+        var last = ReplayRecorder.Last;
+        var current = CurrentReplayLevel;
+        if (ReferenceEquals(source, _shelfSource) && ReferenceEquals(last, _shelfLast) && s.AutoSaveReplays == _shelfAutoSave
+            && string.Equals(current, _shelfCurrent, StringComparison.Ordinal) && tier == _shelfTier
+            && string.Equals(_replayLevel, _shelfLevelWanted, StringComparison.Ordinal) && _replayFilter == _shelfFilter && _replaySort == _shelfSort
+            && string.Equals(_replayQuery, _shelfQuery, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var runs = source.ToList();
         if (UnsavedLast(s, runs) is { } unsaved)
         {
             runs.Insert(0, unsaved);
         }
+
+        _shelfRuns = runs;
+        _levelTexts.Clear();
+        if (runs.Count > 0)
+        {
+            _shelfLevels = ReplayShelf.Group(runs, current, tier);
+            _shelfLevel = _shelfLevels.Find(l => SamePath(l.LevelPath, _replayLevel)) ?? _shelfLevels[0]; // 现在所在的关卡排第一
+            _shelfList = ReplayShelf.Runs(_shelfLevel, _replayFilter, _replaySort);
+            _shelfNewest = runs.OrderByDescending(r => r.RecordedAt).First();
+            _shelfSearched = ReplayShelf.Search(_shelfLevels, _replayQuery);
+        }
+
+        _shelfSource = source;
+        _shelfLast = last;
+        _shelfAutoSave = s.AutoSaveReplays;
+        _shelfCurrent = current;
+        _shelfTier = tier;
+        _shelfLevelWanted = _shelfLevel?.LevelPath ?? _replayLevel; // 下一帧 _replayLevel 会被设成选中的关卡：按它记，免得多算一次
+        _shelfFilter = _replayFilter;
+        _shelfSort = _replaySort;
+        _shelfQuery = _replayQuery;
+    }
+
+    private void ReplayLibrarySection(Settings s, Overlay overlay)
+    {
+        var showTier = s.ShowDifficulty;
+        Shelf(s, showTier ? overlay.Frame.DifficultyTier : 0);
+        var runs = _shelfRuns;
 
         // 回放库是这一页最后一块，下面不再留卡片间距（留白交给滚动区底部），收起设置时正好一屏
         var area = new Rect(_ui.X, _ui.Y, _ui.Width, LibraryHeight());
@@ -92,29 +184,80 @@ internal sealed partial class SettingsWindow
             return;
         }
 
-        var showTier = s.ShowDifficulty;
-        var levels = ReplayShelf.Group(runs, CurrentReplayLevel, showTier ? overlay.Frame.DifficultyTier : 0);
-        var level = levels.Find(l => SamePath(l.LevelPath, _replayLevel)) ?? levels[0]; // 现在所在的关卡排第一
+        var level = _shelfLevel!;
         _replayLevel = level.LevelPath;
-        var list = ReplayShelf.Runs(level, _replayFilter, _replaySort);
-        var run = list.Find(r => RunId(r) == _replayRun) ?? list.FirstOrDefault();
+        var list = _shelfList;
+        var run = FindRun(list, _replayRun) ?? (list.Count > 0 ? list[0] : null);
         _replayRun = run != null ? RunId(run) : string.Empty;
         _replayShown = list;
         _replaySelected = run;
-        var newest = runs.OrderByDescending(r => r.RecordedAt).First();
+        var newest = _shelfNewest!;
 
         var inner = area.width - (PaneGap * 2);
         var levelW = Mathf.Round(inner * LevelPaneShare);
         var detailW = Mathf.Max(DetailPaneMin, Mathf.Round(inner * DetailPaneShare));
         var detailX = area.xMax - detailW;
         var middleX = area.x + levelW + PaneGap;
-        LevelPane(new Rect(area.x, area.y, levelW, area.height), ReplayShelf.Search(levels, _replayQuery), level, showTier);
+        LevelPane(new Rect(area.x, area.y, levelW, area.height), _shelfSearched, level, showTier);
         RunPane(new Rect(middleX, area.y, detailX - PaneGap - middleX, area.height), level, list, run, newest, s, showTier);
         DetailPane(new Rect(detailX, area.y, detailW, area.height), run, s, overlay);
         _ui.Mark("replaylib", area); // 最后画：闪烁的框盖在三栏上面
     }
 
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static ReplaySummary? FindRun(List<ReplaySummary> list, string id)
+    {
+        foreach (var r in list)
+        {
+            if (RunId(r) == id)
+            {
+                return r;
+            }
+        }
+
+        return null;
+    }
+
+    // 每关的「N 局」「最好成绩」：分组重算或换语言时清掉
+    private readonly Dictionary<ReplayLevel, (string Count, string Total, string Best)> _levelTexts = new();
+    private string? _levelTextsLanguage;
+
+    private (string Count, string Total, string Best) LevelTexts(ReplayLevel level)
+    {
+        if (!string.Equals(_levelTextsLanguage, Lang.Current, StringComparison.Ordinal))
+        {
+            _levelTexts.Clear();
+            _levelTextsLanguage = Lang.Current;
+        }
+
+        if (!_levelTexts.TryGetValue(level, out var texts))
+        {
+            texts = (Lang.T("{0} 局", level.Runs.Count), Lang.T("共 {0} 局", level.Runs.Count), LevelBest(level));
+            _levelTexts[level] = texts;
+        }
+
+        return texts;
+    }
+
+    private readonly Dictionary<(string, string), string> _names = new();
+
+    /// <summary>动画、悬停按回放、关卡拼名字（prefix + id）：同一组只拼一次（原来每行每个界面事件拼几次）。</summary>
+    private string Name(string prefix, string id)
+    {
+        if (!_names.TryGetValue((prefix, id), out var name))
+        {
+            if (_names.Count > 4000)
+            {
+                _names.Clear();
+            }
+
+            name = prefix + id;
+            _names[(prefix, id)] = name;
+        }
+
+        return name;
+    }
 
     /// <summary>自动保存关着时刚才这一局（没有文件），已经在回放库里的不算。</summary>
     private static ReplaySummary? UnsavedLast(Settings s, IReadOnlyList<ReplaySummary> runs)
@@ -218,7 +361,7 @@ internal sealed partial class SettingsWindow
                 LevelHeading(level.Current ? Lang.T("当前关卡") : Lang.T("其他关卡"), showTier && i == 0 ? Lang.T("估算难度") : null);
             }
 
-            LevelRow(level, SamePath(level.LevelPath, selected.LevelPath), showTier, (1 - a) * 10);
+            LevelRow(level, SamePath(level.LevelPath, selected.LevelPath), showTier, Motion.Move((1 - a) * 10));
             Alpha = saved;
         }
 
@@ -293,7 +436,7 @@ internal sealed partial class SettingsWindow
         }
 
         var box = new Rect(hit.x, hit.y + dy, hit.width, hit.height);
-        var hover = _ui.Hover("lv:" + level.LevelPath, hit);
+        var hover = _ui.Hover(Name("lv:", level.LevelPath), hit);
         if (!selected && hover > 0.01f)
         {
             Fill(box, With(Color.white, 0.04f * hover), 10);
@@ -315,10 +458,9 @@ internal sealed partial class SettingsWindow
         }
 
         Label(new Rect(box.x + 10, box.y + 8, textW, 22), Ellipsize(level.Title, 14, textW, Face.Body, true), 14, selected ? _ui.HueLight : Text, bold: true);
-        var count = Lang.T("{0} 局", level.Runs.Count);
+        var (count, _, best) = LevelTexts(level);
         var countW = Measure(count, 12).x + 10;
         Label(new Rect(box.x + 10, box.y + 31, countW, 18), count, 12, Text3);
-        var best = LevelBest(level);
         Label(new Rect(box.x + 10 + countW, box.y + 31, textW - countW, 18), Ellipsize(best, 12, textW - countW), 12, Text3);
     }
 
@@ -346,24 +488,33 @@ internal sealed partial class SettingsWindow
             _replaySort = _replaySort == ReplaySort.Accuracy ? ReplaySort.Newest : ReplaySort.Accuracy;
         }
 
-        var filters = new[] { Lang.T("全部"), Lang.T("通关"), Lang.T("死亡"), Lang.T("已保留") };
+        var filters = ReplayFilters();
         var filterW = Mathf.Min(Ui.SegmentedWidth(filters), r.width - 28 - sortW - 8);
         _replayFilter = (ReplayFilter)_ui.Segmented("replayFilter", new Rect(r.x + 14, tools, filterW, 34), filters, (int)_replayFilter);
         Fill(new Rect(r.x + 1, tools + 45, r.width - 2, 1), With(Color.white, 0.045f));
 
         // 显示的行：刚删掉的那一局留一个收起中的影子（GhostRun），下面的行跟着滑上来
-        var rows = new List<ReplaySummary>(list);
+        var rows = _runRows; // 复用（原来每个界面事件新建列表、用 LINQ 算行高）
+        rows.Clear();
+        rows.AddRange(list);
         var ghost = GhostFor(level, list);
         if (ghost != null)
         {
             rows.Insert(Mathf.Clamp(_replayGhostIndex, 0, rows.Count), ghost);
         }
 
-        var heights = rows.Select(run => (RunRowHeight + RowGap) * (ReferenceEquals(run, ghost) ? 1 - GhostProgress() : 1)).ToList();
+        var heights = _runHeights;
+        heights.Clear();
+        foreach (var row in rows)
+        {
+            heights.Add((RunRowHeight + RowGap) * (ReferenceEquals(row, ghost) ? 1 - GhostProgress() : 1));
+        }
+
         var view = new Rect(r.x + 1, tools + 46, r.width - 2, r.yMax - (tools + 46) - 4);
-        var key = level.LevelPath + "|" + _replayFilter + "|" + _replaySort;
-        var reset = key != _replayListKey;
-        _replayListKey = key;
+        var reset = !string.Equals(level.LevelPath, _replayListKey, StringComparison.Ordinal) || _replayFilter != _replayListFilter || _replaySort != _replayListSort;
+        _replayListKey = level.LevelPath;
+        _replayListFilter = _replayFilter;
+        _replayListSort = _replaySort;
         if (reset)
         {
             Motion.Set("replay:runs:in", 0);
@@ -410,7 +561,7 @@ internal sealed partial class SettingsWindow
             var a = Stagger(enter, i);
             var saved = Alpha;
             Alpha *= a;
-            RunRow(run, selected != null && RunId(run) == RunId(selected), ReferenceEquals(run, newest), s, (1 - a) * 10);
+            RunRow(run, selected != null && RunId(run) == RunId(selected), ReferenceEquals(run, newest), s, Motion.Move((1 - a) * 10));
             Alpha = saved;
         }
 
@@ -435,7 +586,7 @@ internal sealed partial class SettingsWindow
         var saved = Alpha;
         Alpha *= a;
         var x = r.x + 16;
-        var top = r.y + 14 + ((1 - a) * 6);
+        var top = r.y + 14 + Motion.Move((1 - a) * 6);
         if (showTier && level.Tier > 0)
         {
             Picture(new Rect(x, top, 44, 44), DifficultyBadge.IconFor(level.Tier));
@@ -452,12 +603,7 @@ internal sealed partial class SettingsWindow
             Ui.Tag(new Vector2(x + Measure(name, 17, Face.Body, true).x + 8, top + 2), tag, Ok);
         }
 
-        var meta = Lang.T("共 {0} 局", level.Runs.Count);
-        var best = LevelBest(level);
-        if (best.Length > 0)
-        {
-            meta += "    " + Lang.T("最好成绩：{0}", best); // 两项之间留空，不用间隔号拼接
-        }
+        var meta = HeadingMeta(level);
 
         Label(new Rect(x, top + 25, nameW, 20), Ellipsize(meta, 13, nameW), 13, Text3);
         Alpha = saved;
@@ -491,8 +637,8 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        var hover = _ui.Hover("run:" + id, hit);
-        var playHover = _ui.Hover("play:" + id, playHit);
+        var hover = _ui.Hover(Name("run:", id), hit);
+        var playHover = _ui.Hover(Name("play:", id), playHit);
         var box = new Rect(hit.x, hit.y + dy + (pressed ? 1 : 0), hit.width, hit.height); // 按下时下沉 1 像素
         RunContent(box, run, selected, newest, hover, playHover, playPressed);
     }
@@ -513,7 +659,7 @@ internal sealed partial class SettingsWindow
         var x = box.x + 12;
         var right = play.x - 10;
         // 保留的小旗子：标上时弹出来，结果文字跟着往右让
-        var pop = Motion.Animate("replay:flag:" + id, run.Keep ? 1 : 0, Motion.Toggle);
+        var pop = Motion.Animate(Name("replay:flag:", id), run.Keep ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             Icon(new Vector2(x + 6, box.y + 19), 13 * Mathf.Max(0, pop), "flag", _ui.HueLight);

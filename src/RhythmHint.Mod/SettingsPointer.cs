@@ -63,11 +63,12 @@ internal static class SettingsPointer
             var breath = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * (Steady ? 4f : 6f)));
             Fill(inset, With(Color, 0.06f + (0.05f * breath)), 8);
             Stroke(inset, With(Color, 0.65f + (0.35f * breath)), 3, 8);
-            var size = Mathf.Max(13, Mathf.RoundToInt(14 * OverlayLayout.ScaleOf(s)));
-            var w = Measure(name, size, Face.Body, true).x + 22;
-            var tag = new Rect(inset.x + 10, inset.y + 10, w, size + 14);
-            Fill(tag, Color, 7);
-            Label(tag, name, size, Ink, bold: true, anchor: TextAnchor.MiddleCenter);
+            // 字按 14 号排、跟着面板缩放放大画（原来直接要 14 × 缩放的字号，被归回 15，4K 屏上很小，2026-12-14 验收）
+            var k = Mathf.Max(1, OverlayLayout.ScaleOf(s));
+            var w = ScaledMeasure(name, 14, k, true).x + (22 * k);
+            var tag = new Rect(inset.x + 10, inset.y + 10, w, (14 + 14) * k);
+            Fill(tag, Color, 7 * k);
+            ScaledLabel(tag, name, 14, Ink, k, true, TextAnchor.MiddleCenter);
         }
         finally
         {

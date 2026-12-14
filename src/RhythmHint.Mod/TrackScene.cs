@@ -62,8 +62,17 @@ internal sealed class TrackScene
     /// <summary>相邻两块砖一般隔多远（世界单位，前 200 块的中位数）：星球绕转的半径、预览的默认缩放按它。</summary>
     public float Step { get; private set; } = 1.5f;
 
-    /// <summary>游戏画面的底色（主摄像机的背景色）。</summary>
+    /// <summary>
+    /// 底色：关卡设置的背景色（settings.backgroundColor），读不到时用主摄像机的背景色（2026-12-14 主会话截图：原来是一块平的灰底，砖块颜色看着不对）。
+    /// </summary>
     public Color Background { get; private set; } = new(0.1f, 0.1f, 0.12f, 1);
+
+    /// <summary>关卡的背景图（settings.bgImage，读不到为 null）和它的颜色（bgImageColor）：预览铺满画面画在底色上。</summary>
+    public Texture2D? BackgroundImage { get; private set; }
+
+    public Color BackgroundTint { get; private set; } = Color.white;
+
+    private static (string Path, Texture2D? Texture) _bgCache = (string.Empty, null);
 
     public Planet Red { get; private set; }
 
@@ -78,7 +87,7 @@ internal sealed class TrackScene
     internal readonly record struct Planet(Sprite? Sprite, Material? Material, Color Color, float Size, Sprite? Glow, Color GlowColor, float GlowSize);
 
     /// <summary>从游戏场景读；读不到（游戏接口变了、没有砖）为 null，预览退回自己画的样式。</summary>
-    public static TrackScene? Read(LevelState level)
+    public static TrackScene? Read(LevelState level, string levelPath)
     {
         var floors = level.Floors;
         if (floors == null || floors.Count < 2)
@@ -88,7 +97,9 @@ internal sealed class TrackScene
 
         try
         {
-            return Build(floors, EditorLauncher.ReadEffects(level), GameReader.Crotchet(level));
+            var scene = Build(floors, EditorLauncher.ReadEffects(level), GameReader.Crotchet(level));
+            ReadBackground(scene, levelPath);
+            return scene;
         }
         catch (Exception ex) when (ex is NullReferenceException or MissingMemberException or TypeLoadException or InvalidCastException)
         {
@@ -170,6 +181,26 @@ internal sealed class TrackScene
 
     private static readonly Dictionary<Sprite, Mesh> SpriteMeshes = new();
 
+    /// <summary>放掉贴图做成的网格（编辑器销毁、关掉 Mod 时）。</summary>
+    public static void ReleaseMeshes()
+    {
+        if (_bgCache.Texture != null)
+        {
+            UnityEngine.Object.Destroy(_bgCache.Texture);
+        }
+
+        _bgCache = (string.Empty, null);
+        foreach (var mesh in SpriteMeshes.Values)
+        {
+            if (mesh != null)
+            {
+                UnityEngine.Object.Destroy(mesh);
+            }
+        }
+
+        SpriteMeshes.Clear();
+    }
+
     /// <summary>贴图做成网格（同一张贴图共用一份）：顶点、UV、三角形照贴图本身的（裁掉透明边的那种也对）。</summary>
     internal static Mesh SpriteMesh(Sprite sprite)
     {
@@ -227,6 +258,51 @@ internal sealed class TrackScene
             c.pulseLength,
             Math.Max(0, c.startOfColorChange),
             style);
+    }
+
+    /// <summary>关卡的背景色和背景图（关卡数据读不到时留着主摄像机的背景色）。背景图同一张只读一次，换了关卡时放掉旧的。</summary>
+    private static void ReadBackground(TrackScene scene, string levelPath)
+    {
+        var data = GameReader.LevelData();
+        if (data == null)
+        {
+            return;
+        }
+
+        scene.Background = data.backgroundColor with { a = 1 };
+        scene.BackgroundTint = data.bgImageColor;
+        var image = data.bgImage;
+        var folder = System.IO.Path.GetDirectoryName(levelPath);
+        if (string.IsNullOrEmpty(image) || string.IsNullOrEmpty(folder))
+        {
+            return;
+        }
+
+        var path = System.IO.Path.Combine(folder, image);
+        if (_bgCache.Path != path)
+        {
+            if (_bgCache.Texture != null)
+            {
+                UnityEngine.Object.Destroy(_bgCache.Texture);
+            }
+
+            Texture2D? texture = null;
+            try
+            {
+                if (System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length <= 32 << 20)
+                {
+                    texture = EmbeddedImage.FromBytes(System.IO.File.ReadAllBytes(path), mipmaps: true, readable: false);
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                Main.Mod.Logger.Log($"手序编辑器：轨道预览读不了背景图 {image}，只用背景色：{ex.Message}");
+            }
+
+            _bgCache = (path, texture);
+        }
+
+        scene.BackgroundImage = _bgCache.Texture;
     }
 
     private static void ReadPlanets(TrackScene scene)

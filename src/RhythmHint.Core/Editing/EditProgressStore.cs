@@ -37,14 +37,7 @@ public sealed class EditProgressStore
 
         Directory.CreateDirectory(_folder);
         var path = PathOf(draft.Id);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, draft.ToJson(), new UTF8Encoding(false));
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-
-        File.Move(temp, path);
+        AtomicFile.WriteAllText(path, draft.ToJson());
         return true;
     }
 
@@ -112,6 +105,12 @@ public sealed class EditProgressStore
     /// <summary>超过 <paramref name="keep"/> 份时删掉多的（先删已保存的、再删最久没改的，<paramref name="protect"/> 不删）。返回删了哪些。</summary>
     public IReadOnlyList<string> Prune(string protect, int keep = MaxDrafts)
     {
+        // 先只数文件：没超过上限（几乎总是）就不读每份进度（2026-12-14 主会话审查：原来每写一次进度都把全部草稿读出来）
+        if (!Directory.Exists(_folder) || Directory.GetFiles(_folder, "*.json").Length <= keep)
+        {
+            return Array.Empty<string>();
+        }
+
         var drop = EditDraft.ToDrop(List().Select(d => (d.Id, d.Saved, d.Time)), keep, protect);
         foreach (var id in drop)
         {

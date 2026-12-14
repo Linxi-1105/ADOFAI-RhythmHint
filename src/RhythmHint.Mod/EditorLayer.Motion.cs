@@ -197,7 +197,7 @@ internal sealed partial class EditorLayer
     /// <summary>封面还在飞：飞到哪了（0–1，缓入缓出）；不在飞为 -1。</summary>
     private float Flight => _flightAt < 0 ? -1 : Now - _flightAt > 0.55f ? -1 : Settle((Now - _flightAt) / 0.55f);
 
-    /// <summary>画飞行中的封面（最上层）：位置、大小、圆角一起从起点变到终点，途中带一点阴影。</summary>
+    /// <summary>画飞行中的封面（最上层）：位置、大小、圆角一起从起点变到终点，途中不画投影。</summary>
     private void DrawFlight(Rect heroTarget)
     {
         var p = Flight;

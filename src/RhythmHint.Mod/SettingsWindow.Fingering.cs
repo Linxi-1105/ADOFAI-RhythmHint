@@ -295,17 +295,19 @@ internal sealed partial class SettingsWindow
     /// 打开游戏内手序编辑器的快捷键（默认 F9）：点键帽后直接按新键；按键框的键、设置窗口和观看回放的快捷键不能用。
     /// 录键用不了（补丁没装上）时从几个常用的里选。同观看回放的快捷键那一行。
     /// </summary>
+    /// <summary>打开编辑器的快捷键不能用的键：按键框的键、打开设置和观看回放的快捷键。</summary>
+    private static bool EditorKeyTaken(Settings s, string key) =>
+        LaneKeys.Contains(s, key) || KeyBindings.Same(key, s.SettingsHotkey) || KeyBindings.Same(key, s.ReplayHotkey.Trim());
+
     private void EditorHotkeyRow(Settings s)
     {
-        var taken = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k)
-            .Append(s.SettingsHotkey).Append(s.ReplayHotkey.Trim()).ToArray();
         if (RecordingEditorKey && _editorKeyRecorder.Poll() is { } pressed)
         {
             if (pressed == KeyRecorder.Cancel)
             {
                 _recordingEditorKey = false;
             }
-            else if (Array.Exists(taken, k => KeyBindings.Same(k, pressed)))
+            else if (EditorKeyTaken(s, pressed))
             {
                 _editorRefused = pressed;
                 _editorRefusedUntil = Time.unscaledTime + 3f;
@@ -339,7 +341,7 @@ internal sealed partial class SettingsWindow
         foreach (var preset in new[] { "F9", "F6", "F10", "F11" })
         {
             var w = Mathf.Max(52, Measure(preset, 14, Face.Mono, true).x + 22);
-            var blocked = Array.Exists(taken, k => KeyBindings.Same(k, preset));
+            var blocked = EditorKeyTaken(s, preset);
             var state = KeyBindings.Same(preset, s.EditorHotkey.Trim()) ? KeyState.Selected : blocked ? KeyState.Blocked : KeyState.Normal;
             if (_ui.Keycap("editor" + preset, new Rect(x, row.y + 2, w, 38), preset, state))
             {
@@ -450,7 +452,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.Gap(4);
-        _ui.Hint(Lang.T("手序文件放进手序文件夹后就不用再管：进到对应的歌时自动使用；谱面更新后对不上的地方改用自动排键，并在开局时提醒。"));
+        _ui.Hint(Lang.T("手序文件放入手序文件夹后，进入对应的歌曲时自动使用；谱面更新后无法对应的部分改用自动排键，并在开局时提示。"));
         _ui.EndCard();
     }
 }

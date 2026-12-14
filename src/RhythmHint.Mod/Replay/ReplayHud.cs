@@ -144,6 +144,39 @@ internal sealed partial class ReplayHud : MonoBehaviour
     /// 回放的控制栏、死亡画面的按钮要用鼠标点：游戏设置了「游玩时隐藏光标」时关卡里看不到光标，这时由这里显示出来，
     /// 控制栏淡出、离开回放和死亡画面后再藏回去（只藏这里显示出来的，游戏自己显示的不动）。
     /// </summary>
+    private static bool _hideCursorMissing;
+
+    /// <summary>
+    /// 游戏的「游玩时隐藏光标」设置。旧版游戏没有这个接口时（MissingMethodException）退回原来的做法：当作开着，打歌时藏回去；只记一次日志。
+    /// 读游戏接口单独放在不内联的方法里，找不到时只在这里抛，接得住（同项目里读游戏接口的规矩）。
+    /// </summary>
+    private static bool GameHidesCursor()
+    {
+        if (_hideCursorMissing)
+        {
+            return true;
+        }
+
+        try
+        {
+            return ReadHideCursor();
+        }
+        catch (MissingMethodException ex)
+        {
+            _hideCursorMissing = true;
+            Main.Mod.Logger.Log($"回放：这一版游戏没有「游玩时隐藏光标」的接口，打歌时一律藏回光标（{ex.Message}）");
+            return true;
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static bool ReadHideCursor() => Persistence.GetHideCursorWhilePlaying();
+
+    /// <summary>
+    /// 死亡、通关画面的观看按钮、回放控制栏要点的时候把游戏藏起来的光标显示出来；不要了时，只在游戏还在打歌（开局、倒计时、游玩中）时藏回去。
+    /// 离开到别处（经暂停菜单回到选关、编辑器回到编辑模式）时游戏自己已经把光标显示出来了，原来一律藏回去，那里就看不到鼠标（2026-12-14 验收）。
+    /// 也只在玩家开了游戏的「游玩时隐藏光标」时藏：没开时打歌时光标本来就显示（游戏 PauseMenu 也是按 Persistence.GetHideCursorWhilePlaying 判断）。
+    /// </summary>
     private void ShowCursor(bool wanted)
     {
         if (wanted && !Cursor.visible)
@@ -153,8 +186,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
         else if (!wanted && _cursorForced)
         {
-            Cursor.visible = false;
             _cursorForced = false;
+            var editing = ADOBase.isLevelEditor && !ADOBase.editor.playMode;
+            if (!editing && GameHidesCursor() && ReplayController.State is "PlayerControl" or "Countdown" or "Start" or "Checkpoint")
+            {
+                Cursor.visible = false;
+            }
         }
     }
 
@@ -503,6 +540,15 @@ internal sealed partial class ReplayHud : MonoBehaviour
     /// 放进控制栏是因为控制栏是回放自己的界面，在游戏画面里不会压到游戏自带的字，面板放在哪边都一样；控制栏淡出时它也一起淡出，
     /// 暂停、跳转中控制栏一直显示，「已暂停」「正在跳转」照样看得到。「正在跳转」画面到了新位置（<see cref="ReplayPlayer.Arrived"/>）就收起。
     /// </summary>
+    private static readonly string[] PillKeys = { "replay:pill:jump", "replay:pill:from", "replay:pill:speed", "replay:pill:paused" };
+    private static readonly string[] PillWidthKeys = { "replay:pillw:jump", "replay:pillw:from", "replay:pillw:speed", "replay:pillw:paused" };
+    private readonly (string Text, bool Show, Color Back, Color Fore, bool Spinner)[] _pills = new (string, bool, Color, Color, bool)[4];
+    private readonly float[] _pillShown = new float[4];
+    private readonly float[] _pillWidths = new float[4];
+    private int _fromFloor = -1;
+    private string? _fromLanguage;
+    private string _fromText = string.Empty;
+
     private void DrawBarHeader(Rect header, ReplayRecording recording)
     {
         var size = Font(12);
@@ -519,22 +565,27 @@ internal sealed partial class ReplayHud : MonoBehaviour
                 : Lang.T("正在跳转到 {0}", Clock(ReplayPlayer.PendingTime));
         }
 
-        var pills = new (string Key, string Text, bool Show, Color Back, Color Fore, bool Spinner)[]
+        // 四颗胶囊、动画名、出现程度和宽度都复用（原来每帧新建三个数组、拼八个名字，2026-12-14 验收）
+        if (recording.StartFloor != _fromFloor || !string.Equals(_fromLanguage, Lang.Current, StringComparison.Ordinal))
         {
-            ("jump", _jumpText, jumping, Tint2, Text1, true),
-            ("from", Lang.T("从第 {0} 块开始", recording.StartFloor), recording.StartFloor > 0, Tint2, Text2, false),
-            ("speed", _speedPill, Math.Abs(ReplayPlayer.Speed - 1) > 1e-3, Brand, BrandInk, false),
-            ("paused", Lang.T("已暂停"), ReplayPlayer.Paused && !ReplayPlayer.Ended, Tint2, Text1, false),
-        };
+            _fromFloor = recording.StartFloor;
+            _fromLanguage = Lang.Current;
+            _fromText = Lang.T("从第 {0} 块开始", recording.StartFloor);
+        }
 
-        var shown = new float[pills.Length];
-        var widths = new float[pills.Length];
+        var pills = _pills;
+        pills[0] = (_jumpText, jumping, Tint2, Text1, true);
+        pills[1] = (_fromText, recording.StartFloor > 0, Tint2, Text2, false);
+        pills[2] = (_speedPill, Math.Abs(ReplayPlayer.Speed - 1) > 1e-3, Brand, BrandInk, false);
+        pills[3] = (Lang.T("已暂停"), ReplayPlayer.Paused && !ReplayPlayer.Ended, Tint2, Text1, false);
+        var shown = _pillShown;
+        var widths = _pillWidths;
         var total = 0f;
         for (var i = 0; i < pills.Length; i++)
         {
-            shown[i] = Motion.Animate("replay:pill:" + pills[i].Key, pills[i].Show ? 1 : 0, Motion.Feedback);
+            shown[i] = Motion.Animate(PillKeys[i], pills[i].Show ? 1 : 0, Motion.Feedback);
             var measured = MeasureText(pills[i].Text, size).x + S(pills[i].Spinner ? 40 : 22);
-            widths[i] = Motion.Animate("replay:pillw:" + pills[i].Key, measured, Motion.Feedback);
+            widths[i] = Motion.Animate(PillWidthKeys[i], measured, Motion.Feedback);
             total += (widths[i] + S(6)) * shown[i];
         }
 

@@ -22,6 +22,17 @@ public static class Holds
     public static List<ActiveHold> Active(IReadOnlyList<PlannedNote> notes, int nextNote, double now)
     {
         var result = new List<ActiveHold>();
+        Active(notes, nextNote, now, new DictionaryLanes(notes), result);
+        return result;
+    }
+
+    /// <summary>
+    /// 同上，结果放进 into（先清空），轨道和长按时长从 lanes 取：打歌时每帧都要算，复用列表、按下标读数组，不在每帧新建列表、
+    /// 不遍历 SortedDictionary（它的枚举器每次都在里面新建一个栈），2026-12-14 验收。
+    /// </summary>
+    public static void Active(IReadOnlyList<PlannedNote> notes, int nextNote, double now, INoteLanes lanes, List<ActiveHold> into)
+    {
+        into.Clear();
         for (var i = Math.Min(nextNote, notes.Count) - 1; i >= 0; i--)
         {
             var note = notes[i];
@@ -30,17 +41,55 @@ public static class Holds
                 break;
             }
 
-            foreach (var kv in note.Lanes)
+            var count = lanes.LanesOf(i, out var lane, out var hold);
+            for (var k = 0; k < count; k++)
             {
-                var end = note.Time + kv.Value;
-                if (kv.Value > 0 && now < end)
+                var end = note.Time + hold[k];
+                if (hold[k] > 0 && now < end)
                 {
-                    var progress = Math.Max(0, Math.Min(1, (now - note.Time) / kv.Value));
-                    result.Add(new ActiveHold(note, kv.Key, end - now, progress));
+                    var progress = Math.Max(0, Math.Min(1, (now - note.Time) / hold[k]));
+                    into.Add(new ActiveHold(note, lane[k], end - now, progress));
                 }
             }
         }
-
-        return result;
     }
+
+    /// <summary>直接读每个音符的 <see cref="PlannedNote.Lanes"/>（会分配，只给不在乎的地方用）。</summary>
+    private sealed class DictionaryLanes : INoteLanes
+    {
+        private readonly IReadOnlyList<PlannedNote> _notes;
+        private int[] _lane = Array.Empty<int>();
+        private double[] _hold = Array.Empty<double>();
+
+        public DictionaryLanes(IReadOnlyList<PlannedNote> notes) => _notes = notes;
+
+        public int LanesOf(int index, out int[] lanes, out double[] holds)
+        {
+            var map = _notes[index].Lanes;
+            if (_lane.Length < map.Count)
+            {
+                _lane = new int[map.Count];
+                _hold = new double[map.Count];
+            }
+
+            var k = 0;
+            foreach (var kv in map)
+            {
+                _lane[k] = kv.Key;
+                _hold[k] = kv.Value;
+                k++;
+            }
+
+            lanes = _lane;
+            holds = _hold;
+            return k;
+        }
+    }
+}
+
+/// <summary>按音符下标取它的轨道和各自的长按时长（轨道从小到大），给每帧都要读的地方用数组代替 SortedDictionary。</summary>
+public interface INoteLanes
+{
+    /// <summary>第 index 个音符有几条轨道；lanes、holds 的前这么多项是轨道和长按时长（数组可能更长，后面的不算）。</summary>
+    int LanesOf(int index, out int[] lanes, out double[] holds);
 }

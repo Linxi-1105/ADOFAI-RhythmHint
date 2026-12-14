@@ -46,11 +46,6 @@ internal static partial class AutoShot
     private static int _introOnDisk;
     private static int _guideOnDisk;
 
-    // 手序编辑器进度文件夹（文档\RhythmHint\EditorProgress）开始时的内容：结束前还原（打开关卡会写最近编辑、关卡统计和草稿）
-    private const long ProgressLimit = 64L * 1024 * 1024;
-    private static string _progressDir = string.Empty;
-    private static Dictionary<string, byte[]>? _progress;
-
     /// <summary>正在自动截图：设置不落盘（见 <see cref="Settings.Save"/>）。</summary>
     public static bool Active { get; private set; }
 
@@ -82,6 +77,7 @@ internal static partial class AutoShot
             _runLog = Path.Combine(_runDir, "run.log");
             Logger.Log($"开始：脚本 {script}，命令行 {string.Join(" ", args)}");
             MuteGame();
+            PatchPlay();
 
             var refocusAt = IndexOf(args, RefocusArg);
             var refocus = refocusAt >= 0 && refocusAt + 1 < args.Length && long.TryParse(args[refocusAt + 1], out var hwnd) ? hwnd : 0;
@@ -106,7 +102,7 @@ internal static partial class AutoShot
         try
         {
             PinSettings();
-            SnapshotProgress();
+            SnapshotFolders();
             ReadScript(script);
         }
         catch (Exception ex)
@@ -226,105 +222,6 @@ internal static partial class AutoShot
         Checks["introVersionOnDisk"] = _introOnDisk;
         Checks["guideVersionOnDisk"] = _guideOnDisk;
         Logger.Log($"设置不落盘；内存里引导动画版本 {_introOnDisk} → {s.IntroVersion}、设置向导版本 {_guideOnDisk} → {s.GuideVersion}（不写进设置文件）");
-    }
-
-    // ---------- 手序编辑器的进度文件夹 ----------
-
-    private static void SnapshotProgress()
-    {
-        try
-        {
-            _progressDir = EditSession.ProgressFolder;
-            var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-            long total = 0;
-            if (Directory.Exists(_progressDir))
-            {
-                foreach (var file in Directory.GetFiles(_progressDir, "*", SearchOption.AllDirectories))
-                {
-                    var bytes = File.ReadAllBytes(file);
-                    total += bytes.Length;
-                    if (total > ProgressLimit)
-                    {
-                        Logger.Warning($"编辑器进度文件夹超过 {ProgressLimit / 1048576} MB，不做快照，结束时不还原：{_progressDir}");
-                        return;
-                    }
-
-                    files[file] = bytes;
-                }
-            }
-
-            _progress = files;
-            Logger.Log($"编辑器进度文件夹快照：{files.Count} 个文件（{total / 1024} KB），结束前还原：{_progressDir}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Warning($"编辑器进度文件夹读不了，结束时不还原：{ex.Message}");
-        }
-    }
-
-    /// <summary>进度文件夹改回开始时的样子：这次新建的删掉，改过的写回原内容，删掉的放回去。</summary>
-    private static void RestoreProgress()
-    {
-        if (_progress == null)
-        {
-            return;
-        }
-
-        int added = 0, changed = 0, removed = 0;
-        try
-        {
-            if (Directory.Exists(_progressDir))
-            {
-                foreach (var file in Directory.GetFiles(_progressDir, "*", SearchOption.AllDirectories))
-                {
-                    if (!_progress.TryGetValue(file, out var original))
-                    {
-                        File.Delete(file);
-                        added++;
-                    }
-                    else if (!SameBytes(File.ReadAllBytes(file), original))
-                    {
-                        File.WriteAllBytes(file, original);
-                        changed++;
-                    }
-                }
-            }
-
-            foreach (var pair in _progress)
-            {
-                if (!File.Exists(pair.Key))
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(pair.Key)!);
-                    File.WriteAllBytes(pair.Key, pair.Value);
-                    removed++;
-                }
-            }
-
-            Checks["editorProgressRestored"] = new JObject { ["added"] = added, ["changed"] = changed, ["removed"] = removed };
-            Logger.Log($"编辑器进度文件夹已还原：删掉这次新建的 {added} 个，写回改过的 {changed} 个，放回删掉的 {removed} 个");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Error($"编辑器进度文件夹还原失败：{ex.Message}");
-        }
-    }
-
-    private static bool SameBytes(byte[] a, byte[] b)
-    {
-        if (a.Length != b.Length)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < a.Length; i++)
-        {
-            if (a[i] != b[i])
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     // ---------- 状态文件 ----------
@@ -462,9 +359,15 @@ internal static partial class AutoShot
         // scrController.UpdateListenerVolume()：游戏每帧在 LateUpdate 里按自己的音量（scrController.volume）设 AudioListener.volume。
         // 非补不可：Mod 在 Update 里设 0 没用，游戏的 LateUpdate 在后面又设回去，混音用的是游戏设的值（2026-12-14 第一次实测：每帧都被改回 0.18）。
         // 只在自动截图时装；自动截图结束时直接结束进程，不用卸
-        _harmony = new Harmony("rhythmhint.autoshot");
-        _harmony.Patch(target, prefix: new HarmonyMethod(typeof(AutoShot).GetMethod(nameof(SkipListenerVolume), BindingFlags.Static | BindingFlags.NonPublic)));
+        Patcher().Patch(target, prefix: Hook(nameof(SkipListenerVolume)));
     }
+
+    /// <summary>自动截图自己的 Harmony（静音、游戏存档、替玩家开始一局这几个补丁），第一次用时建。</summary>
+    private static Harmony Patcher() => _harmony ??= new Harmony("rhythmhint.autoshot");
+
+    /// <summary>本类里的私有静态方法做补丁。</summary>
+    private static HarmonyMethod Hook(string name) =>
+        new(typeof(AutoShot).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic) ?? throw new MissingMethodException(nameof(AutoShot), name));
 
     /// <summary>补丁：不让游戏按它的音量设 AudioListener.volume，一直保持 0。</summary>
     private static bool SkipListenerVolume()
@@ -547,11 +450,20 @@ internal static partial class AutoShot
         // 下面每一段出什么错都要接着往下走：最后一定要结束进程（不然游戏留在后台，启动脚本只能等超时再强制结束，那样就不还原了）
         try
         {
-            RestoreProgress();
+            EndPlay();
         }
         catch (Exception ex)
         {
-            Logger.Error($"还原编辑器进度文件夹时出错：{ex.GetType().Name}: {ex.Message}");
+            Logger.Error($"关掉自动播放时出错：{ex.GetType().Name}: {ex.Message}");
+        }
+
+        try
+        {
+            RestoreFolders();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"还原文件夹时出错：{ex.GetType().Name}: {ex.Message}");
         }
 
         try
@@ -569,10 +481,11 @@ internal static partial class AutoShot
             Checks["mutedFrames"] = _mutedFrames;
             Checks["volumeResets"] = _volumeResets;
             Checks["settingsSaveBlocked"] = _blockedSaves;
+            Checks["gameSavesBlocked"] = _blockedGameSaves;
             Checks["introVersionMemory"] = Main.Settings.IntroVersion;
             Checks["guideVersionMemory"] = Main.Settings.GuideVersion;
             WindowChecks();
-            Logger.Log($"静音：检查了 {_mutedFrames} 帧，AudioListener.volume 被改回 {_volumeResets} 次；拦下设置保存 {_blockedSaves} 次");
+            Logger.Log($"静音：检查了 {_mutedFrames} 帧，AudioListener.volume 被改回 {_volumeResets} 次；拦下设置保存 {_blockedSaves} 次、游戏存档 {_blockedGameSaves} 次");
             Logger.Log($"结束（{_state}），截图 {Shots.Count} 张，直接结束进程");
             WriteStatus();
             FlushUmmLog();

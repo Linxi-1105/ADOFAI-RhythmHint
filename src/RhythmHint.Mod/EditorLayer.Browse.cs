@@ -18,6 +18,7 @@ namespace RhythmHint;
 internal sealed partial class EditorLayer
 {
     private const string PathField = "rh-ed-path";
+    private bool _browseSubmit;   // 地址栏里按了 Enter（Update 里认出来，界面里跳转）
     private const float BrowseRow = 46;
     private const int BrowseLimit = 600;   // 一个文件夹最多列多少项（再多的不列，免得卡）
 
@@ -64,18 +65,31 @@ internal sealed partial class EditorLayer
 
     private void CloseBrowser() => _browsing = false;
 
-    /// <summary>文档里的 Worlds 文件夹；没有时为文档。</summary>
+    private static string? _worldsFolder;
+    private static string? _workshopFolder;
+
+    /// <summary>文档里的 Worlds 文件夹；没有时为文档。查一次记住（界面每帧都要，不每帧查硬盘）。</summary>
     private static string WorldsFolder()
     {
-        var worlds = LevelLibrary.WorldsFolder();
-        return worlds.Length > 0 && Directory.Exists(worlds) ? worlds : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (_worldsFolder == null)
+        {
+            var worlds = LevelLibrary.WorldsFolder();
+            _worldsFolder = worlds.Length > 0 && Directory.Exists(worlds) ? worlds : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+
+        return _worldsFolder;
     }
 
-    /// <summary>创意工坊下载的关卡；找不到为空串。</summary>
+    /// <summary>创意工坊下载的关卡；找不到为空串。查一次记住。</summary>
     private static string WorkshopFolder()
     {
-        var workshop = LevelLibrary.WorkshopFolder();
-        return workshop.Length > 0 && Directory.Exists(workshop) ? workshop : string.Empty;
+        if (_workshopFolder == null)
+        {
+            var workshop = LevelLibrary.WorkshopFolder();
+            _workshopFolder = workshop.Length > 0 && Directory.Exists(workshop) ? workshop : string.Empty;
+        }
+
+        return _workshopFolder;
     }
 
     /// <summary>常用文件夹（设置里用 | 隔开）。</summary>
@@ -89,7 +103,18 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>进入一个文件夹（空串是「此电脑」）：列出子文件夹和 .adofai。读不了时留在原处，说明原因。</summary>
+    private System.Threading.Tasks.Task<(string Dir, List<BrowseItem>? Items, string Error)>? _browseLoad;
+
+    /// <summary>
+    /// 进入一个文件夹（空串是「此电脑」）：列出子文件夹和 .adofai。读硬盘（列文件夹、看每个子文件夹里有没有关卡、问各个盘准备好没有）在后台线程做，
+    /// 读好了在界面里换上（<see cref="PollBrowse"/>）；读不了时留在原处，说明原因。2026-12-14 主会话审查：原来在主线程上逐个读，进大文件夹会卡。
+    /// </summary>
     private void Navigate(string dir)
+    {
+        _browseLoad = System.Threading.Tasks.Task.Run(() => List(dir));
+    }
+
+    private static (string Dir, List<BrowseItem>? Items, string Error) List(string dir)
     {
         var items = new List<BrowseItem>();
         try
@@ -127,7 +152,25 @@ internal sealed partial class EditorLayer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _browseError = Lang.T("无法打开此文件夹：{0}", ex.Message);
+            return (dir, null, ex.Message);
+        }
+
+        return (dir, items, string.Empty);
+    }
+
+    /// <summary>后台读好的文件夹内容换上（界面每次画之前调用）。</summary>
+    private void PollBrowse()
+    {
+        if (_browseLoad is not { IsCompleted: true } load)
+        {
+            return;
+        }
+
+        _browseLoad = null;
+        var (dir, items, error) = load.Result;
+        if (items == null)
+        {
+            _browseError = Lang.T("无法打开此文件夹：{0}", error);
             _browseText = _browseDir;
             return;
         }
@@ -191,6 +234,7 @@ internal sealed partial class EditorLayer
     /// <summary>浏览面板：背后压暗，面板由略小、由淡到实地出现；列表一行行进来。</summary>
     private void DrawBrowser(Rect whole)
     {
+        PollBrowse();
         var p = Settle(Phase(_browseAt, 0, 0.3f));
         var saved = Alpha;
         Alpha = saved * p;
@@ -233,10 +277,10 @@ internal sealed partial class EditorLayer
                 _browseText = typed;
             }
 
-            var enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
-                && GUI.GetNameOfFocusedControl() == PathField;
+            var enter = _browseSubmit && Event.current.type == EventType.Repaint;
             if (_ui.Button("bgo", new Rect(field.xMax + 10, bar, gw, 40), go, null, ButtonKind.Normal) || enter)
             {
+                _browseSubmit = false;
                 GUIUtility.keyboardControl = 0;
                 Navigate(_browseText.Trim().Trim('"'));
             }
@@ -434,7 +478,7 @@ internal sealed partial class EditorLayer
         }
 
         var common = CommonFolders();
-        var already = common.Any(f => string.Equals(Path.GetFullPath(f), _browseDir, StringComparison.OrdinalIgnoreCase));
+        var already = common.Any(f => string.Equals(f.TrimEnd('\\', '/'), _browseDir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)); // 不每帧问硬盘
         var label = already ? Lang.T("已在常用文件夹中") : Lang.T("加入常用文件夹");
         var aw = Ui.ButtonWidth(label, "plus");
         if (_ui.Button("badd", new Rect(r.x, r.y, aw, r.height), label, already ? "check" : "plus", ButtonKind.Normal) && !already)

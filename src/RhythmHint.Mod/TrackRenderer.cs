@@ -52,6 +52,7 @@ internal sealed class TrackRenderer : IDisposable
             _cb.Clear();
             _cb.SetRenderTarget(_rt);
             _cb.ClearRenderTarget(true, true, scene.Background);
+            BackgroundImage(scene, w, h);
             var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 10));
             _cb.SetViewProjectionMatrices(view, Matrix4x4.Ortho(-halfW, halfW, -halfH, halfH, 0.1f, 100f));
 
@@ -72,6 +73,26 @@ internal sealed class TrackRenderer : IDisposable
             Broken = true;
             Main.Mod.Logger.Warning($"手序编辑器：轨道预览画不出游戏的砖块，改用简化画法：{ex.Message}");
         }
+    }
+
+    /// <summary>关卡的背景图：铺满画面（按比例放大到盖住，多的裁掉），乘上背景图颜色；不跟镜头动（游戏里多数关卡的背景也固定在屏幕上）。</summary>
+    private void BackgroundImage(TrackScene scene, int w, int h)
+    {
+        if (scene.BackgroundImage is not { } image)
+        {
+            return;
+        }
+
+        EnsurePlain();
+        var imageAspect = (float)image.width / Mathf.Max(1, image.height);
+        var aspect = (float)w / Mathf.Max(1, h);
+        var sx = imageAspect > aspect ? imageAspect / aspect : 1;
+        var sy = imageAspect > aspect ? 1 : aspect / imageAspect;
+        _cb.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.identity);
+        _props.Clear();
+        _props.SetTexture(MainTexId, image);
+        _props.SetColor(ColorId, scene.BackgroundTint);
+        _cb.DrawMesh(_quad!, Matrix4x4.Scale(new Vector3(2 * sx, 2 * sy, 1)), _plain!, 0, 0, _props);
     }
 
     private void Floor(TrackScene scene, int i, double t)

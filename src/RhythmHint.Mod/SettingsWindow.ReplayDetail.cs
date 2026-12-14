@@ -80,14 +80,14 @@ internal sealed partial class SettingsWindow
         }
 
         var appear = Motion.Animate("replay:detail:in", 1, Motion.Page);
-        var grow = Motion.Animate("replay:detail:grow", 1, Motion.Page);
+        var grow = Motion.Animate("replay:detail:grow", 1, Motion.Count);
         var x = r.x + 16;
         var w = r.width - 32;
         var buttons = DetailActions(new Rect(x, r.y, w, r.height - 14), run, overlay);
 
         var saved = Alpha;
         Alpha *= appear;
-        var y = r.y + 16 + ((1 - appear) * 8);
+        var y = r.y + 16 + Motion.Move((1 - appear) * 8);
         var result = EndText(run);
         var resultH = Mathf.Min(WrappedHeight(result, 18, w), 50);
         Label(new Rect(x, y, w, resultH), result, 18, ResultColor(run), bold: true, wrap: true, anchor: TextAnchor.UpperLeft);
@@ -156,7 +156,7 @@ internal sealed partial class SettingsWindow
     /// <summary>四格数字：准确率、进度、歌曲时间（结束时 / 全长）、倍速。换一局时准确率和进度从 0 数上去（grow）。</summary>
     private static void DetailStats(Rect r, ReplaySummary run, float grow)
     {
-        var count = grow * grow * (3 - (2 * grow));
+        var count = Motion.Reduced ? 1 : grow; // 弹簧预设「数字滚动」；精简动效时不数，直接显示（2026-12-14 验收）
         var song = run.SongLength > 0 ? Clock(run.EndT) + " / " + Clock(run.SongLength) : Clock(run.EndT);
         var stats = new[]
         {
@@ -244,7 +244,7 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        var kept = Motion.Animate("replay:keep:" + run.Path, run.Keep ? 1 : 0, Motion.Feedback);
+        var kept = Motion.Animate(Name("replay:keep:", run.Path), run.Keep ? 1 : 0, Motion.Feedback);
         if (kept > 0.01f)
         {
             Fill(keep, With(_ui.Hue, 0.1f * kept), 8);

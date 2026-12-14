@@ -26,6 +26,9 @@ internal sealed partial class EditorLayer
     private string _saveName = string.Empty;
     private string _saveError = string.Empty;
 
+    /// <summary>手序作者存进文件前的样子：去掉富文本标签和两头的空白（抽屉、保存对话框里填的都按它存）。</summary>
+    private static string CleanAuthor(string author) => CustomFingering.PlainText(author).Trim();
+
     /// <summary>保存（保存按钮、Ctrl S）：先弹对话框填作者和说明。</summary>
     private void Save(EditSession s)
     {
@@ -50,7 +53,7 @@ internal sealed partial class EditorLayer
     {
         var tab = s.Tab;
         var doc = tab.Doc;
-        var author = _saveAuthor.Trim();
+        var author = CleanAuthor(_saveAuthor);
         if (author != doc.Author || _saveComment != doc.Comment)
         {
             doc.Author = author;
@@ -72,7 +75,7 @@ internal sealed partial class EditorLayer
     /// <summary>按作者框里现在的名字算将保存成的文件名（作者变了才重算）。</summary>
     private void RefreshSaveName(EditSession s)
     {
-        var author = _saveAuthor.Trim();
+        var author = CleanAuthor(_saveAuthor);
         if (author == _saveNameFor)
         {
             return;
@@ -133,7 +136,7 @@ internal sealed partial class EditorLayer
             y += 46 + 22;
 
             Label(new Rect(x, y, iw, 20), Lang.T("说明"), 13, Text2);
-            Label(new Rect(x + 40, y, iw - 40, 20), Lang.T("可不填，例如适用的键位习惯、参考的视频，或尚未改完的段落。"), 12, Text3);
+            Label(new Rect(x + 40, y, iw - 40, 20), Lang.T("可不填，例如适用的键位习惯、参考的视频，或尚待调整的段落。"), 12, Text3);
             y += 26;
             _saveComment = Area(SaveCommentField, new Rect(x, y, iw, 150), _saveComment);
             y += 150 + 20;
@@ -147,7 +150,7 @@ internal sealed partial class EditorLayer
             }
             else if (!string.Equals(_saveName, doc.FileName, StringComparison.OrdinalIgnoreCase))
             {
-                Label(new Rect(x, y, iw, 40), Lang.T("文件夹中已有其他作者的同名手序，本次将另存为新文件，不会覆盖原文件。"), 12, Gold, wrap: true, anchor: TextAnchor.UpperLeft);
+                Label(new Rect(x, y, iw, 40), Lang.T("文件夹中已有同名的其他手序（其他谱面、其他键数或其他作者），本次将另存为新文件，不会覆盖原文件。"), 12, Gold, wrap: true, anchor: TextAnchor.UpperLeft);
             }
 
             // 按钮：取消（Esc）、保存（Enter）

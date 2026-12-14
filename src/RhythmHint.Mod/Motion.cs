@@ -176,19 +176,6 @@ internal static class Motion
     public static float Progress(string id, float seconds) =>
         Starts.TryGetValue(id, out var at) ? Mathf.Clamp01((Now - at) / Mathf.Max(0.001f, seconds)) : 1;
 
-    // ---------- 旧写法（手序编辑器还在用，编辑器换成预设后删掉） ----------
-
-    /// <summary>
-    /// 旧写法：按「多少秒」挑一个预设（≤ 0.16 秒小反馈，≤ 0.32 秒换页展开，更长的面板移动）。
-    /// 原来是每帧按固定比例逼近（指数逼近），2026-12-14 用户要求全部换成苹果式弹簧，这里只做映射，新代码直接用 <see cref="Animate"/> 和预设。
-    /// </summary>
-    public static float Ease(string id, float target, float duration = 0.16f) =>
-        Animate(id, target, duration <= 0.16f ? Feedback : duration <= 0.32f ? Page : Panel);
-
-    /// <summary>旧写法：频率、阻尼比的弹簧，换算成同样的物理量（d = 0.6 / frequency，b = 1 − damping）。新代码用 <see cref="Animate"/> 和预设。</summary>
-    public static float Spring(string id, float target, float frequency = 3.4f, float damping = 0.68f) =>
-        Animate(id, target, new SpringSpec(0.6f / Mathf.Max(0.01f, frequency), 1 - damping));
-
     // ---------- 状态 ----------
 
     /// <summary>直接设成某个值（之后从这里开始动），比如换页时把内容的透明度设回 0。</summary>
@@ -202,11 +189,35 @@ internal static class Motion
     /// <summary>忘掉一个动画值：下次用到时直接等于目标，不从旧值动过去（后台预排页面以后，导航选中条不该从预排的页滑回来）。</summary>
     public static void Forget(string id) => Tracks.Remove(id);
 
+    /// <summary>忘掉名字不以 keep 里任何一个开头的动画值（后台预排完设置窗口各页后用：留下的选中条、色晕不该在第一次打开时从预排的页动回来）。</summary>
+    public static void ForgetAllExcept(params string[] keep)
+    {
+        foreach (var key in Tracks.Keys)
+        {
+            if (!System.Array.Exists(keep, k => key.StartsWith(k, System.StringComparison.Ordinal)))
+            {
+                Stale.Add(key);
+            }
+        }
+
+        foreach (var key in Stale)
+        {
+            Tracks.Remove(key);
+        }
+
+        Stale.Clear();
+    }
+
     private static Track Get(string id, float initial, out float dt)
     {
         var frame = Time.frameCount;
         if (!Tracks.TryGetValue(id, out var t))
         {
+            if (Tracks.Count >= 4096)
+            {
+                Prune(frame);
+            }
+
             t = new Track { Value = initial, Frame = frame };
             Tracks[id] = t;
             dt = 0;
@@ -217,6 +228,27 @@ internal static class Motion
         dt = frame == t.Frame ? 0 : Mathf.Min(Time.unscaledDeltaTime, MaxFrame);
         t.Frame = frame;
         return t;
+    }
+
+    private static readonly List<string> Stale = new();
+
+    /// <summary>动画值太多时清掉 600 帧（约 10 秒）没用过的：名字按内容拼的动画值（列表行、回放局）只增不减，开得久了会越积越多（2026-12-14 验收）。</summary>
+    private static void Prune(int frame)
+    {
+        foreach (var pair in Tracks)
+        {
+            if (frame - pair.Value.Frame > 600)
+            {
+                Stale.Add(pair.Key);
+            }
+        }
+
+        foreach (var key in Stale)
+        {
+            Tracks.Remove(key);
+        }
+
+        Stale.Clear();
     }
 
     private sealed class Track

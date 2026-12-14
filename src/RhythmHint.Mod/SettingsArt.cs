@@ -602,33 +602,47 @@ internal static class SettingsArt
         Painter.Alpha = saved;
     }
 
+    private static readonly Dictionary<string, string[]> ScreenKeys = new(); // 每张屏幕示意图的动画名（按 id 预先拼好）
+
     /// <summary>
     /// 屏幕示意图（外观页「位置」）：按 1920×1080 的比例缩小画整个屏幕，四轨面板、太鼓条、BPM 框都照游戏里的样子，
     /// 跟着设置走（左中右、上下、显示哪些、音符样式、键位）；换边时滑过去，自适应画幅开着时游戏画面（两颗星球）让到剩下的区域
-    /// （面板在中间时不让，盖在画面上）。
+    /// （面板在中间时不让，盖在画面上）。id 区分同一帧里画的几张（向导一排三张卡片各画一张、各有一套动画值；
+    /// 原来动画名写死，三张共用一套弹簧，画成一样，2026-12-14 验收）。
     /// </summary>
-    public static void ScreenLayout(Rect r, Settings s)
+    public static void ScreenLayout(Rect r, Settings s, string id = "scr")
     {
+        if (!ScreenKeys.TryGetValue(id, out var n))
+        {
+            n = new[] { "panelW", "lanes", "strip", "right", "center", "by", "lt", "lh", "g" };
+            for (var i = 0; i < n.Length; i++)
+            {
+                n[i] = "art:" + id + ":" + n[i];
+            }
+
+            ScreenKeys[id] = n;
+        }
+
         var k = r.width / 1920f;
         var keys = DemoPlayer.DemoKeys(s);
-        var panelW = Motion.Animate("art:scr:panelW", OverlayLayout.LaneBase(keys) * keys * k, Motion.Feedback);
+        var panelW = Motion.Animate(n[0], OverlayLayout.LaneBase(keys) * keys * k, Motion.Feedback);
         var stripH = 128 * k;
         var top = s.ShowTaiko || s.ShowBpm;
-        var lanesA = Motion.Animate("art:scr:lanes", s.ShowLanes ? 1 : 0, Motion.Feedback);
-        var stripA = Motion.Animate("art:scr:strip", top ? 1 : 0, Motion.Feedback);
-        var right = Motion.Animate("art:scr:right", !s.LanesInCenter && s.LanesOnRight ? 1 : 0, Motion.Page);
-        var center = Motion.Animate("art:scr:center", s.LanesInCenter ? 1 : 0, Motion.Page);
+        var lanesA = Motion.Animate(n[1], s.ShowLanes ? 1 : 0, Motion.Feedback);
+        var stripA = Motion.Animate(n[2], top ? 1 : 0, Motion.Feedback);
+        var right = Motion.Animate(n[3], !s.LanesInCenter && s.LanesOnRight ? 1 : 0, Motion.Page);
+        var center = Motion.Animate(n[4], s.LanesInCenter ? 1 : 0, Motion.Page);
         var leftW = 1 - right - center;
         var lx = (right + (center / 2)) * (r.width - panelW);
         var boxX = s.ShowTaiko ? right * (r.width - panelW) : lx; // 太鼓条开着时 BPM 框在面板那一侧，面板在中间时放左边
-        var by = Motion.Animate("art:scr:by", s.TaikoAtBottom ? r.height - stripH : 0, Motion.Page);
-        var lanesTop = Motion.Animate("art:scr:lt", s.TaikoAtBottom || !top ? 0 : stripH, Motion.Page);
-        var lanesH = Motion.Animate("art:scr:lh", top ? r.height - stripH : r.height, Motion.Page);
+        var by = Motion.Animate(n[5], s.TaikoAtBottom ? r.height - stripH : 0, Motion.Page);
+        var lanesTop = Motion.Animate(n[6], s.TaikoAtBottom || !top ? 0 : stripH, Motion.Page);
+        var lanesH = Motion.Animate(n[7], top ? r.height - stripH : r.height, Motion.Page);
 
         // 游戏画面：自适应画幅时缩到面板以外的区域
         Fill(r, Scene, 8);
         Glow(new Rect(r.x + (r.width * 0.15f), r.y - (r.height * 0.2f), r.width * 0.85f, r.height * 1.3f), With(new Color(0.45f, 0.3f, 0.75f), 0.25f));
-        var shrink = Motion.Animate("art:scr:g", s.ShrinkGameView ? 1 : 0, Motion.Feedback);
+        var shrink = Motion.Animate(n[8], s.ShrinkGameView ? 1 : 0, Motion.Feedback);
         var freeX = panelW * lanesA * leftW * shrink;
         var freeW = r.width - (panelW * lanesA * (leftW + right) * shrink);
         var freeY = (s.TaikoAtBottom ? 0 : stripH * stripA) * shrink;

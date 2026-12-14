@@ -39,8 +39,8 @@ internal sealed partial class SettingsWindow
         var saved = Alpha;
         Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir);
-        _ui.Scope = _category + ":";
-        var scrollId = "detail:" + _category;
+        var (scope, scrollId) = DetailName(_category);
+        _ui.Scope = scope;
         // 左右边距 40：一组设置不画卡片以后行的文字缩进 Ui.Pad，滚动区少留这么多，行的文字、组标题和页头大标题左对齐
         _ui.BeginScroll(scrollId, PageArea(body, appear), 40 - Ui.Pad, 10, _pageChanged);
         _pageChanged = false;
@@ -304,7 +304,8 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 可展开卡片的标题行（2026-12-14 用户：「更多设置」不显眼，玩家看不出能点；同一天又说把「展开」按钮去掉，整个换成纯圆角卡片）：
-    /// 左边一个这一类颜色的图标圆片、名字、几项的小标签、灰色的一句摘要（写当前值），没有按钮和箭头；点整行任何地方都展开或收起，返回新的状态。
+    /// 左边一个这一类颜色的图标圆片、名字、几项的小标签、灰色的一句摘要（写当前值），最右边一个不带底框的小箭头（<see cref="FoldChevron"/>）；
+    /// 点整行任何地方都展开或收起，返回新的状态。
     /// </summary>
     private bool FoldHeader(string id, string title, string count, string summary, bool open)
     {

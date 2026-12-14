@@ -333,6 +333,8 @@ internal sealed class Overlay : MonoBehaviour
             // 游戏更新后接口变了之类的意外：记一次完整日志后停用叠加层，避免每帧刷屏、拖慢游戏
             NativePacing.Stop();
             _failed = true;
+            _window.Abort(); // 设置窗口之后不再画：关掉并复位挡键、录键，免得游戏一直收不到按键（2026-12-14 验收）
+            Intro.Abort();
             _demo.Stop();
             _viewport.Restore();
             _shield.Cover(null);
@@ -408,7 +410,8 @@ internal sealed class Overlay : MonoBehaviour
 
         try
         {
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking && !EditorLayer.Covering && !LoadingScreen.Active) // 引导动画、手序编辑器、加载界面盖着时 F8 不开设置窗口
+            // 引导动画、手序编辑器、加载界面盖着时 F8 不开设置窗口；正在录键时按下的是要录的键，不关窗口（2026-12-14 验收）
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking && !EditorLayer.Covering && !LoadingScreen.Active && !_window.RecordingKey)
             {
                 _window.Toggle();
             }

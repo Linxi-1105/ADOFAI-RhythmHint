@@ -23,6 +23,12 @@ internal sealed class EditTab
     /// <summary>打开时自动套上的进度（顶上提示里可以放弃）；放弃或之后保存了为 null。</summary>
     public DraftRestore? Restored { get; set; }
 
+    /// <summary>
+    /// 硬盘上有一份对不上的旧进度、玩家还没选恢复或放弃（「发现未保存的编辑进度」弹窗按 Esc 关掉、或没选就离开）：这时不写这份进度，
+    /// 免得旧进度被新改动覆盖（2026-12-14 主会话审查：按 Esc 关掉后改一处，约 1.5 秒后旧进度就没了）。选了以后才恢复写。
+    /// </summary>
+    public bool HoldDraft { get; set; }
+
     /// <summary>选中的音符（按时间排）。</summary>
     public SortedSet<int> Selected { get; } = new();
 
@@ -287,7 +293,7 @@ internal sealed class EditSession
         var settings = Main.Settings;
         var plans = new LevelPlans(snapshot.Hits, settings.ToFingering(levelBeat: snapshot.LevelBeat), GameReader.ReadPath(level, snapshot.Hits));
         // 建好后由调用方 Switch 到这一关显示的键数（Switch 的返回值里有要不要接上进度）
-        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info), TrackScene.Read(level));
+        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info), TrackScene.Read(level, levelPath));
     }
 
     /// <summary>换到 keys 键的那一份（没建过就现建，并按进度存档接上上次没保存的修改）。返回这次要不要问玩家接不接上进度。</summary>
@@ -359,7 +365,7 @@ internal sealed class EditSession
         var now = Time.unscaledTime;
         foreach (var tab in _tabs.Values)
         {
-            if (!tab.DraftPending || (!force && now - tab.ChangedAt < 1.5f))
+            if (!tab.DraftPending || tab.HoldDraft || (!force && now - tab.ChangedAt < 1.5f))
             {
                 continue;
             }
@@ -387,7 +393,22 @@ internal sealed class EditSession
     }
 
     /// <summary>有没有没保存的修改（任何一种键数）。</summary>
-    public bool Dirty => _tabs.Values.Any(t => t.History.Dirty || t.Doc.MetaDirty);
+    public bool Dirty
+    {
+        get
+        {
+            // 曲库每画一张卡片都问一次：不用 LINQ，免得每次新建委托
+            foreach (var t in _tabs.Values)
+            {
+                if (t.History.Dirty || t.Doc.MetaDirty)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>这一种键数改了文档（键位、作者、说明、文件名）：之后写进度。</summary>
     public void Touched(EditTab tab)

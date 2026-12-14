@@ -9,7 +9,7 @@ namespace RhythmHint;
 /// 设置向导（2026-12-08 用户：新版本之后第一次打开的玩家先过一遍设置，一页设置完点下一页，带着把最基础的配置好）。
 /// 八步：语言、提示内容、外观、按键、惯用手、下落速度、画面偏移、完成。选项卡片和设置窗口里的一样（带插图、选中打勾）；
 /// 每一步默认选中的就是玩家现在用的，一路点下一步等于全部保留。改了马上生效，速度、偏移两步让后方的下落面板一直闪着描边。
-/// 走完、跳过或中途关掉都记进 <see cref="Settings.GuideVersion"/>，以后不再自动弹；标题栏的「设置向导」、通用里的「重新运行」可以再走一遍。
+/// 走完、跳过或中途关掉都记进 <see cref="Settings.GuideVersion"/>，以后不再自动弹；通用页「帮助」里的「重新运行」可以再走一遍（标题栏原来的「设置向导」按钮已挪进通用页）。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -86,9 +86,10 @@ internal sealed partial class SettingsWindow
         var saved = Alpha;
         Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir == 0 ? 1 : _slideDir); // 同设置窗口换页：一块一块错开出现，顺着上一步、下一步的方向滑进来
-        _ui.Scope = "wiz" + _wizard + ":";
+        var (scope, scrollId) = WizardName(_wizard);
+        _ui.Scope = scope;
         content.x += Motion.Move(10 * _slideDir * (1 - Motion.SpringEase(appear)));
-        _ui.BeginScroll("wiz" + _wizard, content, 110, 6, _wizardChanged || _pageChanged);
+        _ui.BeginScroll(scrollId, content, 110, 6, _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
         switch (_wizard)
@@ -288,9 +289,9 @@ internal sealed partial class SettingsWindow
         var c = ArtSettings(_artC, s, false, true, side);
         var picked = Options("hints", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("下落面板与太鼓条"), Lang.T("默认"), Lang.T("两种提示同时显示，适合大多数玩家。"), r => SettingsArt.ScreenLayout(r, a), s.ShowLanes && s.ShowTaiko),
-            (Lang.T("仅下落面板"), null, Lang.T("只显示按轨道下落的音符。"), r => SettingsArt.ScreenLayout(r, b), s.ShowLanes && !s.ShowTaiko),
-            (Lang.T("仅太鼓条"), null, Lang.T("只显示横向滚动的音符，遮挡画面最少。"), r => SettingsArt.ScreenLayout(r, c), !s.ShowLanes && s.ShowTaiko),
+            (Lang.T("下落面板与太鼓条"), Lang.T("默认"), Lang.T("两种提示同时显示，适合大多数玩家。"), r => SettingsArt.ScreenLayout(r, a, "wa"), s.ShowLanes && s.ShowTaiko),
+            (Lang.T("仅下落面板"), null, Lang.T("只显示按轨道下落的音符。"), r => SettingsArt.ScreenLayout(r, b, "wb"), s.ShowLanes && !s.ShowTaiko),
+            (Lang.T("仅太鼓条"), null, Lang.T("只显示横向滚动的音符，遮挡画面最少。"), r => SettingsArt.ScreenLayout(r, c, "wc"), !s.ShowLanes && s.ShowTaiko),
         }, 132, 0);
         if (picked >= 0)
         {
@@ -325,9 +326,9 @@ internal sealed partial class SettingsWindow
         var side = Side(s);
         var picked = Options("wpos", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("左边"), Lang.T("默认"), Lang.T("面板位于屏幕左侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, a), side == 0),
-            (Lang.T("中间"), null, Lang.T("面板位于屏幕中间，覆盖在游戏画面上方。"), r => SettingsArt.ScreenLayout(r, b), side == 1),
-            (Lang.T("右边"), null, Lang.T("面板位于屏幕右侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, c), side == 2),
+            (Lang.T("左边"), Lang.T("默认"), Lang.T("面板位于屏幕左侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, a, "wa"), side == 0),
+            (Lang.T("中间"), null, Lang.T("面板位于屏幕中间，覆盖在游戏画面上方。"), r => SettingsArt.ScreenLayout(r, b, "wb"), side == 1),
+            (Lang.T("右边"), null, Lang.T("面板位于屏幕右侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, c, "wc"), side == 2),
         }, 118, 0);
         if (picked >= 0)
         {
@@ -380,7 +381,10 @@ internal sealed partial class SettingsWindow
         var count = s.AutoKeyCount
             ? Lang.T("每一关使用的键数按估算难度自动选择，可在设置窗口的按键页中修改。")
             : Lang.T("当前固定使用 {0}，可在设置窗口的按键页中改为自动选择。", s.KeyCount + "K");
-        StepTitle(Lang.T("设置按键"), Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入。{0}", count));
+        // 挡游戏按键的补丁没装上时不能直接按键录入，改用屏幕键盘点选：说明按实际情况写（2026-12-14 验收）
+        StepTitle(Lang.T("设置按键"), GameInputBlock.Ready
+            ? Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入。{0}", count)
+            : Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后，在下方的屏幕键盘中点选按键。{0}", count));
         _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));
         _ui.Point = OverlayPart.Keys;
         _keyPicker.DrawAll(_ui, s, "wcaps");

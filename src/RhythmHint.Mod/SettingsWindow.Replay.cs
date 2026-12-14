@@ -40,10 +40,12 @@ internal sealed partial class SettingsWindow
 
     private IReadOnlyList<ReplaySummary> ReplayRuns()
     {
-        if (Time.unscaledTime - _replayRunsAt > 1f)
+        // 每 3 秒才去列一次文件夹（原来每秒；Core 那边按文件夹修改时间缓存，这里先把调用频率降下来，2026-12-14 验收）
+        if (Time.unscaledTime - _replayRunsAt > 3f)
         {
             _replayRuns = ReplayLibrary.List(ReplayRecorder.ReplayFolder, 1000);
             _replayRunsAt = Time.unscaledTime;
+            _shelfSource = null; // 重新读过（或保留、删除过）：分组结果重算一次，哪怕读回来的还是同一个列表（保留是改原来的对象）
         }
 
         return _replayRuns;
@@ -231,17 +233,20 @@ internal sealed partial class SettingsWindow
         _ => Lang.T("中途退出"),
     };
 
+    /// <summary>观看回放的快捷键不能用的键：按键框的键、打开设置和打开编辑器的快捷键。</summary>
+    private static bool ReplayKeyTaken(Settings s, string key) =>
+        LaneKeys.Contains(s, key) || KeyBindings.Same(key, s.SettingsHotkey) || KeyBindings.Same(key, s.EditorHotkey.Trim());
+
     /// <summary>观看刚才这一局的快捷键：点键帽后直接按新键；按键框的键和打开设置窗口的键不能用。录键用不了（补丁没装上）时从几个常用的里选。</summary>
     private void ReplayHotkeyRow(Settings s)
     {
-        var taken = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).Append(s.SettingsHotkey).Append(s.EditorHotkey.Trim()).ToArray();
         if (RecordingReplayKey && _replayKeyRecorder.Poll() is { } pressed)
         {
             if (pressed == KeyRecorder.Cancel)
             {
                 _recordingReplayKey = false;
             }
-            else if (Array.Exists(taken, k => KeyBindings.Same(k, pressed)))
+            else if (ReplayKeyTaken(s, pressed))
             {
                 _replayRefused = pressed;
                 _replayRefusedUntil = Time.unscaledTime + 3f;
@@ -277,7 +282,7 @@ internal sealed partial class SettingsWindow
         foreach (var preset in new[] { "F7", "F6", "F9", "F10" })
         {
             var w = Mathf.Max(52, Measure(preset, 14, Face.Mono, true).x + 22);
-            var blocked = Array.Exists(taken, k => KeyBindings.Same(k, preset));
+            var blocked = ReplayKeyTaken(s, preset);
             var state = KeyBindings.Same(preset, s.ReplayHotkey.Trim()) ? KeyState.Selected : blocked ? KeyState.Blocked : KeyState.Normal;
             if (_ui.Keycap("replay" + preset, new Rect(x, row.y + 2, w, 38), preset, state))
             {
@@ -326,17 +331,17 @@ internal sealed partial class SettingsWindow
         var last = LastRun();
         if (last == null)
         {
-            Label(new Rect(r.x, r.y, r.width, 40), Ellipsize(Lang.T("尚无回放。开启自动保存后，每一局结束时都会保存回放。"), 13, r.width), 13, Text3);
+            FitLabel(new Rect(r.x, r.y, r.width, 40), Lang.T("尚无回放。开启自动保存后，每一局结束时都会保存回放。"), 13, Text3);
         }
         else
         {
             var (title, time, result) = _lastRunText;
             var tw = Measure(time, 12, Face.Mono).x;
-            Label(new Rect(r.x, r.y, r.width - tw - 12, 20), Ellipsize(title, 13, r.width - tw - 12), 13, Text);
+            FitLabel(new Rect(r.x, r.y, r.width - tw - 12, 20), title, 13, Text);
             Label(new Rect(r.xMax - tw, r.y, tw + 2, 20), time, 12, Text3, Face.Mono);
             ProgressBar(new Rect(r.x, r.y + 28, r.width, 6), last, 5);
             var color = last.Won ? Ok : last.Died ? Danger : Text3;
-            Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(result, 12, r.width), 12, Mix(color, Text, 0.4f));
+            FitLabel(new Rect(r.x, r.y + 38, r.width, 20), result, 12, Mix(color, Text, 0.4f));
         }
 
         // 下面两行（2026-12-14 用户截图：原来两个半宽的胶囊，字被截成「自动保…」「观看…」）：名字在左，开关在右，同其他分区。
@@ -344,11 +349,11 @@ internal sealed partial class SettingsWindow
         var y2 = r.yMax - 34;
         var y1 = Mathf.Max(r.y + 62, y2 - 42);
         var sw = new Rect(r.xMax - 46, y1 + 4, 46, 26);
-        Label(new Rect(r.x, y1, r.width - 56, 34), Ellipsize(Lang.T("自动保存回放"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, y1, r.width - 56, 34), Lang.T("自动保存回放"), 14, Text2);
         s.AutoSaveReplays = _ui.SwitchControl("autoSaveReplays", sw, new Rect(r.x, y1, r.width, 34), s.AutoSaveReplays);
 
         var sw2 = new Rect(r.xMax - 46, y2 + 4, 46, 26);
-        Label(new Rect(r.x, y2, r.width - 56, 34), Ellipsize(Lang.T("在结算画面显示观看按钮"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, y2, r.width - 56, 34), Lang.T("在结算画面显示观看按钮"), 14, Text2);
         s.ShowReplayButton = _ui.SwitchControl("showReplayButton", sw2, new Rect(r.x, y2, r.width, 34), s.ShowReplayButton);
     }
 

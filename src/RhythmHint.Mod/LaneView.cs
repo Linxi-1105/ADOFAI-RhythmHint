@@ -124,7 +124,7 @@ internal static partial class LaneView
         var speed = Speed(l, s) * (l.Upward ? -1 : 1);
         var lookAhead = LookAhead(l, s);
 
-        var holds = Holds.Active(f.Notes, f.NextNote, f.Now);
+        var holds = f.ActiveHolds(); // 同一帧只算一次、复用列表（原来每帧新建）
         var opacity = Mathf.Clamp01(s.PanelOpacity); // 按键框、判定圈的底色跟着面板底色（面板放中间时不挡结算画面）
         DrawLaneBackground(l, panel.height); // 轨道一直通到底，接收器、判定圈落在轨道里
         DrawBeats(f, l, hitY, speed, lookAhead);
@@ -321,14 +321,17 @@ internal static partial class LaneView
 
             var color = Painter.NoteColor(note);
             Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡（2026-12-13 用户：原来突然消失）
-            foreach (var kv in note.Lanes)
+            var laneCount = f.LanesOf(i, out var noteLanes, out var noteHolds); // 按下标读，不遍历 SortedDictionary
+            for (var li = 0; li < laneCount; li++)
             {
-                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
-                var x = l.LaneX(kv.Key) + inset;
+                var lane = noteLanes[li];
+                var hold = noteHolds[li];
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, lane) * speed); // 回放中每条轨道按这个键实际按下的时刻
+                var x = l.LaneX(lane) + inset;
                 var w = l.LaneWidth - (inset * 2);
-                if (kv.Value > 0)
+                if (hold > 0)
                 {
-                    var tail = (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed);
+                    var tail = (float)(ReplayLaneGhosts.HoldLength(f, i, lane, hold) * speed);
                     Painter.Rect(Painter.Span(x + (w * 0.25f), y, w * 0.5f, tail), color.WithAlpha(0.6f), 3 * l.Scale);
                 }
 
@@ -366,7 +369,16 @@ internal static partial class LaneView
             var box = new Rect(l.LaneX(i) + inset, hitY - (h / 2), l.LaneWidth - (inset * 2), h);
             var lit = f.KeysDown[i];
             Painter.Rect(box, (lit ? ReceptorFillLit : ReceptorFill).WithAlpha(lit ? Mathf.Max(opacity, 0.7f) : opacity), radius);
-            var held = holds.FindIndex(x => x.Lane == i);
+            var held = -1; // 按下标找，不用带闭包的 FindIndex（每帧每条轨道都新建一个委托）
+            for (var hi = 0; hi < holds.Count; hi++)
+            {
+                if (holds[hi].Lane == i)
+                {
+                    held = hi;
+                    break;
+                }
+            }
+
             if (held >= 0)
             {
                 Painter.Rect(box, Painter.NoteColor(holds[held].Note).WithAlpha(0.55f), radius); // 长按没松开前接收器一直染着
@@ -470,13 +482,16 @@ internal static partial class LaneView
 
             var color = Painter.NoteColor(note);
             Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡
-            foreach (var kv in note.Lanes)
+            var laneCount = f.LanesOf(i, out var noteLanes, out var noteHolds); // 按下标读，不遍历 SortedDictionary
+            for (var li = 0; li < laneCount; li++)
             {
-                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
-                var x = l.LaneCenter(kv.Key);
-                if (kv.Value > 0)
+                var lane = noteLanes[li];
+                var hold = noteHolds[li];
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, lane) * speed); // 回放中每条轨道按这个键实际按下的时刻
+                var x = l.LaneCenter(lane);
+                if (hold > 0)
                 {
-                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed), r, color, BallRim * l.Scale);
+                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, lane, hold) * speed), r, color, BallRim * l.Scale);
                 }
 
                 NoteSprites.Ball(new Vector2(x, y), r, color, BallRim * l.Scale);
@@ -559,16 +574,19 @@ internal static partial class LaneView
 
             var color = Painter.NoteColor(note);
             Painter.Alpha = alpha * PassedNote.Opacity(dt); // 越过判定点后边走边淡
-            foreach (var kv in note.Lanes)
+            var laneCount = f.LanesOf(i, out var noteLanes, out var noteHolds); // 按下标读，不遍历 SortedDictionary
+            for (var li = 0; li < laneCount; li++)
             {
-                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, kv.Key) * speed); // 回放中每条轨道按这个键实际按下的时刻
-                var x = l.LaneCenter(kv.Key);
-                if (kv.Value > 0)
+                var lane = noteLanes[li];
+                var hold = noteHolds[li];
+                var y = hitY - (float)(ReplayLaneGhosts.TimeTo(f, i, lane) * speed); // 回放中每条轨道按这个键实际按下的时刻
+                var x = l.LaneCenter(lane);
+                if (hold > 0)
                 {
-                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, kv.Key, kv.Value) * speed), ArrowHoldRadius * l.Unit, color, rim);
+                    BallSkin.HoldBody(x, y, y - (float)(ReplayLaneGhosts.HoldLength(f, i, lane, hold) * speed), ArrowHoldRadius * l.Unit, color, rim);
                 }
 
-                NoteSprites.Arrow(new Vector2(x, y), size, color, rim, ArrowShape.Direction(l.Keys, kv.Key));
+                NoteSprites.Arrow(new Vector2(x, y), size, color, rim, ArrowShape.Direction(l.Keys, lane));
             }
         }
 

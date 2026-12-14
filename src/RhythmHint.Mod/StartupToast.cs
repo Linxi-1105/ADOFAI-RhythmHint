@@ -56,13 +56,13 @@ internal static class StartupToast
         }
 
         var k = Mathf.Max(0.75f, Screen.height / 1080f);
-        var size = Mathf.RoundToInt(16 * k);
+        const int size = 16; // 1080p 的字号，按 k 放大画（ScaledLabel）
         var text = done ? Lang.T("全节奏提示加载完成") : Lang.T("全节奏提示正在加载");
         var eq = 22 * k;
         var padX = 16 * k;
         var gap = 12 * k;
         var check = done ? 22 * k : 0;
-        var w = padX + eq + gap + WindowSkin.Measure(text, size).x + check + padX;
+        var w = padX + eq + gap + WindowSkin.ScaledMeasure(text, size, k).x + check + padX;
         var h = 46 * k;
         var margin = 16 * k;
         // 从右边滑进来，收回时滑回右边
@@ -89,7 +89,7 @@ internal static class StartupToast
             }
 
             var label = new Rect(r.x + padX + eq + gap, r.y, w - padX - eq - gap - padX - check, h);
-            WindowSkin.Label(label, text, size, WindowSkin.Text);
+            WindowSkin.ScaledLabel(label, text, size, WindowSkin.Text, k);
             if (done)
             {
                 var pop = Mathf.Clamp01((now - _doneAt) / 0.25f);

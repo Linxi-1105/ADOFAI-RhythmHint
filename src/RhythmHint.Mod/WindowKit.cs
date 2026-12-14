@@ -127,6 +127,35 @@ internal sealed class Ui
 
     private string Key(string id) => Scope + id;
 
+    private readonly Dictionary<(string, string, string, string), string> _keys = new();
+
+    /// <summary>
+    /// 动画、量过的高度这类按名字记的值：名字 = scope + prefix + id + suffix，同一组只拼一次、之后从缓存取。
+    /// 原来各控件每个界面事件都拼几次字符串，设置窗口开着时一直在产生垃圾，攒多了卡一下（2026-12-14 验收）。拼出来的名字和原来一样。
+    /// </summary>
+    private string K(string scope, string prefix, string id, string suffix = "")
+    {
+        var k = (scope, prefix, id, suffix);
+        if (!_keys.TryGetValue(k, out var key))
+        {
+            if (_keys.Count > 8000)
+            {
+                _keys.Clear();
+            }
+
+            key = scope + prefix + id + suffix;
+            _keys[k] = key;
+        }
+
+        return key;
+    }
+
+    /// <summary>带当前 <see cref="Scope"/> 的名字（同 Key(prefix + id + suffix)，但只拼一次）。</summary>
+    private string SK(string prefix, string id, string suffix = "") => K(Scope, prefix, id, suffix);
+
+    /// <summary>悬停程度，名字已经拼好（<see cref="SK"/>）：同 <see cref="Hover"/>。</summary>
+    private float HoverKeyed(string key, Rect r) => Motion.Animate(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, Motion.Feedback);
+
     /// <summary>卡片的圆角（2026-12-14 外观升级从 12 加大到 18）。</summary>
     public const float CardRadius = 18;
 
@@ -136,7 +165,7 @@ internal sealed class Ui
     /// <summary>主按钮扫光：鼠标刚移上去时，一道窄高光从左扫到右（0.6 秒），只扫一次。精简动效时不扫。</summary>
     private void Sheen(string id, Rect body, float hover)
     {
-        var key = Key("sheen:" + id);
+        var key = SK("sheen:", id);
         if (hover < 0.05f)
         {
             _sheens.Remove(key);
@@ -249,7 +278,7 @@ internal sealed class Ui
                 _hoverKeys.Clear();
             }
 
-            key = Key("hv:" + id);
+            key = SK("hv:", id);
             _hoverKeys[(Scope, id)] = key;
         }
 
@@ -276,6 +305,7 @@ internal sealed class Ui
     }
 
     private static readonly Dictionary<int, string> RowKeys = new();
+    private int _rowIndex; // 这一帧这一页画到第几行（行悬停的动画名）
 
     /// <summary>
     /// 点击：在 r 里按下、又在 r 里松开才算（按下后移出去松开就取消，和系统按钮一样）。pressed 是正按着。
@@ -355,7 +385,7 @@ internal sealed class Ui
     public void BeginCard(string id, string? icon = null, string? title = null, Color? fill = null, Color? border = null, Color? bar = null,
         string? note = null, bool stretch = false, bool box = false)
     {
-        var key = Key("card:" + id);
+        var key = SK("card:", id);
         var top = Y;
         var staggered = _blocks.Count == 0; // 一页里最外层的每组设置各算一块，错开出现
         if (staggered)
@@ -446,7 +476,7 @@ internal sealed class Ui
         var b = _blocks.Pop();
         var natural = Y - b.Top;
         var height = natural;
-        if (b.Stretch && _columns.Length > 0 && _measured.TryGetValue(Key("cols:" + _columns), out var tall))
+        if (b.Stretch && _columns.Length > 0 && _measured.TryGetValue(SK("cols:", _columns), out var tall))
         {
             // 两列里这一列的最后一张卡片拉长到和另一列一样高（上一帧量到的高度，不算拉长的部分，免得只增不减）
             height = Mathf.Max(natural, _colTop + tall - CardGap - b.Top);
@@ -539,7 +569,7 @@ internal sealed class Ui
     public void EndColumns()
     {
         var end1 = Y - _colStretch;
-        _measured[Key("cols:" + _columns)] = Mathf.Max(_colEnd0, end1) - _colTop;
+        _measured[SK("cols:", _columns)] = Mathf.Max(_colEnd0, end1) - _colTop;
         Y = Mathf.Max(_colActual0, Y);
         X = _colX;
         Width = _colWidth;
@@ -553,7 +583,7 @@ internal sealed class Ui
     /// </summary>
     public Rect BeginSplit(string id, float artWidth, float aspect, float gap = 22)
     {
-        var key = Key("split:" + id);
+        var key = SK("split:", id);
         _measured.TryGetValue(key, out var rows);
         var h = artWidth / aspect;
         var art = new Rect(X + Width - Pad - artWidth, Y + Mathf.Max(12, (rows - h) / 2), artWidth, h);
@@ -657,8 +687,10 @@ internal sealed class Ui
             _blocks.Peek().Rows++;
         }
 
-        // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点
-        var rowHover = Hover(RowKey(Mathf.RoundToInt(r.y)), r);
+        // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点。
+        // 动画名按这一页里第几行取（BeginFrame 时从 0 数起，Scope 区分各页）：原来按行的 y 取，y 含滚动距离，滚动时每像素一个新名字，
+        // 悬停高亮断掉、动画值只增不减（2026-12-14 验收）
+        var rowHover = Hover(RowKey(_rowIndex++), r);
         if (rowHover > 0.01f)
         {
             Fill(new Rect(r.x + 6, r.y + 2, r.width - 12, r.height - 4), With(Color.white, 0.035f * rowHover), 12);
@@ -706,8 +738,8 @@ internal sealed class Ui
     /// </summary>
     public bool BeginFold(string id, bool open)
     {
-        var key = Key("fold:" + id);
-        var t = Motion.Animate(key + ":t", open ? 1 : 0, Motion.Page);
+        var key = SK("fold:", id);
+        var t = Motion.Animate(SK("fold:", id, ":t"), open ? 1 : 0, Motion.Page);
         _measured.TryGetValue(key, out var height);
         var visible = new Rect(X, Y, Width, Mathf.Round(height * t));
         _groups.Push(new Group(key, X, Y + visible.height, Clip, Alpha, visible.position, t) { OriginY = _originY });
@@ -737,6 +769,7 @@ internal sealed class Ui
         _originY = 0;
         _scrolled = 0;
         _columns = string.Empty;
+        _rowIndex = 0;
     }
 
     /// <summary>
@@ -777,9 +810,9 @@ internal sealed class Ui
     /// </summary>
     public void BeginScroll(string id, Rect viewport, float padX, float padTop, bool reset)
     {
-        var key = "scroll:" + id;
+        var key = K(string.Empty, "scroll:", id);
         _measured.TryGetValue(key, out var content);
-        _measured.TryGetValue(key + ":target", out var target);
+        _measured.TryGetValue(K(string.Empty, "scroll:", id, ":target"), out var target);
         var max = Mathf.Max(0, content - viewport.height);
         var e = Event.current;
         var depth = _groups.Count;
@@ -796,7 +829,7 @@ internal sealed class Ui
         }
 
         target = reset ? 0 : Mathf.Clamp(target, 0, max);
-        _measured[key + ":target"] = target;
+        _measured[K(string.Empty, "scroll:", id, ":target")] = target;
         if (reset)
         {
             Motion.Set(key, 0);
@@ -824,7 +857,15 @@ internal sealed class Ui
     private bool InnerTakesWheel(int depth)
     {
         var p = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
-        return _nested.Exists(n => n.Depth > depth && n.Screen.Contains(p));
+        foreach (var n in _nested)
+        {
+            if (n.Depth > depth && n.Screen.Contains(p))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -867,14 +908,14 @@ internal sealed class Ui
         var track = new Rect(view.x - 12, 6, 10, view.y - 12);
         var thumb = new Rect(track.x, track.y + ((track.height - thumbH) * (g.T / g.Max)), track.width, thumbH);
         var e = Event.current;
-        var key = g.Key + ":target";
+        var key = K(string.Empty, g.Key, string.Empty, ":target");
         switch (e.GetTypeForControl(id))
         {
             case EventType.MouseDown:
                 if (e.button == 0 && Over(track))
                 {
                     GUIUtility.hotControl = id;
-                    _measured[g.Key + ":grab"] = thumb.Contains(e.mousePosition) ? e.mousePosition.y - thumb.y : thumbH / 2;
+                    _measured[K(string.Empty, g.Key, string.Empty, ":grab")] = thumb.Contains(e.mousePosition) ? e.mousePosition.y - thumb.y : thumbH / 2;
                     e.Use();
                 }
 
@@ -882,7 +923,7 @@ internal sealed class Ui
             case EventType.MouseDrag:
                 if (GUIUtility.hotControl == id)
                 {
-                    var grab = _measured.TryGetValue(g.Key + ":grab", out var held) ? held : thumbH / 2;
+                    var grab = _measured.TryGetValue(K(string.Empty, g.Key, string.Empty, ":grab"), out var held) ? held : thumbH / 2;
                     var y = e.mousePosition.y - grab - track.y;
                     _measured[key] = Mathf.Clamp(y / Mathf.Max(1, track.height - thumbH) * g.Max, 0, g.Max);
                     Motion.Set(g.Key, _measured[key]);
@@ -900,7 +941,7 @@ internal sealed class Ui
                 break;
         }
 
-        var active = GUIUtility.hotControl == id ? 1 : Motion.Animate(g.Key + ":hv", Over(track) ? 1 : 0, Motion.Feedback);
+        var active = GUIUtility.hotControl == id ? 1 : Motion.Animate(K(string.Empty, g.Key, string.Empty, ":hv"), Over(track) ? 1 : 0, Motion.Feedback);
         var w = Mathf.Lerp(4, 7, active);
         Fill(new Rect(thumb.xMax - w - 1, thumb.y, w, thumb.height), With(Color.white, Mathf.Lerp(0.14f, 0.28f, active)), w / 2);
     }
@@ -922,12 +963,12 @@ internal sealed class Ui
             value = !value;
             if (value)
             {
-                _ripples[Key("sw:" + id)] = Time.unscaledTime;
+                _ripples[SK("sw:", id)] = Time.unscaledTime;
             }
         }
 
-        var t = Motion.Animate(Key("sw:" + id), value ? 1 : 0, Motion.Toggle);
-        var hover = Hover("sw:" + id, hit);
+        var t = Motion.Animate(SK("sw:", id), value ? 1 : 0, Motion.Toggle);
+        var hover = HoverKeyed(SK("hv:sw:", id), hit);
         var on = Mathf.Clamp01(t);
         if (on > 0.01f)
         {
@@ -936,7 +977,7 @@ internal sealed class Ui
 
         var track = Mix(Mix(With(Color.white, 0.12f), Hue, on), Color.white, hover * 0.07f);
         Fill(r, track, r.height / 2);
-        if (!Motion.Reduced && _ripples.TryGetValue(Key("sw:" + id), out var since))
+        if (!Motion.Reduced && _ripples.TryGetValue(SK("sw:", id), out var since))
         {
             var p = (Time.unscaledTime - since) / 0.44f;
             if (p < 1)
@@ -947,13 +988,12 @@ internal sealed class Ui
             }
             else
             {
-                _ripples.Remove(Key("sw:" + id));
+                _ripples.Remove(SK("sw:", id));
             }
         }
         var knobW = 18 + (pressed ? 5 : 0);
         var x = Mathf.LerpUnclamped(r.x + 3, r.xMax - 3 - knobW, t);
-        Fill(new Rect(x, r.y + 4, knobW, 18), With(Color.black, 0.25f), 9);
-        Fill(new Rect(x, r.y + 3, knobW, 18), Color.white, 9);
+        Fill(new Rect(x, r.y + 3, knobW, 18), Color.white, 9); // 不画投影（2026-12-14 用户：不要加阴影；原来圆钮底下一道黑色偏移）
         return value;
     }
 
@@ -973,11 +1013,18 @@ internal sealed class Ui
     /// 分段选择：选中的那段是亮一档的底、橙色字和细橙边，换选项时这块底弹簧滑过去。
     /// r 比 <see cref="SegmentedWidth"/> 窄时各段按比例收窄，不伸出 r（2026-12-13 用户截图：首页排键拼板的强弱拍「高力度」伸出拼板）。
     /// </summary>
+    private Rect[] _segItems = new Rect[8];
+
     public int Segmented(string id, Rect r, string[] labels, int selected)
     {
         Fill(r, With(Color.white, 0.05f), 10);
         var x = r.x + 3;
-        var items = new Rect[labels.Length];
+        if (_segItems.Length < labels.Length)
+        {
+            _segItems = new Rect[labels.Length];
+        }
+
+        var items = _segItems; // 复用（原来每个界面事件新建）
         var fit = Mathf.Min(1, (r.width - 6 - (2 * (labels.Length - 1))) / (SegmentedWidth(labels) - 6 - (2 * (labels.Length - 1))));
         for (var i = 0; i < labels.Length; i++)
         {
@@ -993,8 +1040,8 @@ internal sealed class Ui
         if (selected >= 0 && selected < items.Length)
         {
             var target = items[selected];
-            var px = Motion.Animate(Key("seg:" + id + ":x"), target.x, Motion.Page);
-            var pw = Motion.Animate(Key("seg:" + id + ":w"), target.width, Motion.Page);
+            var px = Motion.Animate(SK("seg:", id, ":x"), target.x, Motion.Page);
+            var pw = Motion.Animate(SK("seg:", id, ":w"), target.width, Motion.Page);
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(pill, With(Color.white, 0.12f), 8);
             Stroke(pill, With(Hue, 0.45f), 1, 8);
@@ -1002,7 +1049,7 @@ internal sealed class Ui
 
         for (var i = 0; i < labels.Length; i++)
         {
-            var hover = Hover("seg:" + id + i, items[i]);
+            var hover = HoverKeyed(SK("hv:seg:", id, TextCache.Int(i)), items[i]);
             var color = i == selected ? Text : Mix(Text3, Text2, hover);
             Label(items[i], labels[i], 14, color, bold: i == selected, anchor: TextAnchor.MiddleCenter);
         }
@@ -1025,12 +1072,12 @@ internal sealed class Ui
     public bool Flashing(params string[] ids) => Time.unscaledTime < FlashUntil && Array.Exists(ids, FlashIds.Contains);
 
     /// <summary>让滚动区滚到内容里的 y（下一帧起平滑滚过去）。</summary>
-    public void ScrollTo(string id, float y) => _measured["scroll:" + id + ":target"] = Mathf.Max(0, y);
+    public void ScrollTo(string id, float y) => _measured[K(string.Empty, "scroll:", id, ":target")] = Mathf.Max(0, y);
 
     /// <summary>让内容里 top–bottom 这一段出现在高 view 的可见区里：已经看得见就不动，否则滚最少的距离（键盘上下选中时用）。</summary>
     public void ScrollIntoView(string id, float top, float bottom, float view)
     {
-        var key = "scroll:" + id + ":target";
+        var key = K(string.Empty, "scroll:", id, ":target");
         _measured.TryGetValue(key, out var target);
         if (top < target)
         {
@@ -1055,8 +1102,16 @@ internal sealed class Ui
     /// 整数滑块（毫秒、音符数、角度）。故意不和 <see cref="Slider(string, string?, string, string?, float, float, float, float, Func{float, string})"/> 同名：
     /// 同名重载时这里转调小数版，整数参数会被编译器挑回这个重载自己，无限递归把游戏撑崩（2026-11-19 引导翻到排键页时崩溃）。
     /// </summary>
-    public int SliderInt(string id, string? icon, string title, string? sub, int value, int min, int max, int step, Func<int, string> format) =>
-        Mathf.RoundToInt(Slider(id, icon, title, sub, (float)value, min, max, step, (float v) => format(Mathf.RoundToInt(v))));
+    public int SliderInt(string id, string? icon, string title, string? sub, int value, int min, int max, int step, Func<int, string> format)
+    {
+        // 转成小数版要用的格式化：委托只建一次，这一次的格式化放在字段里（原来每次调用都新建一个带闭包的委托，2026-12-14 验收）
+        _intFormat = format;
+        _intFormatAsFloat ??= v => _intFormat!(Mathf.RoundToInt(v));
+        return Mathf.RoundToInt(Slider(id, icon, title, sub, (float)value, min, max, step, _intFormatAsFloat));
+    }
+
+    private Func<int, string>? _intFormat;
+    private Func<float, string>? _intFormatAsFloat;
 
     /// <summary>
     /// 滑块：两边加减按钮（每次一格），中间可拖的条，右边数值框。值按 step 取整。
@@ -1130,14 +1185,14 @@ internal sealed class Ui
 
         var dragging = GUIUtility.hotControl == cid;
         var t = range > 0 ? (value - min) / range : 1;
-        var key = Key("sl:" + id);
+        var key = SK("sl:", id);
         if (dragging)
         {
             Motion.Set(key, t);
         }
 
         var shown = Motion.Animate(key, t, Motion.Feedback);
-        var hover = dragging ? 1 : Hover("sl:" + id, track);
+        var hover = dragging ? 1 : HoverKeyed(SK("hv:sl:", id), track);
         var line = new Rect(track.x, cy - 2.5f, track.width, 5);
         Fill(line, With(Color.white, 0.1f), 2.5f);
         var filled = new Rect(line.x, line.y, line.width * shown, 5);
@@ -1149,7 +1204,6 @@ internal sealed class Ui
         Fill(filled, Hue, 2.5f);
         var knob = new Vector2(track.x + (track.width * shown), cy);
         Circle(knob, 9 + (hover * 5), With(Hue, 0.22f * hover));
-        Circle(new Vector2(knob.x, knob.y + 1.5f), 9, With(Color.black, 0.4f));
         Circle(knob, 9 + (hover * 0.8f), Color.white);
         if (hover > 0.01f && compact && valueBox)
         {
@@ -1178,7 +1232,7 @@ internal sealed class Ui
     private bool StepButton(string id, Rect r, string icon)
     {
         var clicked = Click(r, out var pressed);
-        var hover = Hover("st:" + id, r);
+        var hover = HoverKeyed(SK("hv:st:", id), r);
         Fill(r, With(Surface3, hover + (pressed ? 0.4f : 0)), 7);
         Icon(r.center, 15, icon, Mix(Text3, Text, hover));
         return clicked;
@@ -1192,7 +1246,7 @@ internal sealed class Ui
     public bool Button(string id, Rect r, string label, string? icon = null, ButtonKind kind = ButtonKind.Normal, bool big = false)
     {
         var clicked = Click(r, out var pressed);
-        var hover = Hover("bt:" + id, r);
+        var hover = HoverKeyed(SK("hv:bt:", id), r);
         // 悬停不上浮（2026-12-14 用户：动效不自然；字按整像素落位，浮 2 像素时一顿一顿），只靠光变强、扫过高光；按下时下沉 1 像素
         var body = new Rect(r.x, r.y + (pressed ? 1 : 0), r.width, r.height);
         Color text;
@@ -1248,38 +1302,42 @@ internal sealed class Ui
     /// </summary>
     public int Buttons(string id, bool right, params (string Label, string? Icon, ButtonKind Kind)[] items)
     {
+        // 分行只记每行从第几个开始（复用同一个列表；原来每次新建嵌套列表，按钮名也每次拼，2026-12-14 验收）
         var clicked = -1;
         var left = X + Pad;
         var avail = Width - (Pad * 2);
-        var rows = new List<List<int>> { new() };
+        var starts = _buttonRows;
+        starts.Clear();
+        starts.Add(0);
         var used = 0f;
         for (var i = 0; i < items.Length; i++)
         {
             var w = ButtonWidth(items[i].Label, items[i].Icon);
-            if (rows[rows.Count - 1].Count > 0 && used + 8 + w > avail)
+            if (i > starts[starts.Count - 1] && used + 8 + w > avail)
             {
-                rows.Add(new List<int>());
+                starts.Add(i);
                 used = 0;
             }
 
-            used += (rows[rows.Count - 1].Count > 0 ? 8 : 0) + w;
-            rows[rows.Count - 1].Add(i);
+            used += (i > starts[starts.Count - 1] ? 8 : 0) + w;
         }
 
-        foreach (var row in rows)
+        for (var row = 0; row < starts.Count; row++)
         {
+            var from = starts[row];
+            var to = row + 1 < starts.Count ? starts[row + 1] : items.Length;
             var total = 0f;
-            foreach (var i in row)
+            for (var i = from; i < to; i++)
             {
                 total += ButtonWidth(items[i].Label, items[i].Icon) + 8;
             }
 
             var x = right ? left + avail - total + 8 : left;
             var r = Take(36);
-            foreach (var i in row)
+            for (var i = from; i < to; i++)
             {
                 var w = ButtonWidth(items[i].Label, items[i].Icon);
-                if (Button(id + i, new Rect(x, r.y, w, 36), items[i].Label, items[i].Icon, items[i].Kind))
+                if (Button(K(string.Empty, id, TextCache.Int(i)), new Rect(x, r.y, w, 36), items[i].Label, items[i].Icon, items[i].Kind))
                 {
                     clicked = i;
                 }
@@ -1293,13 +1351,15 @@ internal sealed class Ui
         return clicked;
     }
 
+    private readonly List<int> _buttonRows = new();
+
     /// <summary>
     /// 按钮的结果（<see cref="ActionFeedback"/>）：成功绿色、失败红色，浅色底加左边一道色条；出现时往下展开，几秒后淡出收起。
     /// </summary>
     public void Feedback(ActionFeedback feedback, string area, float inset = Pad)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Animate(Key("fb:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
+        var open = Motion.Animate(SK("fb:", area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return;
@@ -1320,7 +1380,7 @@ internal sealed class Ui
     public float FeedbackAt(ActionFeedback feedback, string area, Rect r)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Animate(Key("fbAt:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
+        var open = Motion.Animate(SK("fbAt:", area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return 0;
@@ -1353,8 +1413,8 @@ internal sealed class Ui
     public bool Option(string id, Rect r, bool selected, string title, string? tag, Color tagColor, string desc, float artHeight, Action<Rect>? art)
     {
         var clicked = Click(r, out _);
-        var hover = Hover("op:" + id, r);
-        var sel = Motion.Animate(Key("op:" + id), selected ? 1 : 0, Motion.Feedback);
+        var hover = HoverKeyed(SK("hv:op:", id), r);
+        var sel = Motion.Animate(SK("op:", id), selected ? 1 : 0, Motion.Feedback);
         var card = r; // 悬停不上浮，只变亮（同按钮）
         if (sel > 0)
         {
@@ -1380,7 +1440,7 @@ internal sealed class Ui
         var descH = WrappedHeight(desc, 13, card.width - 24);
         Label(new Rect(card.x + 12, y + 26, card.width - 24, descH), desc, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
 
-        var pop = Motion.Animate(Key("opc:" + id), selected ? 1 : 0, Motion.Toggle);
+        var pop = Motion.Animate(SK("opc:", id), selected ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             var c = new Vector2(card.xMax - 20, card.y + 20);
@@ -1417,8 +1477,8 @@ internal sealed class Ui
     public bool Keycap(string id, Rect r, string text, KeyState state, int size = 14)
     {
         var clicked = Click(r, out var pressed);
-        var hover = state == KeyState.Blocked ? 0 : Hover("kc:" + id, r);
-        var sel = Motion.Animate(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, Motion.Feedback);
+        var hover = state == KeyState.Blocked ? 0 : HoverKeyed(SK("hv:kc:", id), r);
+        var sel = Motion.Animate(SK("kc:", id), state == KeyState.Selected ? 1 : 0, Motion.Feedback);
         var sink = pressed ? 2 : 0;
         Fill(new Rect(r.x, r.y + 3, r.width, r.height - 3), Mix(new Color(0.09f, 0.1f, 0.11f), Color.Lerp(Hue, Color.black, 0.55f), sel), 7);
         var face = new Rect(r.x, r.y + sink, r.width, r.height - 3);

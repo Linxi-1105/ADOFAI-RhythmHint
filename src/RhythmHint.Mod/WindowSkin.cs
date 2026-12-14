@@ -49,9 +49,12 @@ internal static class WindowSkin
 
     // 量过的字（宽高、换行高度）：IMGUI 一帧要排好几遍（布局、绘制、鼠标事件），同样的字不重复排版。换字体时清空
     private static readonly Dictionary<(string, int, Face, bool), Vector2> Sizes = new();
+
+    // 截断、放进框里的结果按（文字、字号、字体、宽度取整）记下来：原来每个界面事件都二分查找、新建子串（2026-12-14 验收）。换字体时和 Sizes 一起清
+    private static readonly Dictionary<(string, int, Face, bool, int), string> Ellipsized = new();
+    private static readonly Dictionary<(string, int, int, int), (int Size, bool Wrap, string Shown)> Fitted = new();
     private static readonly Dictionary<(string, int, int, Face, bool), float> Heights = new();
     private static GUIStyle _text = null!;
-    private static GUIStyle _shadow = null!;
     private static Texture2D _glow = null!;
     private static Texture2D _fadeRight = null!; // 左边不透明、往右淡出（渐变按钮）
     private static Texture2D _fadeUp = null!;    // 底部不透明、往上淡出（窗口底部压暗）
@@ -108,8 +111,6 @@ internal static class WindowSkin
                 richText = false,
                 clipping = TextClipping.Overflow,
             };
-            _shadow = new GUIStyle { border = new RectOffset(ShadowEdge, ShadowEdge, ShadowEdge, ShadowEdge) };
-            _shadow.normal.background = ShadowTexture();
             _glow = GlowTexture();
             _fadeRight = FadeTexture(true);
             _fadeUp = FadeTexture(false);
@@ -122,10 +123,12 @@ internal static class WindowSkin
         }
 
         // 窗口里的字有限（随设置变的说明、数值），缓存一般几百条；万一涨太多就清掉重来
-        if (Sizes.Count > 4000 || Heights.Count > 4000)
+        if (Sizes.Count > 4000 || Heights.Count > 4000 || Ellipsized.Count > 2000 || Fitted.Count > 2000)
         {
             Sizes.Clear();
             Heights.Clear();
+            Ellipsized.Clear();
+            Fitted.Clear();
         }
     }
 
@@ -193,6 +196,8 @@ internal static class WindowSkin
 
         Sizes.Clear();
         Heights.Clear();
+        Ellipsized.Clear();
+        Fitted.Clear();
     }
 
     /// <summary>
@@ -396,6 +401,27 @@ internal static class WindowSkin
         _ => _body,
     };
 
+    /// <summary>
+    /// 按屏幕像素画、又要跟着屏幕放大的字（启动提示、后方描出部件的标签）：字按 1080p 的字号 size 排，再用 GUI.matrix 放大 k 倍。
+    /// 字号只有几档（正文 12–15），直接要 16 × 倍数这样的大字号会被归回 15，4K 屏上字很小（2026-12-14 验收）。
+    /// </summary>
+    public static void ScaledLabel(Rect r, string text, int size, Color color, float k, bool bold = false, TextAnchor anchor = TextAnchor.MiddleLeft)
+    {
+        if (k <= 1.01f)
+        {
+            Label(r, text, size, color, Face.Body, bold, anchor);
+            return;
+        }
+
+        var saved = GUI.matrix;
+        GUI.matrix = saved * Matrix4x4.Translate(new Vector3(r.x, r.y, 0)) * Matrix4x4.Scale(new Vector3(k, k, 1));
+        Label(new Rect(0, 0, r.width / k, r.height / k), text, size, color, Face.Body, bold, anchor);
+        GUI.matrix = saved;
+    }
+
+    /// <summary><see cref="ScaledLabel"/> 画出来的字有多宽（屏幕像素）。</summary>
+    public static Vector2 ScaledMeasure(string text, int size, float k, bool bold = false) => Measure(text, size, Face.Body, bold) * Mathf.Max(1, k);
+
     /// <summary>写一段字（只在绘制事件里画）。wrap 时在 r 的宽度内换行。</summary>
     public static void Label(Rect r, string text, int size, Color color, Face face = Face.Body, bool bold = false,
         TextAnchor anchor = TextAnchor.MiddleLeft, bool wrap = false)
@@ -467,6 +493,71 @@ internal static class WindowSkin
         return result;
     }
 
+    /// <summary>
+    /// 放进一个固定的框：一行放得下照常画；放不下先把字号缩一两号（最小 12）；还放不下而框的高度够，换行画；最后才截断加省略号。
+    /// 给拼板、小卡片里的短说明用，英、日、韩文长一些也尽量看得全（原来直接截断，2026-12-14 验收）。
+    /// </summary>
+    public static void FitLabel(Rect r, string text, int size, Color color)
+    {
+        var key = (text, size, Mathf.FloorToInt(r.width), Mathf.FloorToInt(r.height));
+        if (!Fitted.TryGetValue(key, out var fit))
+        {
+            fit = Fit(text, size, key.Item3, key.Item4);
+            Fitted[key] = fit;
+        }
+
+        Label(r, fit.Shown, fit.Size, color, wrap: fit.Wrap);
+    }
+
+    private static (int Size, bool Wrap, string Shown) Fit(string text, int size, float width, float height)
+    {
+        var smallest = Mathf.Min(size, 12);
+        for (var s = size; s >= smallest; s--)
+        {
+            if (Measure(text, s).x <= width)
+            {
+                return (s, false, text);
+            }
+        }
+
+        // 有空格的（英文、韩文）自己按词断行：Unity 换行对韩文按字断，「인터페이스 모션」会断在「모」和「션」之间（2026-12-14 截图验收）；
+        // 一个词本身就放不下一行时不从中间断，截断加省略号。没有空格的（中文、日文）照旧按字换行
+        if (text.IndexOf(' ') >= 0)
+        {
+            var lines = BreakAtSpaces(text, smallest, width);
+            return lines != null && WrappedHeight(lines, smallest, 100000) <= height ? (smallest, false, lines) : (smallest, false, Ellipsize(text, smallest, width));
+        }
+
+        return WrappedHeight(text, smallest, width) <= height ? (smallest, true, text) : (smallest, false, Ellipsize(text, smallest, width));
+    }
+
+    /// <summary>按空格把字分成几行（每行不超过 width）；有一个词本身放不下一行时返回 null。</summary>
+    private static string? BreakAtSpaces(string text, int size, float width)
+    {
+        var words = text.Split(' ');
+        var result = new System.Text.StringBuilder();
+        var line = string.Empty;
+        foreach (var word in words)
+        {
+            if (Measure(word, size).x > width)
+            {
+                return null;
+            }
+
+            var tryLine = line.Length == 0 ? word : line + " " + word;
+            if (Measure(tryLine, size).x <= width)
+            {
+                line = tryLine;
+                continue;
+            }
+
+            result.Append(line).Append('\n');
+            line = word;
+        }
+
+        return result.Append(line).ToString();
+    }
+
     /// <summary>放不下时截短并加省略号（导航的说明、文件名这类一行的字）。</summary>
     public static string Ellipsize(string text, int size, float width, Face face = Face.Body, bool bold = false)
     {
@@ -475,6 +566,13 @@ internal static class WindowSkin
             return text;
         }
 
+        var key = (text, size, face, bold, Mathf.FloorToInt(width));
+        if (Ellipsized.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        width = key.Item5;
         var lo = 0;
         var hi = text.Length;
         while (lo < hi)
@@ -490,7 +588,9 @@ internal static class WindowSkin
             }
         }
 
-        return text.Substring(0, lo).TrimEnd() + "…";
+        var shown = text.Substring(0, lo).TrimEnd() + "…";
+        Ellipsized[key] = shown;
+        return shown;
     }
 
     // ---------- 形状 ----------
@@ -569,21 +669,6 @@ internal static class WindowSkin
         Glow(new Rect(r.x + (r.width * 0.42f), r.y - (r.height * 0.18f), r.width * 0.62f, r.height * 0.78f), With(hue, 0.26f));
         Glow(new Rect(r.x + (r.width * 0.6f), r.y + (r.height * 0.55f), r.width * 0.5f, r.height * 0.62f), With(hue2, 0.16f));
         FadeUp(new Rect(r.x, r.y + (r.height * 0.6f), r.width, r.height * 0.4f), With(Base, 0.7f), radius);
-    }
-
-    /// <summary>软阴影：r 是投影的物体，往外扩 spread 像素淡出（淡出的宽度固定是 <see cref="ShadowEdge"/>，spread 小于它时从物体里面开始淡）。</summary>
-    public static void Shadow(Rect r, float spread, float alpha, float offsetY = 0)
-    {
-        if (!Repaint)
-        {
-            return;
-        }
-
-        var saved = GUI.color;
-        GUI.color = new Color(0, 0, 0, alpha * Alpha);
-        var area = new Rect(r.x - spread, r.y - spread + offsetY, r.width + (spread * 2), r.height + (spread * 2));
-        _shadow.Draw(area, false, false, false, false);
-        GUI.color = saved;
     }
 
     private static readonly float[] LogoHeights = { 0.5f, 0.82f, 1f, 0.64f };
@@ -706,36 +791,6 @@ internal static class WindowSkin
 
     // ---------- 贴图 ----------
 
-    /// <summary>阴影贴图九宫格的边宽（像素）：也是阴影淡出的宽度。</summary>
-    private const int ShadowEdge = 30;
-
-    /// <summary>64×64 的阴影：中间 4 像素实，往四边按平滑曲线淡出；九宫格拉伸到任意大小，四角是圆的。</summary>
-    private static Texture2D ShadowTexture()
-    {
-        const int size = 64;
-        const float half = 32;
-        const float core = 2;
-        var t = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            wrapMode = TextureWrapMode.Clamp,
-            filterMode = FilterMode.Bilinear,
-            hideFlags = HideFlags.HideAndDontSave,
-        };
-        for (var y = 0; y < size; y++)
-        {
-            for (var x = 0; x < size; x++)
-            {
-                var d = new Vector2(Mathf.Max(0, Mathf.Abs(x + 0.5f - half) - core), Mathf.Max(0, Mathf.Abs(y + 0.5f - half) - core)).magnitude;
-                var a = 1 - Mathf.Clamp01(d / ShadowEdge);
-                t.SetPixel(x, y, new Color(1, 1, 1, a * a * a));
-            }
-        }
-
-        t.Apply();
-        return t;
-    }
-
-    /// <summary>64×64 的圆形柔光：中心不透明，到边缘按平方曲线透明。</summary>
     /// <summary>一条 64 像素的淡出贴图：horizontal 为真时左边不透明、往右淡出；否则底部不透明、往上淡出（Unity 贴图第 0 行在底部）。</summary>
     private static Texture2D FadeTexture(bool horizontal)
     {

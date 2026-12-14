@@ -91,6 +91,13 @@ internal sealed partial class EditorLayer : MonoBehaviour
     {
         _player.Stop();
         _session?.WriteDrafts(force: true);
+        // 在 UMM 里关掉 Mod 时也不留东西：轨道预览的贴图、命令缓冲区、材质，贴图砖和星球的网格，试听的声音（2026-12-14 主会话审查）
+        _track?.Dispose();
+        _track = null;
+        TrackScene.ReleaseMeshes();
+        LevelLibrary.ReleaseCovers();
+        _preview.Dispose();
+        _estimator.Cancel();
         GameInputBlock.EditorOpen = false;
         if (Instance == this)
         {
@@ -174,6 +181,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
                 if (_saving && _session != null && GUI.GetNameOfFocusedControl() == SaveAuthorField)
                 {
                     ConfirmSave(_session); // 保存对话框的作者框里按 Enter 直接保存
+                }
+                else if (_browsing && GUI.GetNameOfFocusedControl() == PathField)
+                {
+                    // 打开文件的地址栏：交给界面那边跳转（这里先清焦点的话，界面里就认不出是在地址栏里按的；2026-12-14 主会话审查）
+                    _browseSubmit = true;
+                    GUIUtility.keyboardControl = 0;
                 }
                 else
                 {
@@ -323,7 +336,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _session?.WriteDrafts(force: true);
         _modal = null;
         _drawer = false;
-        _refMenu = false;
         _loadingPath = null;
         GUIUtility.keyboardControl = 0;
         GameInputBlock.EditorOpen = TrialBlocking;
@@ -338,10 +350,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
         else if (_saving)
         {
             CancelSave();
-        }
-        else if (_refMenu)
-        {
-            _refMenu = false;
         }
         else if (_drawer)
         {
@@ -408,6 +416,13 @@ internal sealed partial class EditorLayer : MonoBehaviour
             }
         }
 
+        else
+        {
+            // 同一张谱接着用原来的会话：歌也重新接上（离开期间播放器可能换过歌，2026-12-14 主会话审查：再进来没声音）
+            _player.Load(SongClip(level), HitClip(level), _session.MusicOffset);
+        }
+
+        ResetFieldState();
         if (_page != Page.Edit)
         {
             // 换到编辑页：封面从曲库的大封面（或载入时屏幕中间的封面）飞到顶栏，编辑页分批搭起来
@@ -425,17 +440,23 @@ internal sealed partial class EditorLayer : MonoBehaviour
     {
         var session = _session!;
         var tab = session.Tab;
-        if (result.Restored is { } restored)
+        if (result.Restored is { Count: 0, Saved: false })
+        {
+            // 没有一处修改的进度：不提示（2026-12-14 主会话截图：「已恢复上次未保存的 0 处修改」）
+        }
+        else if (result.Restored is { } restored)
         {
             Toast(restored.Saved ? Lang.T("已恢复上次的编辑进度。") : Lang.T("已恢复上次未保存的 {0} 处修改。", restored.Count), true,
                 Lang.T("放弃恢复"), () => DiscardRestored(tab));
         }
         else if (result.Ask is { } draft)
         {
+            tab.HoldDraft = true; // 选之前不写这份进度（按 Esc 关掉等于稍后再说）
             _modal = new Modal(Lang.T("发现未保存的编辑进度"),
                 Lang.T("上次编辑本关时有 {0} 处修改尚未保存，此后手序文件已发生变化。可恢复这些修改，或放弃修改并从当前手序开始。", draft.Changed),
                 (Lang.T("恢复进度"), ButtonKind.Primary, () =>
                 {
+                    tab.HoldDraft = false;
                     tab.Restored = EditProgress.Apply(tab.Doc, tab.History, draft);
                     session.Touched(tab);
                     _modal = null;
@@ -443,6 +464,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
             ),
                 (Lang.T("放弃"), ButtonKind.Normal, () =>
                 {
+                    tab.HoldDraft = false;
                     DeleteDraft(tab.Doc.DraftId);
                     _modal = null;
                 }

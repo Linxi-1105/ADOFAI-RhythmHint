@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using RhythmHint.Core;
@@ -138,14 +139,49 @@ internal sealed partial class SettingsWindow
             EndWizard(); // 向导中途关掉也算看过，下次不再自动弹
         }
 
+        ResetInput();
+        ResetReplaySelection();
+        Main.Settings.Save(Main.Mod);
+    }
+
+    /// <summary>正在录键（键位、打开设置、观看回放、打开编辑器的快捷键）：这时按下的键是要录的键，打开设置的快捷键不关窗口。</summary>
+    internal bool RecordingKey => Visible && (_keyPicker.Recording || _hotkeyPicker.Recording || RecordingReplayKey || RecordingEditorKey);
+
+    /// <summary>
+    /// 关窗口时复位输入相关的状态：录键、键位选择、给游戏挡的按键、后方描出的部件、键盘焦点。
+    /// 漏掉 Capturing 的话游戏会一直收不到按键（2026-12-14 验收）。
+    /// </summary>
+    private void ResetInput()
+    {
         _keyPicker.Close();
         _hotkeyPicker.Close();
         _recordingReplayKey = false;
+        _recordingEditorKey = false;
         GameInputBlock.Capturing = false;
-        ResetReplaySelection();
         SettingsPointer.Target = OverlayPart.None;
         GUIUtility.keyboardControl = 0;
-        Main.Settings.Save(Main.Mod);
+    }
+
+    /// <summary>
+    /// 出错时收尾（窗口画到一半出错、叠加层整体停用）：立刻关掉窗口（不播关闭动画），复位和 <see cref="Close"/> 一样的输入状态，再保存一次设置。
+    /// 保存失败只记日志：这里已经在处理别的错误，不再往外抛。
+    /// </summary>
+    internal void Abort()
+    {
+        _ui.Unwind();
+        Alpha = 1;
+        Visible = false;
+        _open = 0;
+        Motion.Set("win:open", 0);
+        ResetInput();
+        try
+        {
+            Main.Settings.Save(Main.Mod);
+        }
+        catch (Exception ex)
+        {
+            Main.Mod.Logger.Warning($"设置窗口出错后保存设置失败：{ex.Message}");
+        }
     }
 
     /// <summary>
@@ -185,7 +221,7 @@ internal sealed partial class SettingsWindow
             _plainOpen = false;
         }
 
-        var motion = _plainOpen ? 1 : _open;
+        var motion = _plainOpen || Motion.Reduced ? 1 : _open; // 精简动效时只淡入淡出，不放大、不上浮（2026-12-14 验收）
         var grow = Mathf.Lerp(0.965f, 1f, motion);
         var pivot = new Vector3(_rect.center.x, _rect.center.y, 0);
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1))
@@ -193,7 +229,9 @@ internal sealed partial class SettingsWindow
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
         // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
-        var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
+        _drawing = overlay;
+        _windowFunction ??= _ => Contents(_drawing!); // 委托只建一次（原来每次画都新建一个带闭包的委托，2026-12-14 验收）
+        var moved = GUI.Window(WindowId, _rect, _windowFunction, GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
             _userMoved = true; // 玩家拖过窗口：以后不再自动让开面板
@@ -312,6 +350,9 @@ internal sealed partial class SettingsWindow
         _prewarmTicks += Stopwatch.GetTimestamp() - started;
         if (_prewarmed == total && type == EventType.Repaint)
         {
+            // 预排把每一页、向导每一步都画过一遍，标签页下划线停在最后一页、色晕是向导的颜色：清掉，第一次打开时直接在总览上，
+            // 不从「通用」滑回来、不从向导的颜色渐变过来（2026-12-14 验收）。打歌面板、回放界面的动画值正在用，留着
+            Motion.ForgetAllExcept("panel:", "replay:", "intro:");
             Main.Mod.Logger.Log($"设置窗口：后台预排、预画完首页、{Categories.Length} 类详情页和 {WizardSteps} 步向导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
         }
     }
@@ -347,9 +388,6 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 窗口放在提示面板以外区域的正中（2026-11-18 用户：原来贴右边压着面板）；面板换边、开关时平滑挪过去。玩家拖过以后只保证不出屏幕。
-    /// </summary>
-    /// <summary>
     /// 窗口该放的位置（1080p 设计尺寸）：提示面板、太鼓条以外那块区域的正中。面板显示时（关卡里，或者设置窗口开着播放演示）才让开；
     /// 面板在中间时窗口放屏幕正中（两边都放不下，盖在面板上）；太鼓条那一边再让出演示说明的一行（2026-12-14 用户截图：窗口上沿压住了演示说明）。
     /// </summary>
@@ -378,7 +416,7 @@ internal sealed partial class SettingsWindow
         if ((!_placed || (!Visible && !_userMoved)) && Main.Overlay is { } overlay)
         {
             var (size, free) = Planned(overlay, ScreenScale);
-            at = ClampToScreen(new Vector2(free.x + ((free.width - size.x) / 2), free.y + ((free.height - size.y) / 2)), ScreenScale, size.x);
+            at = InsideScreen(new Vector2(free.x + ((free.width - size.x) / 2), free.y + ((free.height - size.y) / 2)), ScreenScale, size);
         }
 
         return new Rect(at.x + 28, at.y + 21, 24, 22);
@@ -402,12 +440,18 @@ internal sealed partial class SettingsWindow
         {
             Open(Category.General, null, "intro");
         }
-        else
+        else if (Main.Settings.GuideVersion < GuideRevision)
         {
             StartWizard();
         }
+
+        // 向导已经走过（引导动画开始前按了打开设置、或者自动弹出的向导先走完了）：不再走第二遍，停在总览（2026-12-14 验收）
     }
 
+    /// <summary>
+    /// 窗口放在提示面板以外区域的正中（2026-11-18 用户：原来贴右边压着面板）；面板换边、开关时平滑挪过去。玩家拖过以后只保证不出屏幕。
+    /// 空余区域比窗口窄（4:3、5:4 屏幕，或者面板很宽）时，整个窗口仍留在屏幕里，盖住一部分面板（原来按空余区域居中，右侧伸出屏幕，2026-12-14 验收）。
+    /// </summary>
     private void Place(Overlay overlay, float scale)
     {
         var (size, free) = Planned(overlay, scale);
@@ -427,7 +471,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("win:h", size.y);
         }
 
-        var target = ClampToScreen(new Vector2(free.x + ((free.width - _rect.width) / 2), free.y + ((free.height - _rect.height) / 2)), scale);
+        var target = InsideScreen(new Vector2(free.x + ((free.width - _rect.width) / 2), free.y + ((free.height - _rect.height) / 2)), scale, _rect.size);
         if (!_placed)
         {
             _placed = true;
@@ -450,7 +494,15 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>窗口至少留标题栏的一截在屏幕里，拖不丢。width 是窗口宽度（默认现在的宽度）。</summary>
+    /// <summary>自动摆放时整个窗口都在屏幕里（四边留 8）：放不下的那一边贴着屏幕边。</summary>
+    private static Vector2 InsideScreen(Vector2 p, float scale, Vector2 size)
+    {
+        var screenW = Screen.width / scale;
+        var screenH = Screen.height / scale;
+        return new Vector2(Mathf.Clamp(p.x, 8, Mathf.Max(8, screenW - size.x - 8)), Mathf.Clamp(p.y, 8, Mathf.Max(8, screenH - size.y - 8)));
+    }
+
+    /// <summary>玩家拖过的窗口：至少留标题栏的一截在屏幕里，拖不丢。width 是窗口宽度（默认现在的宽度）。</summary>
     private Vector2 ClampToScreen(Vector2 p, float scale, float? width = null)
     {
         var screenW = Screen.width / scale;
@@ -467,13 +519,9 @@ internal sealed partial class SettingsWindow
         }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
-            // 画到一半出错：收起还没关的裁剪组、关掉窗口，只记一次日志，不让它每帧刷错误拖慢游戏（重新打开会再试一次）
-            _ui.Unwind();
-            Alpha = 1;
-            Visible = false;
-            _open = 0;
-            GameInputBlock.Capturing = false;
-            Motion.Set("win:open", 0);
+            // 画到一半出错：收起还没关的裁剪组、关掉窗口（复位录键、挡键、后方描出的部件并保存，同 Close），
+            // 只记一次日志，不让它每帧刷错误拖慢游戏（重新打开会再试一次）
+            Abort();
             Main.Mod.Logger.Error($"设置窗口出错，已关闭（{_view} {_category} 页，向导第 {_wizard} 步）：{ex.Message}");
             Main.Mod.Logger.LogException(ex);
         }
@@ -569,8 +617,14 @@ internal sealed partial class SettingsWindow
 
         if (GameInputBlock.Ready)
         {
-            // 搜索框：放得下时 260 宽，放不下时缩到 180；标签页总是放得下（不够时标签页缩小字号）
+            // 搜索框：放得下时最宽 280，一般不窄于 200；标签页用最小的一档还放不下（英文）时，搜索框再让到 160，
+            // 保证最后一个标签右边离搜索框还有 10（2026-12-14 截图验收：英文的「General」被搜索框盖住）
             var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 200, 280);
+            var smallest = TabsWidth(SmallestTabs.Size, SmallestTabs.Pad);
+            if (right - x - searchW - 16 - 10 < smallest)
+            {
+                searchW = Mathf.Max(160, right - x - 16 - 10 - smallest);
+            }
             right = SearchField(new Rect(right - searchW, 12, searchW, 40)) - 16;
         }
         else
@@ -580,8 +634,10 @@ internal sealed partial class SettingsWindow
         }
 
         // 标签页总览和分类页都显示（2026-12-14 用户先说总览上太挤、只在分类页显示，看过以后又让加回来，同时把设置向导挪进通用页腾出位置）
-        Tabs(new Rect(x, 8, right - x, 48));
+        Tabs(new Rect(x, 8, right - x - 10, 48));
     }
+
+    private static readonly (int Size, float Pad) SmallestTabs = (11, 6f);
 
     /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>
     private static float TabsWidth(int size, float pad)
@@ -598,7 +654,9 @@ internal sealed partial class SettingsWindow
     /// <summary>八个标签页：当前这一页白色粗体，下面一道带光的下划线（弹簧滑过去，颜色跟着这一类）；放不下时缩小字号、收紧留白。</summary>
     private void Tabs(Rect room)
     {
-        var (size, pad) = TabsWidth(14, 22) <= room.width ? (14, 22f) : TabsWidth(13, 14) <= room.width ? (13, 14f) : (12, 10f);
+        // 粗体正文只有 11、13、14、15 几档（12 会归到 13），所以最小一档用 11 号、留白收到 6
+        var (size, pad) = TabsWidth(14, 22) <= room.width ? (14, 22f) : TabsWidth(13, 14) <= room.width ? (13, 14f)
+            : TabsWidth(13, 8) <= room.width ? (13, 8f) : (SmallestTabs.Size, SmallestTabs.Pad);
         var current = _view == View.Home || Searching ? 0 : Array.IndexOf(Categories, _category) + 1;
         var x = room.x;
         var selected = Rect.zero;
@@ -675,8 +733,48 @@ internal sealed partial class SettingsWindow
     };
 
     /// <summary>颜色按通道缓动（换标签页时色晕 0.5 秒渐变过去）。</summary>
-    private static Color EaseColor(string id, Color target) =>
-        new(Motion.Animate(id + ":r", target.r, Motion.Page), Motion.Animate(id + ":g", target.g, Motion.Page), Motion.Animate(id + ":b", target.b, Motion.Page), 1);
+    private static readonly Dictionary<string, string[]> ColorKeys = new();
+
+    /// <summary>颜色按三个通道各自缓动；三个通道的动画名按 id 拼一次（原来每帧拼三次，2026-12-14 验收）。</summary>
+    private static Color EaseColor(string id, Color target)
+    {
+        if (!ColorKeys.TryGetValue(id, out var k))
+        {
+            k = new[] { id + ":r", id + ":g", id + ":b" };
+            ColorKeys[id] = k;
+        }
+
+        return new Color(Motion.Animate(k[0], target.r, Motion.Page), Motion.Animate(k[1], target.g, Motion.Page), Motion.Animate(k[2], target.b, Motion.Page), 1);
+    }
+
+    private Overlay? _drawing; // 这一次画窗口用的 Overlay（给只建一次的窗口委托用）
+    private GUI.WindowFunction? _windowFunction;
+
+    /// <summary>各类详情页、向导每一步的 Scope 和滚动区名字：预先拼好（原来每帧拼）。</summary>
+    private static readonly Dictionary<Category, (string Scope, string Scroll)> DetailNames = new();
+    private static readonly Dictionary<int, (string Scope, string Scroll)> WizardNames = new();
+
+    private static (string Scope, string Scroll) DetailName(Category c)
+    {
+        if (!DetailNames.TryGetValue(c, out var n))
+        {
+            n = (c + ":", "detail:" + c);
+            DetailNames[c] = n;
+        }
+
+        return n;
+    }
+
+    private static (string Scope, string Scroll) WizardName(int step)
+    {
+        if (!WizardNames.TryGetValue(step, out var n))
+        {
+            n = ("wiz" + step + ":", "wiz" + step);
+            WizardNames[step] = n;
+        }
+
+        return n;
+    }
 
     /// <summary>当前标签页的序号：总览 0，各类 1–7。</summary>
     private int TabIndex() => _view == View.Home ? 0 : Array.IndexOf(Categories, _category) + 1;
@@ -692,6 +790,9 @@ internal sealed partial class SettingsWindow
         };
         if (text == null)
         {
+            // 没有胶囊时也占着它的控件编号（同搜索框的清空按钮）：胶囊排在搜索框前面取编号，原来它一出现搜索框的编号就变了，
+            // 正在打字时焦点跳走、后面打的字丢了（2026-12-14 验收）
+            GUIUtility.GetControlID(FocusType.Passive);
             return right;
         }
 
@@ -808,12 +909,4 @@ internal sealed partial class SettingsWindow
         s.Accent == AccentStrength.Off || !AccentApplies(s) ? string.Empty
         : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍：中") : Lang.T("强弱拍：高力度");
 
-    /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
-    private static string SongTitle(LevelInfo info)
-    {
-        static string Plain(string text) => Regex.Replace(text, "<[^>]*>", string.Empty).Trim();
-        var song = Plain(info.Song);
-        var artist = Plain(info.Artist);
-        return artist.Length > 0 ? song + " — " + artist : song;
-    }
 }
