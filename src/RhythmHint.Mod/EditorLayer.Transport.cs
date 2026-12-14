@@ -184,6 +184,7 @@ internal sealed partial class EditorLayer
         Glow(new Rect(play.x - 14, play.y - 10, play.width + 28, play.height + 26), With(Ok, 0.25f + (0.15f * hover)));
         Fill(play, Color.Lerp(Ok, Color.white, 0.15f * hover), 22);
         Icon(play.center, 20, _player.Playing ? "pause" : "play", Ink);
+        Tip("play", play, Lang.T("空格"));
         if (_ui.Click(play))
         {
             TogglePlay(s);

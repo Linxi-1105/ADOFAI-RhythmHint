@@ -247,8 +247,9 @@ internal sealed partial class EditorLayer
 
         // 顶上的胶囊：试玩中、从哪开始、用的是没保存的手序、Esc 返回编辑
         var parts = new[] { Lang.T("试玩中"), Lang.T("自第 {0} 块开始", trial.Floor), Lang.T("使用未保存的手序") };
-        var back = Lang.T("返回编辑");
-        var w = 40 + Measure(parts[0], 13, Face.Body, true).x + Measure(parts[1], 13).x + Measure(parts[2], 13).x + 40 + Measure(back, 13).x + 90;
+        // 不写键名（2026-12-14 用户：界面上尽量不要显示快捷键）：试玩中暂停（Esc）即返回编辑
+        var back = Lang.T("暂停即返回编辑");
+        var w = 40 + Measure(parts[0], 13, Face.Body, true).x + Measure(parts[1], 13).x + Measure(parts[2], 13).x + Measure(back, 13).x + 90;
         var cap = new Rect((_width - w) / 2, 22, w, 38);
         Fill(cap, new Color(0.06f, 0.065f, 0.075f, 0.88f), 19);
         Stroke(cap, With(Color.white, 0.08f), 1, 19);
@@ -261,8 +262,7 @@ internal sealed partial class EditorLayer
         x += Measure(parts[1], 13).x + 16;
         Label(new Rect(x, cap.y, 300, cap.height), parts[2], 13, Gold);
         x += Measure(parts[2], 13).x + 18;
-        KeyHint(new Rect(x, cap.y + 9, 36, 20), "Esc", Text3);
-        Label(new Rect(x + 44, cap.y, 200, cap.height), back, 13, Text2);
+        Label(new Rect(x, cap.y, 220, cap.height), back, 13, Text3);
 
         if (!trial.Ended)
         {
@@ -312,22 +312,23 @@ internal sealed partial class EditorLayer
 
         var edit = Lang.T("返回编辑");
         var again = Lang.T("再次试玩");
-        var ew = Ui.ButtonWidth(edit, "edit", true) + 60;
-        var aw = Ui.ButtonWidth(again, "refresh", true) + 40;
+        var ew = Ui.ButtonWidth(edit, "edit", true) + 24;
+        var aw = Ui.ButtonWidth(again, "refresh", true) + 24;
         var bx = card.center.x - ((ew + aw + 14) / 2);
         _ui.Hue = Ok;
-        if (_ui.Button("tedit", new Rect(bx, card.yMax - 78, ew, 50), edit, "edit", ButtonKind.Primary, true))
+        var editRect = new Rect(bx, card.yMax - 78, ew, 50);
+        Tip("tedit", editRect, "Esc");
+        if (_ui.Button("tedit", editRect, edit, "edit", ButtonKind.Primary, true))
         {
             EndTrial(returnToEditor: true);
         }
 
         _ui.Hue = Accent;
-        KeyHint(new Rect(bx + ew - 50, card.yMax - 63, 40, 20), "Esc", Ink);
-        if (_ui.Button("tagain", new Rect(bx + ew + 14, card.yMax - 78, aw, 50), again, "refresh", ButtonKind.Normal, true))
+        var againRect = new Rect(bx + ew + 14, card.yMax - 78, aw, 50);
+        Tip("tagain", againRect, "R");
+        if (_ui.Button("tagain", againRect, again, "refresh", ButtonKind.Normal, true))
         {
             RetryTrial();
         }
-
-        KeyHint(new Rect(bx + ew + 14 + aw - 32, card.yMax - 63, 22, 20), "R", Text3);
     }
 }

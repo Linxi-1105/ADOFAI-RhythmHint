@@ -9,6 +9,7 @@ namespace RhythmHint;
 /// <summary>
 /// 手序信息抽屉（示意页 v2 第 3 页）：从右边滑出、后面压暗。只放要填的三项（作者、说明、文件名）和保存位置，
 /// 谱面信息只读；字号、间距大，一组之间留出整行空白。
+/// 编辑页的抽屉分「手序信息」「快捷键」两页；曲库页（<paramref name="s"/> 为 null）只有快捷键（见 .Shortcuts）。
 /// </summary>
 internal sealed partial class EditorLayer
 {
@@ -23,7 +24,7 @@ internal sealed partial class EditorLayer
     private string _fileFor = string.Empty;   // _fileText 是哪个文档、哪个文件名时填的
     private GUIStyle? _areaStyle;
 
-    private void Drawer(EditSession s, Rect whole)
+    private void Drawer(EditSession? s, Rect whole)
     {
         if (_drawer && !_drawerWas)
         {
@@ -62,16 +63,37 @@ internal sealed partial class EditorLayer
         Alpha = saved;
     }
 
-    private void DrawerContents(EditSession s, Rect r)
+    private void DrawerContents(EditSession? s, Rect r)
     {
-        var tab = s.Tab;
-        var doc = tab.Doc;
-        Label(new Rect(r.x, r.y, r.width, 40), Lang.T("手序信息"), 25, Text, Face.Display);
         if (_ui.Button("drawerclose", new Rect(r.xMax - 36, r.y + 2, 36, 36), string.Empty, "close", ButtonKind.Ghost))
         {
             _drawer = false;
             GUIUtility.keyboardControl = 0;
         }
+
+        if (s == null)
+        {
+            Label(new Rect(r.x, r.y, r.width, 40), Lang.T("快捷键"), 25, Text, Face.Display);
+        }
+        else
+        {
+            var pages = new[] { Lang.T("手序信息"), Lang.T("快捷键") };
+            var picked = _ui.Segmented("drawertab", new Rect(r.x, r.y + 2, Ui.SegmentedWidth(pages), 36), pages, _drawerTab);
+            if (picked != _drawerTab && picked >= 0)
+            {
+                _drawerTab = picked;
+                GUIUtility.keyboardControl = 0;
+            }
+        }
+
+        if (s == null || _drawerTab == 1)
+        {
+            ShortcutList(s, new Rect(r.x, r.y + 76, r.width, r.height - 76));
+            return;
+        }
+
+        var tab = s.Tab;
+        var doc = tab.Doc;
 
         var y = r.y + 76;
         Section(r.x, ref y, Lang.T("手序"));

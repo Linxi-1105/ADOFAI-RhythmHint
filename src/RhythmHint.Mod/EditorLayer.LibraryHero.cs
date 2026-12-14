@@ -407,7 +407,7 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>
-    /// 主按钮一行（示意页 .ctarow）：「开始编辑 Enter」绿色渐变带光、悬停时光变强、按下下沉；旁边两行说明；右边次要操作——
+    /// 主按钮一行（示意页 .ctarow）：「开始编辑」绿色渐变带光（快捷键 Enter 悬停时提示）、悬停时光变强、按下下沉；旁边两行说明；右边次要操作——
     /// 在文件夹中显示（选了手序卡片时选中那个文件，否则打开关卡文件夹）、删除（只在选了手序卡片时出现，先确认，移入回收站）。
     /// </summary>
     private void HeroActions(LibEntry entry, Rect r, float p, bool live)
@@ -415,9 +415,8 @@ internal sealed partial class EditorLayer
         Shifted(0, 0, p, () =>
         {
             var label = Lang.T("开始编辑");
-            var keyW = Measure("Enter", 12, Face.Mono, true).x + 14;
             var textW = Measure(label, 18, Face.Display).x;
-            var cta = new Rect(r.x, r.y, 34 + textW + 12 + keyW + 30, r.height);
+            var cta = new Rect(r.x, r.y, 34 + textW + 34, r.height);
             var hover = live ? _ui.Hover("lstart", cta) : 0;
             var down = false;
             var clicked = live && _ui.Click(cta, out down);
@@ -426,7 +425,11 @@ internal sealed partial class EditorLayer
             Gradient(body, new Color(0.49f, 0.94f, 0.71f), new Color(0.13f, 0.66f, 0.63f), 20);
             Fill(new Rect(body.x + 12, body.y + 1, body.width - 24, 1), With(Color.white, 0.45f));
             Label(new Rect(body.x + 34, body.y, textW + 4, body.height), label, 18, Ink, Face.Display);
-            LibKey(new Rect(body.x + 34 + textW + 12, body.center.y - 11, keyW, 22), "Enter", Ink, With(Ink, 0.15f));
+            if (live)
+            {
+                Tip("lstart", cta, "Enter");
+            }
+
             if (clicked)
             {
                 StartEdit(entry);

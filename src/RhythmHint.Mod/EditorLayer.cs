@@ -145,7 +145,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 EditKeys(_session);
             }
-            else if (_page == Page.Library)
+            else if (_page == Page.Library && !_drawer)
             {
                 LibraryKeys();
             }
@@ -704,7 +704,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
             }
             else
             {
+                // 快捷键抽屉开着时曲库不接鼠标（抽屉自己管自己的）
+                var interactive = _ui.Interactive;
+                _ui.Interactive = interactive && !_drawer;
                 LibraryPage(whole);
+                _ui.Interactive = interactive;
+                Drawer(null, whole);
             }
 
             if (_browsing && _page == Page.Library)
@@ -725,6 +730,8 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 DrawModal(whole, _modal);
             }
+
+            DrawTip(whole);
         }
         finally
         {

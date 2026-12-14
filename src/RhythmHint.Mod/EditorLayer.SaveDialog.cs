@@ -10,7 +10,7 @@ namespace RhythmHint;
 /// 保存前的对话框（2026-12-14 用户：保存手序的时候应该提示输入类似于说明之类的东西）：填手序作者和说明（文件格式里本来就有，不改格式），
 /// 下面写明将保存成哪个文件。作者预填：打开的是已有手序就用它原来的，新建的用上次保存时填的名字（<see cref="Settings.EditorAuthor"/>）。
 /// 文件夹里同名的是别人的手序时会另存「名字 (2).json」（<see cref="EditSaver.TargetName"/>），对话框里说明不会覆盖原文件。
-/// Enter 保存（作者框里按也算，说明框里 Enter 是换行），Esc 先离开输入框、再按取消。窗口开着时游戏收不到按键（编辑器开着就挡）。
+/// Enter 保存（作者框里按也算，说明框里 Enter 是换行），Esc 先离开输入框、再按取消；按钮上不写键，悬停时提示。窗口开着时游戏收不到按键（编辑器开着就挡）。
 /// </summary>
 internal sealed partial class EditorLayer
 {
@@ -153,10 +153,11 @@ internal sealed partial class EditorLayer
             // 按钮：取消（Esc）、保存（Enter）
             var by = r.yMax - 30 - 46;
             var saveLabel = Lang.T("保存");
-            var sw = HintButtonWidth(saveLabel, "Enter", true) + 36;
+            var sw = Ui.ButtonWidth(saveLabel, "save", true) + 36;
             var saveRect = new Rect(r.xMax - 36 - sw, by, sw, 46);
             _ui.Hue = Ok;
-            if (HintButton("savedlg", saveRect, saveLabel, "save", ButtonKind.Primary, "Enter", true))
+            Tip("savedlg", saveRect, "Enter");
+            if (_ui.Button("savedlg", saveRect, saveLabel, "save", ButtonKind.Primary, true))
             {
                 _ui.Hue = Accent;
                 ConfirmSave(s);
@@ -165,8 +166,10 @@ internal sealed partial class EditorLayer
 
             _ui.Hue = Accent;
             var cancel = Lang.T("取消");
-            var cw = HintButtonWidth(cancel, "Esc", false, false) + 30;
-            if (HintButton("savecancel", new Rect(saveRect.x - 12 - cw, by + 3, cw, 40), cancel, "close", ButtonKind.Ghost, "Esc", false))
+            var cw = Ui.ButtonWidth(cancel, "close") + 16;
+            var cancelRect = new Rect(saveRect.x - 12 - cw, by + 3, cw, 40);
+            Tip("savecancel", cancelRect, "Esc");
+            if (_ui.Button("savecancel", cancelRect, cancel, "close", ButtonKind.Ghost))
             {
                 CancelSave();
             }

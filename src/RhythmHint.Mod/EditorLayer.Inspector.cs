@@ -27,7 +27,7 @@ internal sealed partial class EditorLayer
         });
         var y = card.yMax + 16;
 
-        // 轨道预览占剩下的大部分，对照按行数，快捷键放得下才放；各块依次从右边滑进来
+        // 轨道预览占剩下的大部分，对照按行数；各块依次从右边滑进来（快捷键列表挪进右上的抽屉，2026-12-14 用户：界面上尽量不要显示快捷键）
         var refs = s.Doc.References.Keys.ToList();
         var (trackH, refH) = InspectorHeights(r.yMax - y, refs.Count);
         if (trackH > 0)
@@ -49,13 +49,6 @@ internal sealed partial class EditorLayer
             });
             y = refCard.yMax + 16;
         }
-
-        if (r.yMax - y > 90)
-        {
-            var p4 = Build(_pageAt, 0.34f, 0.6f);
-            var top = y;
-            Shifted(48 * (1 - p4), 0, p4, () => Shortcuts(s, new Rect(r.x + 8, top + 4, r.width - 16, r.yMax - top - 4)));
-        }
     }
 
     private static void Card(Rect r)
@@ -70,7 +63,7 @@ internal sealed partial class EditorLayer
         Label(new Rect(r.x, r.y, r.width, 20), tab.Selected.Count > 1 ? Lang.T("选中的音符（{0} 个）", tab.Selected.Count) : Lang.T("选中的音符"), 13, Text3);
         if (tab.Selected.Count == 0)
         {
-            Label(new Rect(r.x, r.y + 40, r.width, 60), Lang.T("点击音符即可选中，也可按 ↑ ↓ 逐个选择；在空白处拖动可框选一段。"), 14, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+            Label(new Rect(r.x, r.y + 40, r.width, 60), Lang.T("点击音符即可选中；在空白处拖动可框选一段。"), 14, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
             return;
         }
 
@@ -97,7 +90,7 @@ internal sealed partial class EditorLayer
         var by = r.yMax - 32;
         var bx = r.x;
         bx += ActionButton("mirror", bx, by, Lang.T("镜像"), "swap", "M", () => Mirror(s)) + 6;
-        bx += ActionButton("revert", bx, by, Lang.T("还原"), "reset", "⌫", () => Revert(s)) + 6;
+        bx += ActionButton("revert", bx, by, Lang.T("还原"), "reset", "Backspace", () => Revert(s)) + 6;
         if (notes.Any(n => n.NeedsReview))
         {
             ActionButton("confirm", bx, by, Lang.T("确认"), "check", "Enter", () => ConfirmSelection(s, advance: true));
@@ -166,11 +159,10 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>检查器底部的小按钮（图标、字、快捷键），返回宽度。</summary>
+    /// <summary>检查器底部的小按钮（图标、字；快捷键悬停时提示），返回宽度。</summary>
     private float ActionButton(string id, float x, float y, string label, string icon, string key, Action run)
     {
-        var kw = Measure(key, 12, Face.Mono, true).x + 10;
-        var w = Measure(label, 13).x + 26 + 10 + kw + 14;
+        var w = Measure(label, 13).x + 30 + 14;
         var box = new Rect(x, y, w, 32);
         var clicked = _ui.Click(box, out var pressed);
         var hover = _ui.Hover("act" + id, box);
@@ -178,9 +170,7 @@ internal sealed partial class EditorLayer
         Fill(r, With(Color.white, 0.04f + (0.06f * hover) + (pressed ? 0.06f : 0)), 9);
         Icon(new Vector2(r.x + 16, r.center.y), 15, icon, Mix(Text2, Text, hover));
         Label(new Rect(r.x + 30, r.y, w, r.height), label, 13, Mix(Text2, Text, hover));
-        var kr = new Rect(r.xMax - kw - 8, r.y + 7, kw, 18);
-        Fill(kr, With(Color.white, 0.07f), 5);
-        Label(kr, key, 12, Text3, Face.Mono, true, TextAnchor.MiddleCenter);
+        Tip("act" + id, box, key);
         if (clicked)
         {
             run();
@@ -274,46 +264,6 @@ internal sealed partial class EditorLayer
         if (Event.current.type == EventType.MouseDown)
         {
             _refMenu = false;
-        }
-    }
-
-    /// <summary>
-    /// 快捷键：左边键帽（同宽，按最长的那个），右边说明紧跟着（2026-12-14 用户截图：原来两列之间空得很开、对不齐，看着像两张表）。
-    /// </summary>
-    private static void Shortcuts(EditSession s, Rect r)
-    {
-        var labels = string.Join(" ", s.Doc.KeyLabels.Select(KeyBindings.Display));
-        var lines = new (string Key, string What)[]
-        {
-            (labels, Lang.T("更改到此轨道")),
-            ("↑ ↓", Lang.T("上一个、下一个音符")),
-            ("Shift ← →", Lang.T("左右移动")),
-            ("M", Lang.T("镜像")),
-            ("Ctrl Z / Y", Lang.T("撤销、重做")),
-            (Lang.T("空格"), Lang.T("播放、暂停")),
-            ("N", Lang.T("下一处待检查")),
-        };
-        var keyW = 0f;
-        foreach (var (key, _) in lines)
-        {
-            keyW = Mathf.Max(keyW, Measure(key, 12, Face.Mono, true).x + 16);
-        }
-
-        keyW = Mathf.Min(keyW, r.width * 0.45f);
-        var y = r.y;
-        foreach (var (key, what) in lines)
-        {
-            if (y + 24 > r.yMax)
-            {
-                break;
-            }
-
-            var cap = new Rect(r.x, y + 2, keyW, 20);
-            Fill(cap, With(Color.white, 0.06f), 5);
-            Stroke(cap, With(Color.white, 0.08f), 1, 5);
-            Label(cap, Ellipsize(key, 12, keyW - 8, Face.Mono, true), 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-            Label(new Rect(cap.xMax + 12, y, r.width - keyW - 12, 24), Ellipsize(what, 12, r.width - keyW - 12), 12, Text3);
-            y += 27;
         }
     }
 }

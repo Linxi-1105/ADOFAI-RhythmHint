@@ -350,8 +350,9 @@ internal sealed partial class EditorLayer
         {
             Legend(new Rect(SidePad + 22, whole.height - 52, listW, 24));
 
-            // 当前关卡可直接编辑（2026-12-14 用户问玩家自己的谱怎么办：在关卡或关卡编辑器里试玩时按快捷键最直接）
-            var hint = Lang.T("在关卡中或在关卡编辑器中试玩时按 {0}，可直接编辑当前关卡。", Overlay.EditorKey);
+            // 当前关卡可直接编辑（2026-12-14 用户问玩家自己的谱怎么办：在关卡或关卡编辑器里试玩时按快捷键最直接；
+            // 同一天用户又说界面上尽量不要显示快捷键：这里不写键，键名在右上的快捷键列表里）
+            var hint = Lang.T("在关卡中或在关卡编辑器中试玩时，可直接打开手序编辑器编辑当前关卡。");
             Label(new Rect(whole.width - SidePad - 760, whole.height - 52, 760, 24), hint, 12, Text3, anchor: TextAnchor.MiddleRight);
         });
     }
@@ -440,24 +441,34 @@ internal sealed partial class EditorLayer
     {
         var cy = r.center.y;
 
-        // 「Esc 返回游戏」：键帽加文字，整块可点；同示意页 .ghost，平时没有底，悬停时出浅底
+        // 「返回游戏」：图标加文字，整块可点；同示意页 .ghost，平时没有底，悬停时出浅底（快捷键 Esc 悬停时提示）
         var back = Lang.T("返回游戏");
-        var keyW = Measure("Esc", 12, Face.Mono, true).x + 14;
-        var bw = 12 + keyW + 10 + Measure(back, 14).x + 14;
+        var bw = 12 + 18 + 10 + Measure(back, 14).x + 14;
         var br = new Rect(r.xMax - bw, cy - 20, bw, 40);
         var hover = _ui.Hover("lback", br);
         var pressed = _ui.Click(br, out var down);
         var body = new Rect(br.x, br.y + (down ? 1 : 0), br.width, br.height);
         Fill(body, With(Color.white, 0.06f * hover), 12);
-        LibKey(new Rect(body.x + 12, body.center.y - 11, keyW, 22), "Esc", Text2, With(Color.white, 0.08f));
-        Label(new Rect(body.x + 12 + keyW + 10, body.y, bw, body.height), back, 14, Mix(Text2, Text, hover));
+        Icon(new Vector2(body.x + 21, body.center.y), 17, "exit", Mix(Text2, Text, hover));
+        Label(new Rect(body.x + 12 + 18 + 10, body.y, bw, body.height), back, 14, Mix(Text2, Text, hover));
+        Tip("lback", br, "Esc");
         if (pressed)
         {
             Close();
+            return;
         }
 
-        // 搜索框（示意页 .searchmini：340×44，右边 Ctrl F 键帽）
-        var search = new Rect(br.x - 28 - 340, cy - 22, 340, 44);
+        // 快捷键列表：键盘图标，打开右边的抽屉
+        var keys = new Rect(br.x - 12 - 40, cy - 20, 40, 40);
+        if (_ui.Button("lkeys", keys, string.Empty, "keyboard", ButtonKind.Ghost))
+        {
+            OpenShortcuts();
+        }
+
+        Tip("lkeys", keys, Lang.T("快捷键"));
+
+        // 搜索框（示意页 .searchmini：340×44；快捷键 Ctrl F 悬停时提示）
+        var search = new Rect(keys.x - 20 - 340, cy - 22, 340, 44);
         var focused = GUI.GetNameOfFocusedControl() == SearchField;
         var lit = Motion.Ease("ed:searchlit", focused ? 1 : 0, 0.2f);
         var sh = _ui.Hover("lsearch", search);
@@ -475,14 +486,13 @@ internal sealed partial class EditorLayer
             GUI.FocusControl(SearchField);
         }
 
-        var q = _ui.TextField(SearchField, new Rect(search.x + 44, search.y, search.width - 116, search.height), _libQuery, 14, out _);
+        var q = _ui.TextField(SearchField, new Rect(search.x + 44, search.y, search.width - 60, search.height), _libQuery, 14, out _);
         if (q != _libQuery)
         {
             _libQuery = q;
         }
 
-        var kw = Measure("Ctrl F", 12, Face.Mono, true).x + 14;
-        LibKey(new Rect(search.xMax - 14 - kw, search.center.y - 11, kw, 22), "Ctrl F", Text2, With(Color.white, 0.08f));
+        Tip("lsearch", search, "Ctrl F");
     }
 
     /// <summary>
@@ -676,7 +686,7 @@ internal sealed partial class EditorLayer
         else if (_libTab == 0)
         {
             title = Lang.T("尚无编辑过的关卡");
-            body = Lang.T("可在「自制关卡」中选择关卡开始编辑，或在关卡中按 {0} 编辑当前关卡。", KeyBindings.Display(Main.Settings.EditorHotkey.Trim()));
+            body = Lang.T("可在「自制关卡」中选择关卡开始编辑，也可在关卡中直接打开手序编辑器编辑当前关卡。");
         }
         else
         {

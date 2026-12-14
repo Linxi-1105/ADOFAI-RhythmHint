@@ -99,12 +99,12 @@ internal sealed partial class EditorLayer
     {
         var tab = s.Tab;
         var doc = tab.Doc;
-        // 返回曲库：箭头加 Esc 键帽（和曲库右上的「Esc 返回游戏」对应，Esc 一层一层往回退）
-        var back = new Rect(r.x, r.y + 6, 76, 40);
+        // 返回曲库：只画箭头（快捷键 Esc 悬停时提示，2026-12-14 用户：界面上尽量不要显示快捷键）
+        var back = new Rect(r.x, r.y + 6, 40, 40);
         var hover = _ui.Hover("back", back);
         Fill(back, With(Color.white, 0.05f + (0.06f * hover)), 20);
-        Icon(new Vector2(back.x + 21, back.center.y), 18, "prev", Mix(Text2, Text, hover));
-        KeyHint(new Rect(back.x + 36, back.center.y - 10, 30, 20), "Esc", Mix(Text3, Text2, hover));
+        Icon(back.center, 18, "prev", Mix(Text2, Text, hover));
+        Tip("back", back, "Esc");
         if (_ui.Click(back))
         {
             ShowLibrary(fromEdit: true);
@@ -145,27 +145,34 @@ internal sealed partial class EditorLayer
         var info = new Rect(x - 40, r.y + 6, 40, 40);
         if (_ui.Button("info", info, string.Empty, "sliders", ButtonKind.Ghost))
         {
+            _drawerTab = 0;
             _drawer = !_drawer;
         }
 
+        Tip("info", info, Lang.T("手序信息与快捷键"));
+
         x = info.x - 12;
         var saveLabel = Lang.T("保存");
-        var saveW = HintButtonWidth(saveLabel, "Ctrl S", true) + 36;
+        var saveW = Ui.ButtonWidth(saveLabel, "save", true) + 24;
         var saveRect = new Rect(x - saveW, r.y + 4, saveW, 44);
-        if (HintButton("save", saveRect, saveLabel, "save", ButtonKind.Primary, "Ctrl S", true))
+        if (_ui.Button("save", saveRect, saveLabel, "save", ButtonKind.Primary, true))
         {
             Save(s);
         }
 
+        Tip("save", saveRect, "Ctrl S");
+
         x = saveRect.x - 12;
 
         var trialLabel = Lang.T("从此处试玩");
-        var trialW = HintButtonWidth(trialLabel, "T", false) + 32;
+        var trialW = Ui.ButtonWidth(trialLabel, "flag") + 16;
         var trialRect = new Rect(x - trialW, r.y + 6, trialW, 40);
-        if (HintButton("trial", trialRect, trialLabel, "flag", ButtonKind.Normal, "T", false))
+        if (_ui.Button("trial", trialRect, trialLabel, "flag"))
         {
             StartTrial(s);
         }
+
+        Tip("trial", trialRect, "T");
 
         x = trialRect.x - 12;
 
@@ -173,13 +180,13 @@ internal sealed partial class EditorLayer
         if (reviews.Count > 0)
         {
             var label = Lang.T("待检查 {0}", reviews.Count);
-            var w = Measure(label, 14, Face.Body, true).x + 58;
+            var w = Measure(label, 14, Face.Body, true).x + 28;
             var rr = new Rect(x - w, r.y + 6, w, 40);
             var h = _ui.Hover("review", rr);
             Fill(rr, With(Warn, 0.13f + (0.06f * h)), 12);
             Stroke(rr, With(Warn, 0.35f), 1, 12);
             Label(new Rect(rr.x + 14, rr.y, w, rr.height), label, 14, Warn, bold: true);
-            KeyHint(new Rect(rr.xMax - 30, rr.y + 10, 20, 20), "N", Warn);
+            Tip("review", rr, "N");
             if (_ui.Click(rr))
             {
                 NextReview(s);
@@ -194,11 +201,15 @@ internal sealed partial class EditorLayer
             Redo(s);
         }
 
+        Tip("redo", redo, "Ctrl Y");
+
         var undo = new Rect(redo.x - 42, r.y + 7, 38, 38);
         if (IconButton("undo", undo, "reset", tab.History.CanUndo))
         {
             Undo(s);
         }
+
+        Tip("undo", undo, "Ctrl Z");
 
         x = undo.x - 18;
         var changed = doc.Stats().Changed;
@@ -207,38 +218,6 @@ internal sealed partial class EditorLayer
         var sw = Measure(status, 13).x;
         Circle(new Vector2(x - sw - 12, r.center.y), 4, dirty ? Warn : Ok);
         Label(new Rect(x - sw, r.y, sw + 4, r.height), status, 13, Text3);
-    }
-
-    /// <summary>键名小块（按钮里提示快捷键）。</summary>
-    /// <summary>
-    /// 带快捷键的按钮：图标、字、键帽从左到右排在按钮正中（2026-12-14 用户截图：键帽压在「保存」上，原来按钮把图标和字排在正中、键帽另外贴在右边）。
-    /// 按钮的底、悬停、按下照 <see cref="Ui.Button"/>（不给字，只画底）。
-    /// </summary>
-    private bool HintButton(string id, Rect r, string label, string icon, ButtonKind kind, string key, bool big)
-    {
-        var clicked = _ui.Button(id, r, string.Empty, null, kind, big);
-        var color = kind == ButtonKind.Primary ? Ink : Text;
-        var size = big ? 16 : 14;
-        var bold = kind == ButtonKind.Primary;
-        var tw = Measure(label, size, Face.Body, bold).x;
-        var kw = Measure(key, 12, Face.Mono, true).x + 10;
-        var x = r.center.x - (HintButtonWidth(label, key, big, bold) / 2);
-        Icon(new Vector2(x + 9, r.center.y), 17, icon, color);
-        Label(new Rect(x + 26, r.y, tw + 4, r.height), label, size, color, bold: bold);
-        KeyHint(new Rect(x + 26 + tw + 10, r.center.y - 10, kw, 20), key, color);
-        return clicked;
-    }
-
-    /// <summary>带快捷键的按钮里内容的宽度（图标、字、键帽）。</summary>
-    private static float HintButtonWidth(string label, string key, bool big, bool bold = true) =>
-        26 + Measure(label, big ? 16 : 14, Face.Body, bold).x + 10 + Measure(key, 12, Face.Mono, true).x + 10;
-
-    private static void KeyHint(Rect r, string key, Color color)
-    {
-        var w = Measure(key, 12, Face.Mono, true).x + 10;
-        var box = new Rect(r.xMax - w, r.y, w, r.height);
-        Fill(box, With(color, 0.12f), 5);
-        Label(box, key, 12, With(color, 0.85f), Face.Mono, true, TextAnchor.MiddleCenter);
     }
 
     private bool IconButton(string id, Rect r, string icon, bool enabled)
