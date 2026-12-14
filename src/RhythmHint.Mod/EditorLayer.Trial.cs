@@ -86,6 +86,7 @@ internal sealed partial class EditorLayer
         Main.Overlay!.Trial = new TrialNotes(s.Chart, s.Doc.ToFingering(DateTimeOffset.Now).Notes, s.Doc.Keys);
         _session?.WriteDrafts(force: true);
         Close();
+        _blockUntil = 0; // 试玩马上开始，按键要交给游戏
         _trial = new TrialState(floor, s.Chart, s.Doc.Keys);
         ReplayApi.EnsureUnpaused();
         ReplayApi.Restart(floor, 1f);

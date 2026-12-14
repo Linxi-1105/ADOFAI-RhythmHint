@@ -26,6 +26,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
     private readonly LevelLibrary _library = new();
     private EditorPlayer _player = null!;
     private bool _visible;
+    private float _blockUntil;      // 关上后到这个时间之前仍挡游戏输入（见 UpdateBody）
     private Page _page = Page.Library;
     private EditSession? _session;
     private string _hotkeyText = "\0";
@@ -157,7 +158,9 @@ internal sealed partial class EditorLayer : MonoBehaviour
             LibraryChanged();
         }
 
-        GameInputBlock.EditorOpen = _visible || TrialBlocking;
+        // 关上后幕布收回期间（再加 0.2 秒）仍挡游戏的输入：关上的那一下和紧接着的第二下 Esc 不漏给游戏
+        // （2026-12-14 用户：按两下 Esc 直接跳到游戏界面）
+        GameInputBlock.EditorOpen = _visible || TrialBlocking || Now < _blockUntil;
     }
 
     /// <summary>说明框有焦点：Enter 是换行，不当作离开输入框。</summary>
@@ -265,6 +268,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
         _visible = false;
         _closedAt = Now;
+        _blockUntil = Now + CurtainOut + 0.2f;
         _player.Stop();
         _session?.WriteDrafts(force: true);
         _modal = null;
