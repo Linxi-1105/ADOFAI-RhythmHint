@@ -105,6 +105,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         try
         {
             UpdateBody();
+            TickPreview();
         }
         catch (Exception ex)
         {

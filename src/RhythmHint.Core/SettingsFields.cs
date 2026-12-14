@@ -184,6 +184,9 @@ public sealed partial class Settings
     /// <summary>手序编辑器上次保存时填的手序作者：新建的手序保存时预填（2026-12-14 用户：保存时应提示填写说明之类）。</summary>
     public string EditorAuthor = string.Empty;
 
+    /// <summary>手序编辑器曲库的试听关掉了（2026-12-14 用户：曲库要有网页示意页那样的试听；默认开着）。</summary>
+    public bool EditorPreviewOff;
+
     /// <summary>
     /// 回放（试验性，2.0.0 起）：每一局结束时把回放存进「文档\RhythmHint\Replays」（2026-12-09 用户：应该自动保存所有回放）。
     /// 关掉后只留在内存里，退出游戏前仍可观看刚才这一局。

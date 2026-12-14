@@ -814,7 +814,6 @@
   "打开关卡": "Open level",
   "已在常用文件夹中": "Already in your folders",
   "加入常用文件夹": "Add to your folders",
-  "已将 {0} 加入常用文件夹，其中的关卡将列在「自制关卡」中。": "Added {0} to your folders. Its levels are listed under Custom levels.",
   "曲库": "Library",
   "正在准备本关的手序": "Preparing this level's fingering",
   "正在打开曲库": "Opening the library",
@@ -843,5 +842,14 @@
   "试玩": "Play-test",
   "游戏中": "In the game",
   "在关卡中或在关卡编辑器中试玩时，打开手序编辑器编辑当前关卡": "Open the fingering editor for the current level, in a level or while play-testing in the level editor",
-  "暂停即返回编辑": "Pause to return to editing"
+  "暂停即返回编辑": "Pause to return to editing",
+  "已将 {0} 加入常用文件夹，曲库顶部已增加同名分页。": "{0} was added to favorite folders, and a tab with the same name was added at the top of the library.",
+  "已估算 {0} / {1}": "Estimated {0} / {1}",
+  "取消估算": "Cancel estimation",
+  "估算全部难度": "Estimate all difficulties",
+  "在后台估算 {0} 首尚未估算的关卡，可照常浏览和编辑": "Estimates the {0} levels not yet estimated in the background; you can keep browsing and editing",
+  "谱师 {0}": "Charter {0}",
+  "文件夹 {0}": "Folder {0}",
+  "停止试听": "Stop preview",
+  "试听": "Preview"
 }

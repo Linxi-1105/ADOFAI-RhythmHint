@@ -351,7 +351,8 @@ internal sealed partial class EditorLayer
         {
             var first = Mathf.Max(0, (int)(scroll / BrowseRow));
             var last = Mathf.Min(_browseItems.Count - 1, (int)((scroll + r.height) / BrowseRow) + 1);
-            for (var i = first; i <= last; i++)
+            // 点一行可能当场换掉列表（进了子文件夹）：每次都按现在的条数判断（2026-12-14 用户日志：这里下标越界）
+            for (var i = first; i <= last && i < _browseItems.Count; i++)
             {
                 var item = _browseItems[i];
                 var row = new Rect(6, 4 + (i * BrowseRow) - scroll, r.width - 12, BrowseRow - 4);
@@ -441,7 +442,7 @@ internal sealed partial class EditorLayer
             common.Add(_browseDir);
             SaveCommonFolders(common);
             _library.Refresh();
-            Toast(Lang.T("已将 {0} 加入常用文件夹，其中的关卡将列在「自制关卡」中。", Path.GetFileName(_browseDir.TrimEnd('\\', '/'))), true);
+            Toast(Lang.T("已将 {0} 加入常用文件夹，曲库顶部已增加同名分页。", Path.GetFileName(_browseDir.TrimEnd('\\', '/'))), true);
         }
     }
 }

@@ -39,7 +39,8 @@ internal sealed partial class EditorLayer
     private int _rippleNote = -1;
     private float _rippleAt = -10;
 
-    private static float Now => Time.unscaledTime;
+    // 界面动画的时钟：每帧最多走 1/30 秒（Motion.Now），卡一帧时幕布、换页、封面飞行不会一下跳过一大截（同设置窗口，2026-12-14）
+    private static float Now => Motion.Now;
 
     /// <summary>四次方缓出：一开始快，越来越慢地停住（不回弹）。</summary>
     private static float OutQuart(float t) => 1 - Mathf.Pow(1 - Mathf.Clamp01(t), 4);
@@ -349,25 +350,49 @@ internal sealed partial class EditorLayer
         return _hueCache;
     }
 
+    private static Texture2D? _shade;
+
     /// <summary>
     /// 曲库的压暗：左边列表那一栏暗一些，往右平滑地变亮（照示意页 .bgshade 的走向），底部再压一点。
-    /// 用一条条细竖条按平滑曲线画，不用几段直线渐变拼接（拼接处会看出折痕）。
+    /// 预先算好一张贴图（双线性过滤、不平铺）一次拉满整屏，暗部加极轻的抖动消色阶（2026-12-14 用户：渐变左下角会显示淡淡的网格线；
+    /// 原来用 48 条竖条叠画、每条多 1 像素，重叠处透明度加倍成了竖线，底部压暗再叠一层出了横向接缝）。
     /// </summary>
     private static void LibraryShade(Rect whole)
     {
-        const int strips = 48;
-        var w = whole.width * 0.7f / strips;
-        for (var i = 0; i < strips; i++)
+        if (Event.current.type != EventType.Repaint)
         {
-            var t = (i + 0.5f) / strips;
-            var a = 0.78f * (1 - Mathf.SmoothStep(0, 1, t));
-            if (a > 0.004f)
+            return;
+        }
+
+        _shade ??= ShadeTexture();
+        GUI.DrawTexture(whole, _shade, ScaleMode.StretchToFill, true, 0f, Fade(Base), 0f, 0f);
+    }
+
+    private static Texture2D ShadeTexture()
+    {
+        const int w = 512;
+        const int h = 256;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+        var px = new Color32[w * h];
+        var random = new System.Random(7);
+        for (var y = 0; y < h; y++)
+        {
+            // 贴图第 0 行在下面：v 从下往上 0–1
+            var v = (y + 0.5f) / h;
+            var bottom = v < 0.38f ? 0.7f * Mathf.SmoothStep(0, 1, 1 - (v / 0.38f)) : 0;
+            for (var x = 0; x < w; x++)
             {
-                Fill(new Rect(whole.x + (i * w), whole.y, w + 1, whole.height), With(Base, a));
+                var u = (x + 0.5f) / w;
+                var left = u < 0.7f ? 0.78f * (1 - Mathf.SmoothStep(0, 1, u / 0.7f)) : 0;
+                var a = 1 - ((1 - left) * (1 - bottom));
+                var dither = (float)(random.NextDouble() - 0.5) / 255f;
+                px[(y * w) + x] = new Color32(255, 255, 255, (byte)Mathf.Clamp(Mathf.RoundToInt((a + dither) * 255), 0, 255));
             }
         }
 
-        FadeUp(new Rect(whole.x, whole.y + (whole.height * 0.62f), whole.width, whole.height * 0.38f), With(Base, 0.7f));
+        tex.SetPixels32(px);
+        tex.Apply();
+        return tex;
     }
 
     /// <summary>记下这次编辑前每个音符的键（换键后从原来的轨道滑过去）。</summary>

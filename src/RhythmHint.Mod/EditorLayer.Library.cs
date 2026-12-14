@@ -35,7 +35,9 @@ internal sealed partial class EditorLayer
     private int _libTab;
     private int _libSelected;
     private string _libQuery = string.Empty;
-    private (int Tab, string Query, int Levels, int Recent, string Current) _entriesKey = (-1, string.Empty, 0, 0, string.Empty);
+    private (int Tab, string Query, int Levels, int Recent, string Current, string Folders) _entriesKey = (-1, string.Empty, 0, 0, string.Empty, string.Empty);
+    private List<string> _folderTabs = new();   // 常用文件夹（分页 2 起）
+    private string _folderTabsFor = "\0";
     private string? _libCard;        // 选中的手序卡片：文件名；空串是新建；null 是游戏会用的那份
     private float _filesAt = float.NegativeInfinity; // 上次按歌分组手序文件的时间（列目录要读盘，两秒最多一次）
     private Dictionary<string, List<FingeringCandidate>> _filesBySong = new();
@@ -65,7 +67,9 @@ internal sealed partial class EditorLayer
         public LibEntry(string path, string song, string artist, LibraryLevel? level, bool current)
         {
             // 关卡标题常带 Unity 富文本（<size=65>、<color>），显示时去掉（2026-12-14 用户截图：「deleted</size>」原样显示）
-            var plain = CustomFingering.PlainText(song);
+            // 曲名为空时照 LevelTitle 的规则取名（歌曲文件名、关卡文件名、文件夹名，跳过 level、song 这类默认名；
+            // 2026-12-14 用户：很多关卡没有正经的名字，列表里出现「level」，有歌名就好办）
+            var plain = CustomFingering.PlainText(LevelTitle.SongOrFiles(song, artist, level?.Header.SongFile, path));
             Path = path;
             Song = plain.Length > 0 ? plain : System.IO.Path.GetFileNameWithoutExtension(path);
             Artist = CustomFingering.PlainText(artist);
@@ -79,6 +83,9 @@ internal sealed partial class EditorLayer
         public string Path { get; }
 
         public string Song { get; }
+
+        /// <summary>列表里有同名的几关时用来区分的一行（谱师，或所在文件夹）；不重名时为空。</summary>
+        public string Extra { get; set; } = string.Empty;
 
         public string Artist { get; }
 
@@ -139,7 +146,7 @@ internal sealed partial class EditorLayer
         var current = CurrentLevelEntry();
 
         // 每帧都要比（不拼字符串，免得每帧产生垃圾）
-        var key = (_libTab, _libQuery, _library.Levels.Count, _recent.Count, current?.Path ?? string.Empty);
+        var key = (_libTab, _libQuery, _library.Levels.Count, _recent.Count, current?.Path ?? string.Empty, Main.Settings.EditorFolders);
         if (key == _entriesKey)
         {
             return;
@@ -165,11 +172,18 @@ internal sealed partial class EditorLayer
         }
         else
         {
+            // 第 1 页是全部自制关卡；第 2 页起是各个常用文件夹，只列这个文件夹里的
+            var folder = _libTab >= 2 && _libTab - 2 < _folderTabs.Count ? _folderTabs[_libTab - 2] : null;
             foreach (var level in _library.Levels)
             {
-                _entries.Add(new LibEntry(level.Path, level.Header.Song, level.Header.Artist, level, current != null && SamePath(level.Path, current.Path)));
+                if (folder == null || InFolder(level.Path, folder))
+                {
+                    _entries.Add(new LibEntry(level.Path, level.Header.Song, level.Header.Artist, level, current != null && SamePath(level.Path, current.Path)));
+                }
             }
         }
+
+        MarkSameNames(_entries);
 
         if (_libQuery.Trim().Length > 0)
         {
@@ -254,11 +268,87 @@ internal sealed partial class EditorLayer
         }
         else if (Pressed(KeyCode.Tab))
         {
-            SwitchTab(1 - _libTab);
+            SwitchTab((_libTab + 1) % (2 + FolderTabs().Count));
         }
         else if (Ctrl && Pressed(KeyCode.F))
         {
             _focusSearch = true;
+        }
+    }
+
+    /// <summary>
+    /// 常用文件夹各成一个分页（2026-12-14 用户：加入常用文件夹后，分类里应多出一个新的），只列这个文件夹里的关卡。
+    /// 设置里的列表变了才重读。
+    /// </summary>
+    private List<string> FolderTabs()
+    {
+        if (_folderTabsFor != Main.Settings.EditorFolders)
+        {
+            _folderTabsFor = Main.Settings.EditorFolders;
+            _folderTabs = CommonFolders();
+            if (_libTab >= 2 + _folderTabs.Count)
+            {
+                _libTab = 1; // 正看着的文件夹被移出了常用
+            }
+        }
+
+        return _folderTabs;
+    }
+
+    private static string FolderName(string folder)
+    {
+        var name = System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'));
+        return name.Length > 0 ? name : folder;
+    }
+
+    private static bool InFolder(string path, string folder)
+    {
+        var root = folder.TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private int CountIn(string folder)
+    {
+        var n = 0;
+        foreach (var level in _library.Levels)
+        {
+            n += InFolder(level.Path, folder) ? 1 : 0;
+        }
+
+        return n;
+    }
+
+    /// <summary>不再把这个文件夹列为常用（文件不动）；正看着它的分页时回到「自制关卡」。</summary>
+    private void RemoveFolderTab(string folder)
+    {
+        var folders = CommonFolders();
+        folders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+        SaveCommonFolders(folders);
+        _library.Refresh();
+        if (_libTab >= 2)
+        {
+            SwitchTab(1);
+        }
+    }
+
+    /// <summary>同名的几关：加一行区分（谱师不同时写谱师，否则写所在文件夹）。</summary>
+    private static void MarkSameNames(List<LibEntry> entries)
+    {
+        foreach (var group in entries.GroupBy(e => e.Song, StringComparer.OrdinalIgnoreCase))
+        {
+            var same = group.ToList();
+            if (same.Count < 2)
+            {
+                continue;
+            }
+
+            var charters = same.Select(e => e.Charter).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            foreach (var e in same)
+            {
+                e.Extra = charters == same.Count && e.Charter.Length > 0
+                    ? Lang.T("谱师 {0}", e.Charter)
+                    : Lang.T("文件夹 {0}", FolderName(System.IO.Path.GetDirectoryName(e.Path) ?? e.Path));
+            }
         }
     }
 
@@ -379,10 +469,12 @@ internal sealed partial class EditorLayer
         var current = CurrentLevelEntry() != null ? 1 : 0;
         var onX = 0f;
         var onW = 0f;
-        for (var i = 0; i < 2; i++)
+        var folders = FolderTabs();
+        for (var i = 0; i < 2 + folders.Count; i++)
         {
-            var label = i == 0 ? Lang.T("最近编辑") : Lang.T("自制关卡");
-            var count = (i == 0 ? _recent.Count + current : _library.Levels.Count).ToString(CultureInfo.InvariantCulture);
+            var folder = i >= 2 ? folders[i - 2] : null;
+            var label = i == 0 ? Lang.T("最近编辑") : i == 1 ? Lang.T("自制关卡") : Ellipsize(FolderName(folder!), 15, 180);
+            var count = (i == 0 ? _recent.Count + current : i == 1 ? _library.Levels.Count : CountIn(folder!)).ToString(CultureInfo.InvariantCulture);
             var on = _libTab == i;
             var lw = Measure(label, 15, Face.Body, on).x;
             var cw = Measure(count, 12, Face.Mono).x;
@@ -391,6 +483,24 @@ internal sealed partial class EditorLayer
             Fill(tr, With(Color.white, 0.05f * hover), 10); // 悬停时出浅底（同示意页 .tabs2）
             Label(new Rect(tr.x + 16, tr.y, lw + 4, tr.height), label, 15, on ? Text : Mix(Text3, Text2, hover), bold: on);
             Label(new Rect(tr.x + 16 + lw + 6, tr.y + 1, cw + 4, tr.height), count, 12, With(Text3, 0.7f), Face.Mono);
+            if (folder != null)
+            {
+                // 常用文件夹的分页：悬停显示完整路径，右上角一个小叉可移除（只是不再列，文件不动）
+                Tip("ltab" + i, tr, folder);
+                var x2 = new Rect(tr.xMax - 8, tr.y - 4, 16, 16);
+                if (hover > 0.3f)
+                {
+                    var xh = _ui.Hover("ltabx" + i, x2);
+                    Circle(x2.center, 8, With(Color.Lerp(Text3, Danger, xh), hover));
+                    Icon(x2.center, 10, "close", With(Ink, hover));
+                    if (_ui.Click(x2))
+                    {
+                        RemoveFolderTab(folder);
+                        return;
+                    }
+                }
+            }
+
             if (_ui.Click(tr))
             {
                 SwitchTab(i);
@@ -405,7 +515,8 @@ internal sealed partial class EditorLayer
             x = tr.xMax + 6;
         }
 
-        OpenFileButton(new Rect(x + 22, cy - 20, 0, 40));
+        var fx = OpenFileButton(new Rect(x + 22, cy - 20, 0, 40));
+        EstimateAll(new Rect(fx + 12, cy - 20, 0, 40));
 
         // 选中的分页下面一道带光的绿线，换分页时滑过去、宽度跟着变
         var ux = Motion.Reduced ? onX : Motion.Spring("ed:ltabx", onX, 4, 0.9f);
@@ -418,7 +529,7 @@ internal sealed partial class EditorLayer
     /// 「打开关卡文件」：紧跟在分页后面，绿色的浅底和描边、带文件夹图标（2026-12-14 用户：打开文件不应靠右，而且应显眼一点，
     /// 让玩家知道可以导入文件。原来是搜索框旁边一个灰色小字按钮）。
     /// </summary>
-    private void OpenFileButton(Rect at)
+    private float OpenFileButton(Rect at)
     {
         var label = Lang.T("打开关卡文件");
         var w = Measure(label, 14, Face.Body, true).x + 58;
@@ -435,6 +546,8 @@ internal sealed partial class EditorLayer
         {
             OpenBrowser();
         }
+
+        return r.xMax;
     }
 
     private void HeaderRight(Rect r)
@@ -602,7 +715,14 @@ internal sealed partial class EditorLayer
         if (Main.Settings.ShowDifficulty)
         {
             var icon = Mathf.Lerp(46, 64, focus);
-            TierIcon(new Rect(x, row.center.y - (icon / 2), icon, icon), TierOf(entry));
+            // 刚估算出来的难度：图标从小到大淡入（Motion.Ease 新 id 直接在目标值，早就有难度的不动）
+            var tier = TierOf(entry);
+            var shown = Motion.Reduced ? 1 : Motion.Ease("ed:tierin:" + entry.Path, tier > 0 ? 1 : 0, 0.3f);
+            var grow = tier > 0 ? Mathf.Lerp(0.6f, 1, shown) : 1;
+            var saved = Alpha;
+            Alpha = saved * (tier > 0 ? Mathf.Lerp(0.3f, 1, shown) : 1);
+            TierIcon(new Rect(x + (icon * (1 - grow) / 2), row.center.y - (icon * grow / 2), icon * grow, icon * grow), tier);
+            Alpha = saved;
             x += icon + 18;
         }
 
@@ -613,6 +733,11 @@ internal sealed partial class EditorLayer
         var size = big ? 25 : 18;
         Label(new Rect(x, row.center.y - (big ? 26 : 21), tw, 34), Ellipsize(entry.Song, size, tw, Face.Display), size, Text, Face.Display);
         var sub = entry.Current ? Lang.T("{0}　当前关卡", entry.Artist) : entry.Artist;
+        if (entry.Extra.Length > 0)
+        {
+            sub = sub.Length > 0 ? sub + "    " + entry.Extra : entry.Extra;
+        }
+
         Label(new Rect(x, row.center.y + (big ? 8 : 4), tw, 20), Ellipsize(sub, 13, tw), 13, Mix(Text3, Text2, focus));
 
         if (status.Text.Length > 0)

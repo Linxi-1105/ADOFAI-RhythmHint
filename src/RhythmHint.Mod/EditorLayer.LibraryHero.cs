@@ -114,23 +114,45 @@ internal sealed partial class EditorLayer
         HeroActions(entry, new Rect(r.x, y + 46, r.width, 64), B(0.44f, 0.5f), live);
     }
 
+    /// <summary>长标题断成两行：第一行尽量多放（优先在空格处断），第二行放不下时末尾加省略号。</summary>
+    private static (string First, string Second) SplitTitle(string title, int size, float width)
+    {
+        var cut = title.Length;
+        while (cut > 1 && Measure(title.Substring(0, cut), size, Face.Display).x > width)
+        {
+            cut--;
+        }
+
+        var space = title.LastIndexOf(' ', Mathf.Max(0, cut - 1));
+        if (space > cut / 2)
+        {
+            cut = space;
+        }
+
+        var rest = title.Substring(cut).TrimStart();
+        return (title.Substring(0, cut).TrimEnd(), Ellipsize(rest, size, width, Face.Display));
+    }
+
     /// <summary>封面右边：估算难度一行、大标题（太长时缩小字号，再放不下换两行）、曲师和谱师、几个数字。整块和封面底边对齐（示意页 align-items:flex-end）。</summary>
     private void HeroInfo(LibEntry entry, Rect r, float since, bool live)
     {
         float B(float delay, float duration = 0.55f) => live ? Build(since, delay, duration) : 1;
 
+        // 标题：一行放得下用 52，再不行 40；还放不下自己断成两行（34 号、每行 42 高，第二行放不下加省略号），高度是定的，
+        // 下面的曲师、谱师和数字按它往下排（2026-12-14 用户截图：长标题折行后压在曲师那一行上，原来按估算的折行高度排）
         var title = entry.Song;
         var titleSize = 52;
-        var wrap = false;
         var titleH = 64f;
+        string? second = null;
         if (Measure(title, 52, Face.Display).x > r.width)
         {
             titleSize = 40;
             titleH = 50;
             if (Measure(title, 40, Face.Display).x > r.width)
             {
-                wrap = true;
-                titleH = Mathf.Min(WrappedHeight(title, 40, r.width, Face.Display), 100);
+                titleSize = 34;
+                (title, second) = SplitTitle(title, 34, r.width);
+                titleH = 84;
             }
         }
 
@@ -149,10 +171,16 @@ internal sealed partial class EditorLayer
         }
 
         var pt = live ? OutQuart(Phase(since, 0.12f, 0.55f)) : 1;
-        if (wrap)
+        if (second != null)
         {
             var ty = y;
-            Shifted(18 * (1 - pt), 0, pt, () => Label(new Rect(r.x - 2, ty, r.width, titleH), title, 40, Text, Face.Display, wrap: true, anchor: TextAnchor.UpperLeft));
+            var line1 = title;
+            var line2 = second;
+            Shifted(18 * (1 - pt), 0, pt, () =>
+            {
+                Label(new Rect(r.x - 2, ty, r.width + 4, 42), line1, 34, Text, Face.Display);
+                Label(new Rect(r.x - 2, ty + 42, r.width + 4, 42), line2, 34, Text, Face.Display);
+            });
         }
         else
         {
@@ -444,6 +472,18 @@ internal sealed partial class EditorLayer
             if (file != null && RecycleBin.Available && MinorButton("ldelete", ref x, r.center.y, Lang.T("删除"), "trash", live))
             {
                 ConfirmDelete(file);
+            }
+
+            // 试听开关（默认开着；关掉后记住）
+            if (entry.Level != null)
+            {
+                var on = !Main.Settings.EditorPreviewOff;
+                var playing = on && _preview.Playing.Length > 0;
+                if (MinorButton("lpreview", ref x, r.center.y, on ? Lang.T("停止试听") : Lang.T("试听"), playing ? "volume" : "play", live))
+                {
+                    Main.Settings.EditorPreviewOff = on;
+                    Main.Settings.Save(Main.Mod);
+                }
             }
 
             if ((file != null || entry.Level != null) && MinorButton("lreveal", ref x, r.center.y, Lang.T("在文件夹中显示"), "folder", live))
