@@ -471,7 +471,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 中间一栏的一行：保留的小旗子、结果（颜色同结果）、标签（最近、未保存）、准确率；下面录制时间、从哪里开始和倍速、小进度条；行尾播放键。
-    /// 点一下选中，再点一下（0.4 秒内，即双击）观看；播放键直接观看（从哪里开始按设置）。dy 是淡入时往下错开的距离。
+    /// 点一下选中，再点一下（0.4 秒内，即双击）观看；播放键直接观看（从头开始）。dy 是淡入时往下错开的距离。
     /// </summary>
     private void RunRow(ReplaySummary run, bool selected, bool newest, Settings s, float dy)
     {
@@ -483,7 +483,7 @@ internal sealed partial class SettingsWindow
         var clicked = _ui.Click(hit, out var pressed);
         if (playClicked)
         {
-            Watch(run, s.ReplayStartSeconds);
+            Watch(run);
         }
         else if (clicked)
         {
@@ -493,7 +493,7 @@ internal sealed partial class SettingsWindow
             _replayClickedAt = Time.unscaledTime;
             if (again)
             {
-                Watch(run, s.ReplayStartSeconds);
+                Watch(run);
             }
         }
 
@@ -565,7 +565,7 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 回放页的键盘：↑ ↓ 在中间一栏换一局，Enter 观看（从哪里开始按设置）；搜索框里按 Esc 先清空，再按一次离开搜索框。
+    /// 回放页的键盘：↑ ↓ 在中间一栏换一局，Enter 观看（从头开始）；搜索框里按 Esc 先清空，再按一次离开搜索框。
     /// 在别的输入框里打字、正在录快捷键时不管。
     /// </summary>
     private void ReplayKeys()
@@ -612,7 +612,7 @@ internal sealed partial class SettingsWindow
         else if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
         {
             e.Use();
-            Watch(_replaySelected, Main.Settings.ReplayStartSeconds);
+            Watch(_replaySelected);
         }
     }
 }

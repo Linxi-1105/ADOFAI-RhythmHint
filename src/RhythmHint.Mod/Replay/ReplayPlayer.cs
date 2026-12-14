@@ -133,6 +133,11 @@ internal static class ReplayPlayer
     /// <summary>正在重开（跳转、换倍速），画面在擦黑。</summary>
     public static bool Busy => Active && _waitingForStart;
 
+    /// <summary>刚开始播、第一次重开还没完成（加载过渡盖着画面，见 ReplayHud.Opening）。</summary>
+    public static bool Starting => Busy && _reason == RestartReason.Start;
+
+    private static RestartReason _reason;
+
     /// <summary>
     /// 重开中、画面已经到了新的位置（擦黑结束、新一局进了开局状态：等开始、倒计时、检查点），只差预备拍走完。
     /// 顶部「正在跳转」到这时就收起（2026-12-09 用户：实际上已经跳转过去了，提示要等倒计时结束才消失）。
@@ -179,7 +184,7 @@ internal static class ReplayPlayer
     /// 开始播一局。origin：这一关是回放自己载入的时，载入前玩家所在的地方（菜单、选关界面、自制关卡列表，或在别的关卡里点了 F8 回放库）；
     /// 就在这一关里开始时为 null。
     /// </summary>
-    /// <param name="startAt">从这个歌曲时间开始并暂停在那里（观看刚才这一局时从死亡前几秒开始，见 ReplayPlan.StartNearEnd）；null 从头开始。</param>
+    /// <param name="startAt">从这个歌曲时间开始、直接播放（死亡画面上看刚才这一局时从死亡前几秒开始，见 ReplayPlan.StartNearEnd）；null 从头开始。</param>
     public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null)
     {
         if (!Active)
@@ -208,14 +213,13 @@ internal static class ReplayPlayer
         Speed = (float)recording.Speed;
         Main.Mod.Logger.Log($"回放：开始（{recording.DisplayTitle}，{recording.Hits.Count} 次判定，第 {recording.StartFloor}–{recording.EndFloor} 块，{recording.Result}"
             + $"{(recording.NoFail ? "，不死模式" : string.Empty)}）");
+        _arrive = null;
         if (startAt is double at)
         {
-            _arrive = at;
             RestartAt(ReplayPlan.SeekFloor(recording, at, canStart: ReplayApi.CanRestartAt), at, RestartReason.Start);
             return;
         }
 
-        _arrive = null;
         RestartAt(recording.StartFloor, recording.Hits.Count > 0 ? recording.Hits[0].T : 0, RestartReason.Start);
     }
 
@@ -360,6 +364,12 @@ internal static class ReplayPlayer
             return;
         }
 
+        ExitHere();
+        ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
+    }
+
+    private static void ExitHere()
+    {
         var speed = _savedNextSpeed;
         var floor = _exitFloor;
         ExitWatch.Restart();
@@ -403,7 +413,7 @@ internal static class ReplayPlayer
         }
 
         _queued = null;
-
+        _reason = reason;
         _clockOrigin = null;
 
         ReplayApi.EnsureUnpaused();
@@ -449,6 +459,12 @@ internal static class ReplayPlayer
             if (started && state != "PlayerControl")
             {
                 _sawNewRun = true;
+            }
+
+            if (started && state == "Checkpoint" && ReplayApi.FixStartVolume())
+            {
+                // 从检查点开局的淡入目标是 0（见 ReplayApi.FixStartVolume）：改成关卡音量，游戏自己的淡入就能淡上来
+                Main.Mod.Logger.Warning($"回放：从检查点开局的目标音量是 0，改为关卡音量 {ReplayApi.LevelVolume():0.##}（载入关卡后第一次开局就从检查点开始时，游戏把清零后的音量记成了开局音量）");
             }
 
             if ((!started || state == "Start") && RestartWatch.Elapsed.TotalSeconds > RestartTimeout)
@@ -553,7 +569,7 @@ internal static class ReplayPlayer
 
         _musicChecked = true;
         var music = ReplayApi.Music();
-        var verdict = MusicCheck.Judge(music.HasClip, music.Playing, music.ListenerPaused, music.Time, music.Expected, music.Length);
+        var verdict = MusicCheck.Judge(music.HasClip, music.Playing, music.ListenerPaused, music.Time, music.Expected, music.Length, music.Volume, music.LevelVolume);
         if (verdict is MusicState.Fine or MusicState.NoSong or MusicState.OutOfRange)
         {
             return;
@@ -564,6 +580,11 @@ internal static class ReplayPlayer
         {
             var resumed = ReplayApi.ResumeMusic();
             Main.Mod.Logger.Log($"回放：{(resumed ? "已从该在的位置接着放音乐" : "没能接着放音乐")}：{ReplayApi.Music().Detail}");
+        }
+        else if (MusicCheck.NeedsVolume(verdict))
+        {
+            var restored = ReplayApi.RestoreSongVolume();
+            Main.Mod.Logger.Log($"回放：{(restored ? "已把音乐音量恢复为关卡音量" : "没能恢复音乐音量")}：{ReplayApi.Music().Detail}");
         }
     }
 

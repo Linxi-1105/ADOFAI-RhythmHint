@@ -46,4 +46,16 @@ public class MusicCheckTests
     [Fact]
     public void LevelWithoutSongIsLeftAlone() =>
         Assert.False(MusicCheck.NeedsResume(MusicCheck.Judge(false, false, false, 0, 10, 0)));
+
+    [Fact]
+    public void PlayingAtZeroVolumeIsSilentUnlessTheLevelItselfIsMuted()
+    {
+        // 2026-12-14 用户录到：从检查点开局的回放 isPlaying=True、位置对，但 volume=0，一直没声音
+        var silent = MusicCheck.Judge(true, true, false, 100.634, 100.645, 130.6, volume: 0, levelVolume: 1);
+        Assert.Equal(MusicState.Silent, silent);
+        Assert.True(MusicCheck.NeedsVolume(silent));
+        Assert.False(MusicCheck.NeedsResume(silent));
+        Assert.Equal(MusicState.Fine, MusicCheck.Judge(true, true, false, 100.634, 100.645, 130.6, volume: 0, levelVolume: 0));
+        Assert.Equal(MusicState.Fine, MusicCheck.Judge(true, true, false, 100.634, 100.645, 130.6, volume: 0.8, levelVolume: 0.8));
+    }
 }

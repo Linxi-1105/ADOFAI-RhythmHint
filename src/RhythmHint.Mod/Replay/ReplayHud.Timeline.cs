@@ -70,11 +70,11 @@ internal sealed partial class ReplayHud
         WindowSkin.Circle(new Vector2(px, line.y + S(4)), S(hover ? 7 : 5.5f), Color.white);
 
         // 放大图留到最后画（ReplayHud.Draw），盖在按键面板、右侧卡片上面（2026-12-14 用户：放大图被按键面板挡住）
-        _magnifierAt = _hoverTime is double t ? (line, t) : null;
+        _magnifierAt = _hoverTime is double t ? (line, t, X(t)) : null;
     }
 
-    /// <summary>这一帧要画的悬停放大图：进度条的位置和悬停的时间。</summary>
-    private (Rect Line, double T)? _magnifierAt;
+    /// <summary>这一帧要画的悬停放大图：进度条的位置、悬停的时间和它在进度条上的横坐标。</summary>
+    private (Rect Line, double T, float X)? _magnifierAt;
 
     private static double TimeAt(Rect line, float x, double start, double length) => start + (Math.Max(0, Math.Min(1, (x - line.x) / line.width)) * (length - start));
 
@@ -108,11 +108,12 @@ internal sealed partial class ReplayHud
     }
 
     /// <summary>悬停时浮出前后 <see cref="MagnifySpan"/> 秒的每一下：时间、砖号、不完美几下、平均偏差。</summary>
-    private void DrawMagnifier(Rect line, ReplayAnalysis analysis, ReplayRecording recording, double t)
+    /// <param name="at">悬停处在进度条上的横坐标：放大图正好浮在鼠标上方（2026-12-14 用户：原来按整首歌长算位置，从检查点开始的局卡在右半边；挡住上面的按键面板没关系）。</param>
+    private void DrawMagnifier(Rect line, ReplayAnalysis analysis, ReplayRecording recording, double t, float at)
     {
         var w = S(316);
         var h = S(150);
-        var x = Mathf.Clamp(line.x + ((float)((t - 0) / Math.Max(1e-6, Math.Max(recording.SongLength, recording.EndT + 1))) * line.width) - (w / 2), S(12), Screen.width - w - S(12));
+        var x = Mathf.Clamp(at - (w / 2), S(12), Screen.width - w - S(12));
         var r = new Rect(x, line.y - S(26) - h, w, h);
         SoftShadow(r, S(14), 1.2f);
         WindowSkin.Fill(r, Surface2, S(14));

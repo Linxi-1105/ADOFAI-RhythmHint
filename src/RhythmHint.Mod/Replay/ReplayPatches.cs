@@ -90,6 +90,12 @@ internal static class ReplayPatches
         // 只记下矩阵，不改画面；没装上时自定义帧率的关卡里标记会领先画面一点
         Try("scrCamera.UpdateCustomFrameRateScreen", () => Postfix(CustomFrameTarget(), nameof(ReplayHooks.CustomFramePostfix)));
 
+        // ffxCameraPlus.ScrubToTime(float)：从中途开局时游戏把开局前的镜头事件快进到开局时刻，快进一个镜头事件会把别的事件还没走完的
+        // 镜头移动、旋转、缩放一起走完或拨错（2026-12-14 用户：从第 346 块开始看回放，镜头停在几十个单位外，轨道看不见）。
+        // 非补不可：快进在 scrController 的开局协程里，回放不经手；镜头的四个共用动画是私有字段。
+        // 只在回放中换成只快进这个事件自己开的动画（见 CameraScrub），不碰判定；没装上时这类关卡从中途开始看，镜头可能跑偏
+        Try("ffxCameraPlus.ScrubToTime", () => Prefix(CameraScrubTarget(), nameof(ReplayHooks.CameraScrubPrefix)));
+
         // scrMisc.GetHitMarginInSec / GetHitMarginInDeg：判定种类。非补不可：倍速不是 1× 时游戏的判定窗口按毫秒下限变化，
         // 同一下可能判出不同结果（原本死了、慢放时没死）。回放中把这一下的结果换成录制时的，只在回放里、只换正在注入的那一下
         var forceSec = Try("scrMisc.GetHitMarginInSec", () => Postfix(HitMarginInSecTarget(), nameof(ReplayHooks.HitMarginPostfix)));
@@ -164,6 +170,9 @@ internal static class ReplayPatches
     private static MethodBase FailBarDamageTarget() => Need(AccessTools.Method(typeof(scrFailBar), "Damage", new[] { typeof(float) }), "scrFailBar.Damage");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MethodBase CameraScrubTarget() => CameraScrub.Target();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static MethodBase CustomFrameTarget() => Need(AccessTools.Method(typeof(scrCamera), "UpdateCustomFrameRateScreen"), "scrCamera.UpdateCustomFrameRateScreen");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -236,7 +245,7 @@ internal static class ReplayHooks
             return;
         }
 
-        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard || ReplayHud.PointerOverButton)
+        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard || ReplayHud.PointerOverButton || ReplayController.Launching)
         {
             __result = false;
         }
@@ -244,6 +253,14 @@ internal static class ReplayHooks
 
     /// <summary>回放重开期间（擦黑、等开始）旧的一局不判死。</summary>
     internal static bool DiePrefix() => !ReplayPlayer.Busy;
+
+    /// <summary>回放中镜头事件只快进自己开的动画（见 <see cref="CameraScrub"/>）；出错时照游戏原样快进。</summary>
+    internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t)
+    {
+        var original = true;
+        Guard(() => original = CameraScrub.Run(__instance, t));
+        return original;
+    }
 
     /// <summary>游戏按自定义帧率拷图之后，记下这时的摄像机（标记按它换算）。</summary>
     internal static void CustomFramePostfix(scrCamera __instance)

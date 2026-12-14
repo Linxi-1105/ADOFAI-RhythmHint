@@ -331,7 +331,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         if (_magnifierAt is { } magnifier)
         {
             WindowSkin.Alpha = _shown;
-            DrawMagnifier(magnifier.Line, analysis, recording, magnifier.T);
+            DrawMagnifier(magnifier.Line, analysis, recording, magnifier.T, magnifier.X);
             WindowSkin.Alpha = 1;
         }
 

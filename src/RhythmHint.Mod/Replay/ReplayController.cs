@@ -103,6 +103,14 @@ internal sealed class ReplayController : MonoBehaviour
 
     private void Step()
     {
+        // 幕布盖满再动手；万一过渡没在画（出错），最多等 1.5 秒
+        if (_launch != null && (ReplayHud.CoverReady || Time.unscaledTime - _launchAt > 1.5f))
+        {
+            var launch = _launch;
+            _launch = null;
+            launch();
+        }
+
         if (_pending != null)
         {
             TryStartPending();
@@ -278,16 +286,63 @@ internal sealed class ReplayController : MonoBehaviour
 
     private static bool HotkeyDown() => Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey);
 
-    /// <summary>从死亡前几秒开始（打开后暂停在起点）；seconds 为 0、通关和中途退出的局从头（同 <see cref="Core.ReplayPlan.StartNearEnd"/>）。</summary>
-    private static double? StartPoint(Core.ReplayRecording recording, int seconds) =>
-        seconds > 0 ? Core.ReplayPlan.StartNearEnd(recording, seconds) : null;
+    /// <summary>
+    /// 刚死在这一关、在死亡画面看这一局时从死亡前几秒开始，直接播放（2026-12-14 用户：打开回放一律从头，只有游戏里死亡后看的那一局从死亡前 10 秒开始；
+    /// 原来是设置 ReplayStartSeconds，快捷键、结算按钮、回放库都按它，并且到起点暂停，用户嫌一进去就暂停、不是从头）。
+    /// </summary>
+    private const int NearDeathSeconds = 10;
 
-    /// <summary>载入关卡后要从哪里开始（同 <see cref="StartPoint"/>）。</summary>
+    /// <summary>载入关卡后要从哪个歌曲时间开始，null 从头。</summary>
     private static double? _pendingStart;
+
+    /// <summary>正在为播一局等过渡盖满或载入关卡（加载过渡盖着画面，见 ReplayHud.Opening）。</summary>
+    internal static bool Loading => _pending != null || _launch != null;
+
+    /// <summary>等加载过渡盖满再开始的那一步（载入关卡或重开）；null 没有在等。</summary>
+    private static Action? _launch;
+
+    private static float _launchAt;
+
+    /// <summary>
+    /// 正在等过渡盖满：这时死亡、通关画面的「按任意键重来」不算（按快捷键、点按钮的这一下不能让游戏自己重开这一关）。
+    /// </summary>
+    internal static bool Launching => _launch != null;
+
+    /// <summary>这一局是从设置窗口的回放库打开的：退出回放后回到回放库（2026-12-14 用户：从 F8 进的回放，退出时应回到 F8）。</summary>
+    private static bool _backToWindow;
+
+    /// <summary>等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。</summary>
+    private static void Launch(bool covered, Action launch)
+    {
+        if (covered)
+        {
+            _launch = null;
+            launch();
+            return;
+        }
+
+        _launch = launch;
+        _launchAt = Time.unscaledTime;
+    }
+
+    /// <summary>退出回放后（<see cref="ReplayPlayer.Exit"/>）：从回放库打开的这一局，重新打开设置窗口的回放页，选中的还是这一局。</summary>
+    internal static void AfterExit()
+    {
+        if (!_backToWindow)
+        {
+            return;
+        }
+
+        _backToWindow = false;
+        Main.Overlay?.OpenReplayPage();
+    }
+
+    /// <summary>加载过渡上写的从哪里开始：从死亡前几秒开始时写明，从头时为 null（过渡按这一局写从头或从第几块开始）。</summary>
+    private static string? StartNote(double? startAt) => startAt != null ? Lang.T("从死亡前 {0} 秒开始", NearDeathSeconds) : null;
 
     /// <summary>
     /// 看刚才这一局（快捷键、死亡和通关画面的按钮、设置窗口）：在关卡里时先找这次运行里这一关录的，没有时从回放库找这一关最近一局；
-    /// 不在关卡里时是最近录的那一局（任何关卡），先载入那一关再播。
+    /// 不在关卡里时是最近录的那一局（任何关卡），先载入那一关再播。停在死亡画面时从死亡前 <see cref="NearDeathSeconds"/> 秒开始，其余从头。
     /// </summary>
     internal static void StartLast()
     {
@@ -295,23 +350,21 @@ internal sealed class ReplayController : MonoBehaviour
         if (State.Length > 0 || ReplayApi.InLevelEditor())
         {
             var level = ReplayApi.Level().Path;
-            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), Main.Settings.ReplayStartSeconds);
+            var died = State is "Fail" or "Fail2"; // 死亡画面（编辑器里试玩死后也停在 Fail2）
+            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), died, fromWindow: false);
         }
         else
         {
-            Begin(ReplayRecorder.Last ?? Saved(null), Lang.M("尚无回放。"), Main.Settings.ReplayStartSeconds);
+            Begin(ReplayRecorder.Last ?? Saved(null), Lang.M("尚无回放。"), nearDeath: false, fromWindow: false);
         }
     }
 
-    /// <summary>设置窗口回放库里没存成文件的那一局（自动保存关着时刚才这一局）：从死亡前 startSeconds 秒开始，0 从头。</summary>
-    internal static void StartRecording(Core.ReplayRecording? recording, int startSeconds) =>
-        Begin(recording, Lang.M("尚无回放。"), startSeconds);
+    /// <summary>设置窗口回放库里没存成文件的那一局（自动保存关着时刚才这一局），从头开始；退出后回到回放库。</summary>
+    internal static void StartRecording(Core.ReplayRecording? recording) =>
+        Begin(recording, Lang.M("尚无回放。"), nearDeath: false, fromWindow: true);
 
-    /// <summary>
-    /// 设置窗口回放库里点「观看」：播回放库里的某一局，随时都能点；不在那一关时先载入那一关。
-    /// startSeconds：从死亡前几秒开始（打开后暂停在起点），0 从头；播放键和 Enter 按设置，详情里的两个按钮各自指定。
-    /// </summary>
-    internal static void StartFile(string path, int startSeconds)
+    /// <summary>设置窗口回放库里点「观看」：播回放库里的某一局，随时都能点，从头开始；不在那一关时先载入那一关。退出后回到回放库。</summary>
+    internal static void StartFile(string path)
     {
         Core.ReplayRecording recording;
         try
@@ -325,15 +378,16 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        Begin(recording, Lang.M("这一局的回放文件无法读取。"), startSeconds);
+        Begin(recording, Lang.M("这一局的回放文件无法读取。"), nearDeath: false, fromWindow: true);
     }
 
     /// <summary>
     /// 开始播一局。就在这一关里时直接重开重演；否则先载入那一关（同自制关卡选关界面开始一关），载入好了在 <see cref="TryStartPending"/> 里开始。
     /// 先把条件都核对完，再结束正在录的这一局（点错、读失败时不会把正在录的截断）。
     /// </summary>
-    /// <param name="startSeconds">从死亡前几秒开始并暂停（<see cref="Core.ReplayPlan.StartNearEnd"/>）；0 从头。快捷键、结算画面按钮、回放库的播放键按设置 ReplayStartSeconds，回放库详情里的两个按钮各自指定。</param>
-    private static void Begin(Core.ReplayRecording? recording, Message missing, int startSeconds)
+    /// <param name="nearDeath">从死亡前 <see cref="NearDeathSeconds"/> 秒开始（<see cref="Core.ReplayPlan.StartNearEnd"/>：通关、中途退出的局仍从头）；否则从头。</param>
+    /// <param name="fromWindow">从设置窗口的回放库打开：退出回放后回到回放库。</param>
+    private static void Begin(Core.ReplayRecording? recording, Message missing, bool nearDeath, bool fromWindow)
     {
         if (!ReplayPatches.PlayReady)
         {
@@ -383,8 +437,14 @@ internal sealed class ReplayController : MonoBehaviour
             }
 
             _pending = null;
-            ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-            ReplayPlayer.Start(recording, null, StartPoint(recording, startSeconds));
+            var startAt = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
+            _backToWindow = fromWindow;
+            // 先让加载过渡盖满再重开：游戏自己的擦黑、星球跳回起点都在幕布后面
+            Launch(ReplayHud.Opening(recording, StartNote(startAt)), () =>
+            {
+                ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
+                ReplayPlayer.Start(recording, null, startAt);
+            });
             return;
         }
 
@@ -400,27 +460,34 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        if (State.Length > 0)
+        var pendingStart = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
+        _backToWindow = fromWindow;
+        // 先让加载过渡盖满再载入：换场景的擦黑、面板滑进来都在幕布后面（幕布上写着在载入哪一关，不再另弹「正在载入关卡」的提示：
+        // 那行提示淡出时幕布跟着一闪一闪，2026-12-14 用户录屏）
+        Launch(ReplayHud.Opening(recording, StartNote(pendingStart)), () =>
         {
-            ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        }
+            if (State.Length > 0)
+            {
+                ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
+            }
 
-        // 回放里再从回放库换看别的关卡：仍回到最初进回放之前的地方
-        _pendingOrigin = ReplayPlayer.Active && ReplayPlayer.Origin is { } before ? before : ReplayApi.CurrentPlace();
-        ReplayPlayer.Stop();
-        _pending = recording;
-        _pendingStart = StartPoint(recording, startSeconds);
-        _pendingSince = Time.unscaledTime;
-        ReplayHud.Notice(Lang.M("正在载入关卡：{0}", ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath)));
-        Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
-        if (official)
-        {
-            ReplayApi.LoadInternalLevel(recording.LevelPath);
-        }
-        else
-        {
-            ReplayApi.LoadCustomLevel(recording.LevelPath);
-        }
+            // 回放里再从回放库换看别的关卡：仍回到最初进回放之前的地方
+            _pendingOrigin = ReplayPlayer.Active && ReplayPlayer.Origin is { } before ? before : ReplayApi.CurrentPlace();
+            ReplayPlayer.Stop();
+            _pending = recording;
+            _pendingStart = pendingStart;
+            _pendingSince = Time.unscaledTime;
+            Main.Mod.Logger.Log($"回放：正在载入关卡：{ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath)}");
+            Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
+            if (official)
+            {
+                ReplayApi.LoadInternalLevel(recording.LevelPath);
+            }
+            else
+            {
+                ReplayApi.LoadCustomLevel(recording.LevelPath);
+            }
+        });
     }
 
     /// <summary>
