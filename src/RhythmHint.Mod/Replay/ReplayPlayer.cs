@@ -39,6 +39,25 @@ internal static class ReplayPlayer
 
     private static float _savedNextSpeed;
 
+    /// <summary>回放前这一关的倍速（GCS.currentSpeedTrial）：练习模式下就是练习速度，退出时按它还原（见 <see cref="_practiceSpeedAfter"/>）。</summary>
+    private static float _savedSpeed = 1f;
+
+    /// <summary>
+    /// 练习模式下回放结束后，游戏下一次重开时要换回的练习速度；没有时 null（见 <see cref="TakePracticeSpeed"/>）。
+    /// 练习模式里回放直接写了 currentSpeedTrial（见 ReplayApi.Restart），结束时还原 nextSpeedRun 不管用。照不是练习模式时「下一局才换回原速」的样子，
+    /// 这一局的砖块、歌曲 pitch 和判定保持回放的倍速（彼此一致），游戏下一次重开时再写回、重建砖块（ReplayHooks.ResetCustomLevelPrefix）。
+    /// Left 是回放结束时的速度：这期间玩家自己在练习时间轴上改了速度的，听玩家的、不再换回。
+    /// </summary>
+    private static (float Restore, float Left)? _practiceSpeedAfter;
+
+    /// <summary>取走回放结束后要换回的练习速度（游戏重开关卡时调一次）；不用换回时 null。</summary>
+    public static float? TakePracticeSpeed()
+    {
+        var pending = _practiceSpeedAfter;
+        _practiceSpeedAfter = null;
+        return pending is { } p && Math.Abs(ReplayApi.SpeedState().CurrentSpeed - p.Left) < 1e-3f ? p.Restore : null;
+    }
+
     /// <summary>退出回放后离开关卡（回放前不在这一关）；否则从 <see cref="_exitFloor"/> 重开。见 <see cref="ExitPlan"/>。</summary>
     private static bool _exitLeaves;
 
@@ -202,7 +221,8 @@ internal static class ReplayPlayer
     {
         if (!Active)
         {
-            (_savedCheckpoint, _savedNextSpeed, _) = ReplayApi.SpeedState();
+            (_savedCheckpoint, _savedNextSpeed, var current) = ReplayApi.SpeedState();
+            _savedSpeed = TakePracticeSpeed() ?? current; // 上一次回放结束后还没重开过时，练习速度还是上一次回放的倍速，按要换回的算
             // 自动播放开着时星球自己走、注入的按键会打乱它（编辑器里试玩常开着）：回放期间关掉，结束后还原
             _savedAutoPlay = ReplayApi.AutoPlay();
             if (_savedAutoPlay)
@@ -438,7 +458,8 @@ internal static class ReplayPlayer
 
     private static void ExitHere()
     {
-        var speed = _savedNextSpeed;
+        // 练习模式下下一局的速度不看 nextSpeedRun，按回放前的练习速度重开（见 ReplayApi.Restart）
+        var speed = ReplayApi.PracticeMode() ? _savedSpeed : _savedNextSpeed;
         var floor = _exitFloor;
         var from = _state;
         ExitWatch.Restart();
@@ -865,6 +886,7 @@ internal static class ReplayPlayer
         _backToWindow = false; // 正常退出在 Exit 里已经先取走；其余停下的路（超时、出错、离开关卡）都不回回放库
         if (!Active)
         {
+            _practiceSpeedAfter = null; // 已经离开了那一关：不再把练习速度带到别的关卡
             return;
         }
 
@@ -881,6 +903,7 @@ internal static class ReplayPlayer
         ForcedMargin = null;
         _expectations = null;
         ReplayApi.RestoreSpeedState(_savedCheckpoint, _savedNextSpeed);
+        _practiceSpeedAfter = ReplayApi.PracticeMode() ? (_savedSpeed, ReplayApi.SpeedState().CurrentSpeed) : null; // 练习速度等游戏下一次重开时换回
         if (_savedAutoPlay)
         {
             ReplayApi.SetAutoPlay(true);

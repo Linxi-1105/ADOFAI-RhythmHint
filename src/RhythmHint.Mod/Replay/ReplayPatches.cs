@@ -82,7 +82,8 @@ internal static class ReplayPatches
         // scrController.ResetCustomLevel：换倍速重开时要重建砖块，不然砖块按 pitch 换算的时间还是旧倍速的，打击声对不上（见 ReplayApi.Restart）。
         // 回放自己的重开已经按需重建；这个补丁管回放结束后的重开：回放把这一局换成了别的倍速、因跳转失败退出时，玩家自己按键重开走的是不重建的路。
         // 非补不可：那条路在游戏里，回放不经手。只在下一局倍速和这一局不同时把 remakeFloors 改成 true（游戏自己换倍速时就是这样），不碰判定；
-        // 没装上时只有「回放跳转失败退出后玩家接着打」这一种情况打击声会错位
+        // 练习模式下回放没能自己重开就结束时（跳转超时、出错），在这里把练习速度换回回放前的（游戏换练习速度也是直接写 currentSpeedTrial 再重建）。
+        // 没装上时只有「回放跳转失败退出后玩家接着打」这一种情况打击声会错位，练习模式下还会停在回放的倍速，直到下一次看回放
         Try("scrController.ResetCustomLevel", () => Prefix(ResetCustomLevelTarget(), nameof(ReplayHooks.ResetCustomLevelPrefix)));
 
         // scrCamera.UpdateCustomFrameRateScreen：关卡开了自定义帧率时，游戏按那个帧率把摄像机的图拷到显示的面片上，画面比摄像机慢。
@@ -273,9 +274,17 @@ internal static class ReplayHooks
         }
     }
 
-    /// <summary>下一局换了倍速时重建砖块（游戏自己换倍速时就这样重开）。</summary>
+    /// <summary>
+    /// 下一局换了倍速时重建砖块（游戏自己换倍速时就这样重开）。练习模式下回放结束后的第一次重开，先把练习速度换回回放前的
+    /// （见 ReplayPlayer.TakePracticeSpeed），变了同样重建。
+    /// </summary>
     internal static void ResetCustomLevelPrefix(ref bool remakeFloors)
     {
+        if (ReplayPlayer.TakePracticeSpeed() is float practice && ReplayApi.SetPracticeSpeed(practice))
+        {
+            remakeFloors = true;
+        }
+
         if (!remakeFloors && ReplayApi.SpeedChanges())
         {
             remakeFloors = true;

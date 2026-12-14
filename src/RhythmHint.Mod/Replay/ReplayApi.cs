@@ -481,6 +481,9 @@ internal static class ReplayApi
     /// （暂停菜单里「重新开始」走的路）。
     /// 倍速和这一局不同时重建砖块（返回 true）：不重建的话游戏只换歌曲 pitch，砖块按 pitch 换算的时间（entryTimePitchAdj）还是旧倍速的，
     /// 打击声、倒计时、星球转动都按它排（2026-12-09 用户：回放切换倍率后打击声音对不上）。游戏自己换倍速（速度挑战下一轮、暂停菜单重开）也重建。
+    /// 练习模式下游戏重开时不拿 nextSpeedRun 换倍速（ResetCustomLevel 里只在不是练习模式时 currentSpeedTrial = nextSpeedRun），
+    /// 照游戏自己换练习速度的做法直接写 currentSpeedTrial、速度变了就重建砖块（scrController.SetPracticeMode、PracticeTimeline.SetPositions）。
+    /// 原来只写 nextSpeedRun，练习模式里回放的倍速按钮无效，控制栏写的倍速和实际不符（2026-12-14 验收）。
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Restart(int floor, float speed, bool rebuild = false)
@@ -492,7 +495,8 @@ internal static class ReplayApi
 
         GCS.checkpointNum = floor;
         GCS.nextSpeedRun = speed;
-        var remake = rebuild || SpeedChanges();
+        var practiceChanged = SetPracticeSpeed(speed); // 先写：rebuild 为真时也要换练习速度
+        var remake = rebuild || practiceChanged || SpeedChanges();
         var controller = scrController.instance;
         controller.StartCoroutine(controller.ResetCustomLevel(remake));
         return remake;
@@ -616,9 +620,30 @@ internal static class ReplayApi
             async != null && async.isActive, keyboard != null && keyboard.isActive, AsyncInputManager.keyMask.Count);
     }
 
-    /// <summary>下一局的倍速和这一局不同（重开时游戏会换歌曲 pitch，砖块时间要跟着重算）。只看关卡里的重开，练习模式游戏不换倍速。</summary>
+    /// <summary>下一局的倍速和这一局不同（重开时游戏会换歌曲 pitch，砖块时间要跟着重算）。只看关卡里的重开，练习模式游戏不换倍速（见 <see cref="SetPracticeSpeed"/>）。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SpeedChanges() => ADOBase.isScnGame && !GCS.practiceMode && Math.Abs(GCS.nextSpeedRun - GCS.currentSpeedTrial) > 1e-3f;
+
+    /// <summary>
+    /// 练习模式（GCS.practiceMode）下把这一关的速度设成 speed：游戏的练习速度就是 currentSpeedTrial（练习时间轴上的百分比，
+    /// 歌曲 pitch、判定窗口都按它算），由游戏直接写、再重建砖块重开（scrController.SetPracticeMode、PracticeTimeline.SetPositions）。
+    /// 返回速度变了没有（变了要重建砖块）；不在练习模式时什么都不做。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SetPracticeSpeed(float speed)
+    {
+        if (!ADOBase.isScnGame || !GCS.practiceMode || Math.Abs(GCS.currentSpeedTrial - speed) <= 1e-3f)
+        {
+            return false;
+        }
+
+        GCS.currentSpeedTrial = speed;
+        return true;
+    }
+
+    /// <summary>在练习模式里（回放结束时用：练习速度要另外还原，见 ReplayPlayer.Stop）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool PracticeMode() => ADOBase.isScnGame && GCS.practiceMode;
 
     /// <summary>
     /// 砖块按 pitch 换算的时间和现在歌曲 pitch 的最大偏差（毫秒）。打击声、倒计时、星球转动按它排，应为 0；
