@@ -120,10 +120,9 @@ public static class Main
     private static bool _replayLoaded;
 
     /// <summary>
-    /// 装回放的补丁。Harmony 是 UMM 自带的；万一加载不了（UMM 版本太旧、文件缺失），这里只关回放。
-    /// 补丁的目标方法找不到、按名字找不唯一（游戏加了重载）时由 ReplayPatches.Try 接住，只关用到它的部分。
-    /// 设置窗口挡输入的补丁（GameInputBlock）在 Overlay.Awake 里另装，它只接住目标方法的问题，没有接 Harmony 整个加载不了的情况
-    /// （UMM 自己也靠 Harmony，实际很难出现）；那时 Awake 最后一行抛出、由 Unity 记日志，GameInputBlock 之后还能不能用没有在游戏里验证过。
+    /// 装回放的补丁。单个补丁装不上（目标找不到、按名字找不唯一、Harmony 生成替换方法时出错）由 ReplayPatches.Try 接住，只关用到它的部分。
+    /// 这里再兜底：Harmony 是 UMM 自带的，万一加载不了（UMM 版本太旧、文件缺失），或者别的意外异常漏出来，撤掉已经装上的部分、只关回放，
+    /// 不让异常抛出 OnToggle（UMM 会把整个 Mod 判为没启用）。设置窗口挡输入的补丁（GameInputBlock）在 Overlay.Awake 里另装、另有同样的处理。
     /// </summary>
     private static bool ApplyReplayPatches()
     {
@@ -132,10 +131,20 @@ public static class Main
             ReplayPatches.Apply();
             _replayLoaded = true;
         }
-        catch (Exception ex) when (ex is TypeLoadException or FileNotFoundException or FileLoadException or BadImageFormatException)
+        catch (Exception ex)
         {
+            // 接住全部异常：这里是 OnToggle 前的最后一道，漏出去整个 Mod 都启用不了；日志写明原因，回放关闭
             _replayLoaded = false;
-            Mod.Logger.Warning($"回放：加载不了 Harmony（{ex.Message}），这次运行关闭回放");
+            Mod.Logger.Warning($"回放：装补丁时出错（{ex.GetType().Name}：{ex.Message}），这次运行关闭回放，其他功能照常");
+            try
+            {
+                ReplayPatches.Remove(); // 撤掉已经装上的部分（Harmony 加载不了时什么都没装上，Remove 不碰 Harmony 的类型）
+            }
+            catch (Exception removeEx)
+            {
+                // 同上，不能漏出 OnToggle；撤不干净时回放的补丁平时只读、不改判定，留着也只是空转
+                Mod.Logger.Warning($"回放：撤掉已装的补丁时出错（{removeEx.GetType().Name}：{removeEx.Message}）");
+            }
         }
 
         return _replayLoaded;

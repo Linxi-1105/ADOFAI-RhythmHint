@@ -23,7 +23,11 @@ internal static class GameInputBlock
 {
     private const string HarmonyId = "RhythmHint.SettingsInput";
 
-    private static Harmony? _harmony;
+    /// <summary>
+    /// HarmonyLib.Harmony 的实例。字段用 object，Harmony 的类型只出现在不内联的方法里：Harmony 整个加载不了时只有那几个方法抛，
+    /// 设置窗口每帧读写的 Capturing、Ready 这些不受牵连。
+    /// </summary>
+    private static object? _harmony;
 
     /// <summary>两个补丁都装上了：设置窗口可以放输入框、录按键。</summary>
     public static bool Ready { get; private set; }
@@ -46,6 +50,10 @@ internal static class GameInputBlock
     private static (KeyCode Settings, KeyCode Replay, KeyCode Editor) _labelKeys;
     private static string[] _labels = Array.Empty<string>();
 
+    /// <summary>
+    /// 装补丁。补丁装不上时只关输入屏蔽（<see cref="Ready"/> 为假：设置窗口不放搜索框、键位退回屏幕键盘），不往外抛；
+    /// Harmony 整个加载不了时同样（Overlay.Awake 也另包了一层）。
+    /// </summary>
     public static void Apply()
     {
         if (_harmony != null)
@@ -53,42 +61,86 @@ internal static class GameInputBlock
             return;
         }
 
-        _harmony = new Harmony(HarmonyId);
+        object harmony;
         try
         {
-            // scrController.UpdateInput()：游戏每帧在这里读按键（异步输入从 AsyncInputManager.keyQueue 取）。
-            // 非补不可：在窗口里打字时游戏照样收到按键，菜单里星球会转、关卡里会判定。打字时跳过它，并扔掉这期间排队的异步按键
-            _harmony.Patch(UpdateInputTarget(), prefix: Hook(nameof(UpdateInputPrefix)));
-            // scrPlayerManager.AnyValidInputWasTriggered()：死亡、通关画面「按任意键重来 / 继续」用它，打字时当作没按
-            _harmony.Patch(AnyValidInputTarget(), postfix: Hook(nameof(AnyValidInputPostfix)));
-            // RDInputType_Keyboard：同步输入（关掉异步输入时）和菜单、选关界面按帧读键盘走这里（2026-12-09 用户实测：只补 UpdateInput 时录键位，菜单里的星球还会动）。
-            // Main / MainIgnoreActive 是「这一帧按了几个游戏键」，CheckKeyState / CheckAnyKeyState 是某个（某几个）键的状态，打字时都当作没按
-            _harmony.Patch(KeyboardTarget("Main"), prefix: Hook(nameof(CountPrefix)));
-            _harmony.Patch(KeyboardTarget("MainIgnoreActive"), prefix: Hook(nameof(CountPrefix)));
-            _harmony.Patch(KeyboardTarget("CheckKeyState"), prefix: Hook(nameof(StatePrefix)));
-            _harmony.Patch(KeyboardTarget("CheckAnyKeyState"), prefix: Hook(nameof(StatePrefix)));
+            harmony = NewHarmony();
+        }
+        catch (Exception ex) when (ex is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or BadImageFormatException)
+        {
+            // UMM 自带的 Harmony 加载不了（UMM 太旧、文件缺失）：一个补丁都装不上，设置窗口退回不打字的做法
+            Main.Mod.Logger.Warning($"设置窗口：加载不了 Harmony（{ex.Message}），搜索框不能输入，键位改用屏幕键盘选择");
+            Ready = false;
+            return;
+        }
+
+        _harmony = harmony;
+        try
+        {
+            PatchInput(harmony);
             Ready = true;
         }
-        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or AmbiguousMatchException or HarmonyException or ArgumentException or NullReferenceException)
+        // 接住全部异常：旧版游戏、游戏更新改了名（MissingMemberException）或加了重载（AmbiguousMatchException）之外，
+        // Harmony 2.3 在补丁参数名对不上、__result 类型不符时抛的是普通 Exception（生成替换方法时抛，只有改写机器码那一步才包成 HarmonyException）。
+        // 原来只接几种具体类型，其余一路抛出 Overlay.Awake。这里记日志，只关输入框和录键，设置窗口其余部分照常
+        catch (Exception ex)
         {
-            // 旧版游戏、游戏更新改了名或给这几个方法加了重载（按名字找不唯一）：只关输入框和录键，设置窗口其余部分照常
             Main.Mod.Logger.Warning($"设置窗口：挡住游戏按键的补丁装不上（{ex.GetType().Name}：{ex.Message}），搜索框不能输入，键位改用屏幕键盘选择");
-            _harmony.UnpatchAll(HarmonyId);
             Ready = false;
+            try
+            {
+                Unpatch(harmony);
+            }
+            catch (Exception unpatchEx)
+            {
+                // 同上不能往外抛。撤不掉的补丁只在窗口开着、编辑器盖着时挡输入，平时原样放行
+                Main.Mod.Logger.Warning($"设置窗口：撤掉已装的输入补丁时出错（{unpatchEx.GetType().Name}：{unpatchEx.Message}）");
+            }
         }
 
         try
         {
-            // UnityEngine.Input.mouseScrollDelta：创意工坊选曲（scnCLS.Update）直接读它滚动关卡列表，关卡编辑器（scnEditor）也读
-            // （2026-12-13 用户：在设置窗口里上下滚动时选曲列表跟着滚）。非补不可：scnCLS.Update 还做别的事，不能整个跳过；
-            // 窗口开着时返回 0。Mod 自己的窗口用 IMGUI 的滚轮事件（Event.ScrollWheel），不受影响。装不上只关这一项，其余照常
-            _harmony.Patch(AccessTools.PropertyGetter(typeof(Input), nameof(Input.mouseScrollDelta)), postfix: Hook(nameof(ScrollPostfix)));
+            PatchScroll(harmony);
         }
-        catch (Exception ex) when (ex is MissingMemberException or HarmonyException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)
+        catch (Exception ex)
         {
+            // 同上接住全部异常：装不上只关这一项，其余照常
             Main.Mod.Logger.Warning($"设置窗口：挡住滚轮的补丁装不上（{ex.GetType().Name}：{ex.Message}），在窗口里滚动时游戏的列表可能跟着滚");
         }
     }
+
+    // 下面几个用到 Harmony 的类型（Harmony、HarmonyMethod、AccessTools），不内联：Harmony 加载不了时只在调用处抛
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static object NewHarmony() => new Harmony(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Unpatch(object harmony) => ((Harmony)harmony).UnpatchAll(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PatchInput(object instance)
+    {
+        var harmony = (Harmony)instance;
+        // scrController.UpdateInput()：游戏每帧在这里读按键（异步输入从 AsyncInputManager.keyQueue 取）。
+        // 非补不可：在窗口里打字时游戏照样收到按键，菜单里星球会转、关卡里会判定。打字时跳过它，并扔掉这期间排队的异步按键
+        harmony.Patch(UpdateInputTarget(), prefix: Hook(nameof(UpdateInputPrefix)));
+        // scrPlayerManager.AnyValidInputWasTriggered()：死亡、通关画面「按任意键重来 / 继续」用它，打字时当作没按
+        harmony.Patch(AnyValidInputTarget(), postfix: Hook(nameof(AnyValidInputPostfix)));
+        // RDInputType_Keyboard：同步输入（关掉异步输入时）和菜单、选关界面按帧读键盘走这里（2026-12-09 用户实测：只补 UpdateInput 时录键位，菜单里的星球还会动）。
+        // Main / MainIgnoreActive 是「这一帧按了几个游戏键」，CheckKeyState / CheckAnyKeyState 是某个（某几个）键的状态，打字时都当作没按
+        harmony.Patch(KeyboardTarget("Main"), prefix: Hook(nameof(CountPrefix)));
+        harmony.Patch(KeyboardTarget("MainIgnoreActive"), prefix: Hook(nameof(CountPrefix)));
+        harmony.Patch(KeyboardTarget("CheckKeyState"), prefix: Hook(nameof(StatePrefix)));
+        harmony.Patch(KeyboardTarget("CheckAnyKeyState"), prefix: Hook(nameof(StatePrefix)));
+    }
+
+    /// <summary>
+    /// UnityEngine.Input.mouseScrollDelta：创意工坊选曲（scnCLS.Update）直接读它滚动关卡列表，关卡编辑器（scnEditor）也读
+    /// （2026-12-13 用户：在设置窗口里上下滚动时选曲列表跟着滚）。非补不可：scnCLS.Update 还做别的事，不能整个跳过；
+    /// 窗口开着时返回 0。Mod 自己的窗口用 IMGUI 的滚轮事件（Event.ScrollWheel），不受影响。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PatchScroll(object instance) =>
+        ((Harmony)instance).Patch(AccessTools.PropertyGetter(typeof(Input), nameof(Input.mouseScrollDelta)), postfix: Hook(nameof(ScrollPostfix)));
 
     /// <summary>窗口开着时游戏读到的滚轮为 0（回放中照常）。</summary>
     private static void ScrollPostfix(ref Vector2 __result)
@@ -101,13 +153,18 @@ internal static class GameInputBlock
 
     public static void Remove()
     {
-        _harmony?.UnpatchAll(HarmonyId);
-        _harmony = null;
         Ready = false;
         Capturing = false;
         EditorOpen = false;
+        var harmony = _harmony;
+        _harmony = null;
+        if (harmony != null)
+        {
+            Unpatch(harmony); // 没装过（Harmony 加载不了）时不碰 Harmony 的类型
+        }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static HarmonyMethod Hook(string name) =>
         new(typeof(GameInputBlock).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic));
 

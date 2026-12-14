@@ -14,7 +14,11 @@ internal static class ReplayPatches
 {
     private const string HarmonyId = "RhythmHint.Replay";
 
-    private static Harmony? _harmony;
+    /// <summary>
+    /// HarmonyLib.Harmony 的实例。字段用 object，Harmony 的类型只出现在不内联的方法里：Harmony 整个加载不了时只有那几个方法抛，
+    /// 读 RecordReady 这些属性、调 Remove 都不受牵连。
+    /// </summary>
+    private static object? _harmony;
 
     /// <summary>录制用的补丁都装上了。</summary>
     public static bool RecordReady { get; private set; }
@@ -37,7 +41,7 @@ internal static class ReplayPatches
             return;
         }
 
-        _harmony = new Harmony(HarmonyId);
+        _harmony = NewHarmony(); // Harmony 加载不了时在这里抛，由 Main.ApplyReplayPatches 接住、只关回放
         // scrController.ProcessKeyInputs(long)：游戏把这一时刻按下、松开的键放进 keyDownMask / keyUpMask 后逐个时刻调用它。
         // 非补不可：按键的系统时间戳只在这里出现，游戏不保存；在这里读才和游戏判定用的是同一批按键、同一个时间
         var keys = Try("scrController.ProcessKeyInputs", () => Prefix(ProcessKeyInputsTarget(), nameof(ReplayHooks.ProcessKeyInputsPrefix)));
@@ -107,11 +111,16 @@ internal static class ReplayPatches
         Main.Mod.Logger.Log($"回放：补丁{(ForceReady ? "已全部装上" : PlayReady ? "倍速相关的没装上，回放只能原速" : RecordReady ? "只装上录制部分，重演关闭" : "没装全，回放关闭")}");
     }
 
+    /// <summary>撤掉已经装上的回放补丁（关掉 Mod、或装到一半出错时）。没有装过（Harmony 加载不了）时什么都不做，也不碰 Harmony 的类型。</summary>
     public static void Remove()
     {
-        _harmony?.UnpatchAll(HarmonyId);
+        RecordReady = PlayReady = ForceReady = OfficialReady = false; // 先关：撤补丁本身出错时回放也已经关了
+        var harmony = _harmony;
         _harmony = null;
-        RecordReady = PlayReady = ForceReady = OfficialReady = false;
+        if (harmony != null)
+        {
+            UnpatchAll(harmony);
+        }
     }
 
     private static bool Try(string what, Action patch)
@@ -121,25 +130,38 @@ internal static class ReplayPatches
             patch();
             return true;
         }
-        // AmbiguousMatchException：按名字找的目标（OnPlayerDied、PauseMenu.Show、GetHitMarginInSec 这类没写参数的）游戏以后加了重载、找不唯一。
-        // 原来没接它，一路抛到 Main.OnToggle，后面的补丁和组件都不挂上；照 GameInputBlock 的做法接住，只关用到它的部分
-        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or AmbiguousMatchException or HarmonyException or ArgumentException or NullReferenceException)
+        // 接住全部异常：Harmony 2.3 在补丁的参数名对不上（Parameter "x" not found in method）、__result 类型不符时抛的是普通 Exception
+        // （生成替换方法时抛，只有改写机器码那一步才包成 HarmonyException），按名字找目标不唯一时是 AmbiguousMatchException。
+        // 原来只接几种具体类型，其余一路抛到 Main.OnToggle，UMM 把整个 Mod 判为没启用。这里记日志、只关用到这个补丁的部分
+        catch (Exception ex)
         {
-            Main.Mod.Logger.Warning($"回放：补丁 {what} 装不上（{ex.GetType().Name}：{ex.Message}），回放关闭，其他功能照常");
+            Main.Mod.Logger.Warning($"回放：补丁 {what} 装不上（{ex.GetType().Name}：{ex.Message}），用到它的部分关闭（见下面的汇总），其他功能照常");
             return false;
         }
     }
 
+    // 下面几个用到 Harmony 的类型（Harmony、HarmonyMethod），不内联：Harmony 加载不了时只在调用处抛
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static object NewHarmony() => new Harmony(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void UnpatchAll(object harmony) => ((Harmony)harmony).UnpatchAll(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Prefix(MethodBase target, string hook) =>
-        _harmony!.Patch(target, prefix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(hook, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, prefix: Hook(hook));
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Postfix(MethodBase target, string hook) =>
-        _harmony!.Patch(target, postfix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(hook, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, postfix: Hook(hook));
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void PrefixPostfix(MethodBase target, string prefix, string postfix) =>
-        _harmony!.Patch(target,
-            prefix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(prefix, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)),
-            postfix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(postfix, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, prefix: Hook(prefix), postfix: Hook(postfix));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static HarmonyMethod Hook(string name) =>
+        new(typeof(ReplayHooks).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
 
     // 找目标方法：游戏类型只写在不内联的方法里，缺了只在这里抛
     [MethodImpl(MethodImplOptions.NoInlining)]

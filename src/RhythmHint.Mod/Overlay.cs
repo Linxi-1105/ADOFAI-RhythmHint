@@ -254,7 +254,15 @@ internal sealed class Overlay : MonoBehaviour
         _demo = new DemoPlayer(gameObject);
         _shield = new InputShield(transform);
         _viewport = new GameViewport(transform);
-        GameInputBlock.Apply();
+        try
+        {
+            GameInputBlock.Apply(); // 补丁装不上、Harmony 加载不了它自己接住；这里再兜一层，加载相关的异常不让 Awake 中断
+        }
+        catch (Exception ex) when (ex is TypeLoadException or FileNotFoundException or FileLoadException or BadImageFormatException)
+        {
+            // Ready 保持为假：设置窗口不放搜索框、键位退回屏幕键盘，其他功能照常
+            Main.Mod.Logger.Warning($"设置窗口：挡住游戏输入的补丁加载不了（{ex.GetType().Name}：{ex.Message}），搜索框不能输入，键位改用屏幕键盘选择");
+        }
     }
 
     private void OnDisable() => NativePacing.Stop();
