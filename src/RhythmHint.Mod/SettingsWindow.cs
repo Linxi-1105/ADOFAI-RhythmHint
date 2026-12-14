@@ -138,14 +138,49 @@ internal sealed partial class SettingsWindow
             EndWizard(); // 向导中途关掉也算看过，下次不再自动弹
         }
 
+        ResetInput();
+        ResetReplaySelection();
+        Main.Settings.Save(Main.Mod);
+    }
+
+    /// <summary>正在录键（键位、打开设置、观看回放、打开编辑器的快捷键）：这时按下的键是要录的键，打开设置的快捷键不关窗口。</summary>
+    internal bool RecordingKey => Visible && (_keyPicker.Recording || _hotkeyPicker.Recording || RecordingReplayKey || RecordingEditorKey);
+
+    /// <summary>
+    /// 关窗口时复位输入相关的状态：录键、键位选择、给游戏挡的按键、后方描出的部件、键盘焦点。
+    /// 漏掉 Capturing 的话游戏会一直收不到按键（2026-12-14 验收）。
+    /// </summary>
+    private void ResetInput()
+    {
         _keyPicker.Close();
         _hotkeyPicker.Close();
         _recordingReplayKey = false;
+        _recordingEditorKey = false;
         GameInputBlock.Capturing = false;
-        ResetReplaySelection();
         SettingsPointer.Target = OverlayPart.None;
         GUIUtility.keyboardControl = 0;
-        Main.Settings.Save(Main.Mod);
+    }
+
+    /// <summary>
+    /// 出错时收尾（窗口画到一半出错、叠加层整体停用）：立刻关掉窗口（不播关闭动画），复位和 <see cref="Close"/> 一样的输入状态，再保存一次设置。
+    /// 保存失败只记日志：这里已经在处理别的错误，不再往外抛。
+    /// </summary>
+    internal void Abort()
+    {
+        _ui.Unwind();
+        Alpha = 1;
+        Visible = false;
+        _open = 0;
+        Motion.Set("win:open", 0);
+        ResetInput();
+        try
+        {
+            Main.Settings.Save(Main.Mod);
+        }
+        catch (Exception ex)
+        {
+            Main.Mod.Logger.Warning($"设置窗口出错后保存设置失败：{ex.Message}");
+        }
     }
 
     /// <summary>
@@ -402,10 +437,12 @@ internal sealed partial class SettingsWindow
         {
             Open(Category.General, null, "intro");
         }
-        else
+        else if (Main.Settings.GuideVersion < GuideRevision)
         {
             StartWizard();
         }
+
+        // 向导已经走过（引导动画开始前按了打开设置、或者自动弹出的向导先走完了）：不再走第二遍，停在总览（2026-12-14 验收）
     }
 
     private void Place(Overlay overlay, float scale)
@@ -467,13 +504,9 @@ internal sealed partial class SettingsWindow
         }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
-            // 画到一半出错：收起还没关的裁剪组、关掉窗口，只记一次日志，不让它每帧刷错误拖慢游戏（重新打开会再试一次）
-            _ui.Unwind();
-            Alpha = 1;
-            Visible = false;
-            _open = 0;
-            GameInputBlock.Capturing = false;
-            Motion.Set("win:open", 0);
+            // 画到一半出错：收起还没关的裁剪组、关掉窗口（复位录键、挡键、后方描出的部件并保存，同 Close），
+            // 只记一次日志，不让它每帧刷错误拖慢游戏（重新打开会再试一次）
+            Abort();
             Main.Mod.Logger.Error($"设置窗口出错，已关闭（{_view} {_category} 页，向导第 {_wizard} 步）：{ex.Message}");
             Main.Mod.Logger.LogException(ex);
         }
@@ -808,12 +841,4 @@ internal sealed partial class SettingsWindow
         s.Accent == AccentStrength.Off || !AccentApplies(s) ? string.Empty
         : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍：中") : Lang.T("强弱拍：高力度");
 
-    /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
-    private static string SongTitle(LevelInfo info)
-    {
-        static string Plain(string text) => Regex.Replace(text, "<[^>]*>", string.Empty).Trim();
-        var song = Plain(info.Song);
-        var artist = Plain(info.Artist);
-        return artist.Length > 0 ? song + " — " + artist : song;
-    }
 }

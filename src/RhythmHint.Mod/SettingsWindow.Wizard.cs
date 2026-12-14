@@ -288,9 +288,9 @@ internal sealed partial class SettingsWindow
         var c = ArtSettings(_artC, s, false, true, side);
         var picked = Options("hints", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("下落面板与太鼓条"), Lang.T("默认"), Lang.T("两种提示同时显示，适合大多数玩家。"), r => SettingsArt.ScreenLayout(r, a), s.ShowLanes && s.ShowTaiko),
-            (Lang.T("仅下落面板"), null, Lang.T("只显示按轨道下落的音符。"), r => SettingsArt.ScreenLayout(r, b), s.ShowLanes && !s.ShowTaiko),
-            (Lang.T("仅太鼓条"), null, Lang.T("只显示横向滚动的音符，遮挡画面最少。"), r => SettingsArt.ScreenLayout(r, c), !s.ShowLanes && s.ShowTaiko),
+            (Lang.T("下落面板与太鼓条"), Lang.T("默认"), Lang.T("两种提示同时显示，适合大多数玩家。"), r => SettingsArt.ScreenLayout(r, a, "wa"), s.ShowLanes && s.ShowTaiko),
+            (Lang.T("仅下落面板"), null, Lang.T("只显示按轨道下落的音符。"), r => SettingsArt.ScreenLayout(r, b, "wb"), s.ShowLanes && !s.ShowTaiko),
+            (Lang.T("仅太鼓条"), null, Lang.T("只显示横向滚动的音符，遮挡画面最少。"), r => SettingsArt.ScreenLayout(r, c, "wc"), !s.ShowLanes && s.ShowTaiko),
         }, 132, 0);
         if (picked >= 0)
         {
@@ -325,9 +325,9 @@ internal sealed partial class SettingsWindow
         var side = Side(s);
         var picked = Options("wpos", new (string, string?, string, Action<Rect>?, bool)[]
         {
-            (Lang.T("左边"), Lang.T("默认"), Lang.T("面板位于屏幕左侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, a), side == 0),
-            (Lang.T("中间"), null, Lang.T("面板位于屏幕中间，覆盖在游戏画面上方。"), r => SettingsArt.ScreenLayout(r, b), side == 1),
-            (Lang.T("右边"), null, Lang.T("面板位于屏幕右侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, c), side == 2),
+            (Lang.T("左边"), Lang.T("默认"), Lang.T("面板位于屏幕左侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, a, "wa"), side == 0),
+            (Lang.T("中间"), null, Lang.T("面板位于屏幕中间，覆盖在游戏画面上方。"), r => SettingsArt.ScreenLayout(r, b, "wb"), side == 1),
+            (Lang.T("右边"), null, Lang.T("面板位于屏幕右侧，游戏画面让出相应区域。"), r => SettingsArt.ScreenLayout(r, c, "wc"), side == 2),
         }, 118, 0);
         if (picked >= 0)
         {

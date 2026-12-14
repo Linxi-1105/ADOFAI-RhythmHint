@@ -76,6 +76,14 @@ internal static class LoadingScreen
         _note = note;
         _detail = detail;
         _status = status;
+        if (_failed)
+        {
+            // 出过错（之后不再画）：不再激活，直接当作已盖满，调用方照常载入；否则 _active 一直为真，
+            // Overlay 的全屏挡板一直盖着、打开设置的快捷键也一直不响应（2026-12-14 验收）
+            _active = false;
+            return true;
+        }
+
         var covered = _active && _outClock < 0 && _clock >= InTime;
         _outClock = -1;
         _readySince = -1;

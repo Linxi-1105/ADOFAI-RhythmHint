@@ -144,6 +144,10 @@ internal sealed partial class ReplayHud : MonoBehaviour
     /// 回放的控制栏、死亡画面的按钮要用鼠标点：游戏设置了「游玩时隐藏光标」时关卡里看不到光标，这时由这里显示出来，
     /// 控制栏淡出、离开回放和死亡画面后再藏回去（只藏这里显示出来的，游戏自己显示的不动）。
     /// </summary>
+    /// <summary>
+    /// 死亡、通关画面的观看按钮、回放控制栏要点的时候把游戏藏起来的光标显示出来；不要了时，只在游戏还在打歌（开局、倒计时、游玩中）时藏回去。
+    /// 离开到别处（经暂停菜单回到选关、编辑器回到编辑模式）时游戏自己已经把光标显示出来了，原来一律藏回去，那里就看不到鼠标（2026-12-14 验收）。
+    /// </summary>
     private void ShowCursor(bool wanted)
     {
         if (wanted && !Cursor.visible)
@@ -153,8 +157,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
         }
         else if (!wanted && _cursorForced)
         {
-            Cursor.visible = false;
             _cursorForced = false;
+            var editing = ADOBase.isLevelEditor && !ADOBase.editor.playMode;
+            if (!editing && ReplayController.State is "PlayerControl" or "Countdown" or "Start" or "Checkpoint")
+            {
+                Cursor.visible = false;
+            }
         }
     }
 

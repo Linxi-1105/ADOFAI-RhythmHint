@@ -276,6 +276,7 @@ internal sealed class Ui
     }
 
     private static readonly Dictionary<int, string> RowKeys = new();
+    private int _rowIndex; // 这一帧这一页画到第几行（行悬停的动画名）
 
     /// <summary>
     /// 点击：在 r 里按下、又在 r 里松开才算（按下后移出去松开就取消，和系统按钮一样）。pressed 是正按着。
@@ -657,8 +658,10 @@ internal sealed class Ui
             _blocks.Peek().Rows++;
         }
 
-        // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点
-        var rowHover = Hover(RowKey(Mathf.RoundToInt(r.y)), r);
+        // 行与行之间不画线（2026-12-14 外观升级），鼠标停在哪一行，那一行整行亮一点。
+        // 动画名按这一页里第几行取（BeginFrame 时从 0 数起，Scope 区分各页）：原来按行的 y 取，y 含滚动距离，滚动时每像素一个新名字，
+        // 悬停高亮断掉、动画值只增不减（2026-12-14 验收）
+        var rowHover = Hover(RowKey(_rowIndex++), r);
         if (rowHover > 0.01f)
         {
             Fill(new Rect(r.x + 6, r.y + 2, r.width - 12, r.height - 4), With(Color.white, 0.035f * rowHover), 12);
@@ -737,6 +740,7 @@ internal sealed class Ui
         _originY = 0;
         _scrolled = 0;
         _columns = string.Empty;
+        _rowIndex = 0;
     }
 
     /// <summary>
@@ -952,8 +956,7 @@ internal sealed class Ui
         }
         var knobW = 18 + (pressed ? 5 : 0);
         var x = Mathf.LerpUnclamped(r.x + 3, r.xMax - 3 - knobW, t);
-        Fill(new Rect(x, r.y + 4, knobW, 18), With(Color.black, 0.25f), 9);
-        Fill(new Rect(x, r.y + 3, knobW, 18), Color.white, 9);
+        Fill(new Rect(x, r.y + 3, knobW, 18), Color.white, 9); // 不画投影（2026-12-14 用户：不要加阴影；原来圆钮底下一道黑色偏移）
         return value;
     }
 
@@ -1149,7 +1152,6 @@ internal sealed class Ui
         Fill(filled, Hue, 2.5f);
         var knob = new Vector2(track.x + (track.width * shown), cy);
         Circle(knob, 9 + (hover * 5), With(Hue, 0.22f * hover));
-        Circle(new Vector2(knob.x, knob.y + 1.5f), 9, With(Color.black, 0.4f));
         Circle(knob, 9 + (hover * 0.8f), Color.white);
         if (hover > 0.01f && compact && valueBox)
         {

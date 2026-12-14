@@ -590,9 +590,14 @@ internal sealed class HotkeyPicker
     private readonly KeyRecorder _recorder = new();
     private bool _open; // 正在录（或补丁没装上时屏幕键盘开着）
     private string _refused = string.Empty;
+    private bool _refusedLane; // 被拒的键是按键框的键（否则是别的快捷键）
     private float _refusedUntil;
 
     public bool Recording => _open && GameInputBlock.Ready;
+
+    /// <summary>别的 Mod 快捷键（观看回放、打开编辑器）：不能和打开设置的快捷键是同一个（2026-12-14 验收：原来只查了按键框的键）。</summary>
+    private static bool OtherHotkey(Settings s, string key) =>
+        KeyBindings.Same(key, s.ReplayHotkey.Trim()) || KeyBindings.Same(key, s.EditorHotkey.Trim());
 
     public void Close() => _open = false;
 
@@ -606,9 +611,10 @@ internal sealed class HotkeyPicker
             {
                 _open = false;
             }
-            else if (Array.Exists(lanes, k => KeyBindings.Same(k, pressed)))
+            else if (Array.Exists(lanes, k => KeyBindings.Same(k, pressed)) || OtherHotkey(s, pressed))
             {
                 _refused = pressed;
+                _refusedLane = Array.Exists(lanes, k => KeyBindings.Same(k, pressed));
                 _refusedUntil = Time.unscaledTime + 3f;
             }
             else
@@ -620,7 +626,8 @@ internal sealed class HotkeyPicker
 
         var shown = KeyBindings.Display(s.SettingsHotkey);
         var capW = Mathf.Max(72, WindowSkin.Measure(shown, 18, WindowSkin.Face.Mono, true).x + 32);
-        var sub = Time.unscaledTime < _refusedUntil ? Lang.T("{0} 已分给按键框，不能用作快捷键。", KeyBindings.Display(_refused))
+        var sub = Time.unscaledTime < _refusedUntil
+            ? _refusedLane ? Lang.T("{0} 已分给按键框，不能用作快捷键。", KeyBindings.Display(_refused)) : Lang.T("{0} 已用作快捷键，请换一个键。", KeyBindings.Display(_refused))
             : _open && GameInputBlock.Ready ? Lang.T("请按下新的快捷键，Esc 取消。")
             : GameInputBlock.Ready ? Lang.T("点击键帽后直接按下新的快捷键。")
             : null;
@@ -642,7 +649,9 @@ internal sealed class HotkeyPicker
                 break;
             }
 
-            if (ui.Keycap(id + preset, new Rect(x, row.y + 2, w, 38), preset, KeyBindings.Same(preset, s.SettingsHotkey) ? KeyState.Selected : KeyState.Normal))
+            // 已经是观看回放、打开编辑器的快捷键的（常用里的 F7、F9）标成不可用，点了也不换
+            var state = KeyBindings.Same(preset, s.SettingsHotkey) ? KeyState.Selected : OtherHotkey(s, preset) ? KeyState.Blocked : KeyState.Normal;
+            if (ui.Keycap(id + preset, new Rect(x, row.y + 2, w, 38), preset, state) && state != KeyState.Blocked)
             {
                 s.SettingsHotkey = preset;
                 _open = false;
@@ -659,10 +668,10 @@ internal sealed class HotkeyPicker
 
         var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, s.SettingsHotkey) ? KeyState.Selected
-            : Array.Exists(lanes, k => KeyBindings.Same(k, key)) ? KeyState.Blocked
+            : Array.Exists(lanes, k => KeyBindings.Same(k, key)) || OtherHotkey(s, key) ? KeyState.Blocked
             : KeyState.Normal);
         ui.Hint(Lang.T("灰色的键已分给按键框，不能用作快捷键。"));
-        if (picked != null)
+        if (picked != null && !OtherHotkey(s, picked))
         {
             s.SettingsHotkey = picked;
         }

@@ -145,6 +145,20 @@ internal static partial class Intro
         Main.Mod.Logger.Log(replay ? "引导动画：重播" : "引导动画：开始播放");
     }
 
+    /// <summary>叠加层整体停用时调用：停掉引导动画、放开它挡住的游戏按键（不打开设置窗口，那边也停了）。</summary>
+    public static void Abort()
+    {
+        if (!Active)
+        {
+            return;
+        }
+
+        _failed = true;
+        _t = -1;
+        _opened = true;
+        GameInputBlock.Capturing = false;
+    }
+
     /// <summary>由 <see cref="IntroLayer"/> 每个 GUI 事件调用。</summary>
     internal static void Draw()
     {

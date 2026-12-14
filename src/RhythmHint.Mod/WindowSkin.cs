@@ -51,7 +51,6 @@ internal static class WindowSkin
     private static readonly Dictionary<(string, int, Face, bool), Vector2> Sizes = new();
     private static readonly Dictionary<(string, int, int, Face, bool), float> Heights = new();
     private static GUIStyle _text = null!;
-    private static GUIStyle _shadow = null!;
     private static Texture2D _glow = null!;
     private static Texture2D _fadeRight = null!; // 左边不透明、往右淡出（渐变按钮）
     private static Texture2D _fadeUp = null!;    // 底部不透明、往上淡出（窗口底部压暗）
@@ -108,8 +107,6 @@ internal static class WindowSkin
                 richText = false,
                 clipping = TextClipping.Overflow,
             };
-            _shadow = new GUIStyle { border = new RectOffset(ShadowEdge, ShadowEdge, ShadowEdge, ShadowEdge) };
-            _shadow.normal.background = ShadowTexture();
             _glow = GlowTexture();
             _fadeRight = FadeTexture(true);
             _fadeUp = FadeTexture(false);
@@ -571,21 +568,6 @@ internal static class WindowSkin
         FadeUp(new Rect(r.x, r.y + (r.height * 0.6f), r.width, r.height * 0.4f), With(Base, 0.7f), radius);
     }
 
-    /// <summary>软阴影：r 是投影的物体，往外扩 spread 像素淡出（淡出的宽度固定是 <see cref="ShadowEdge"/>，spread 小于它时从物体里面开始淡）。</summary>
-    public static void Shadow(Rect r, float spread, float alpha, float offsetY = 0)
-    {
-        if (!Repaint)
-        {
-            return;
-        }
-
-        var saved = GUI.color;
-        GUI.color = new Color(0, 0, 0, alpha * Alpha);
-        var area = new Rect(r.x - spread, r.y - spread + offsetY, r.width + (spread * 2), r.height + (spread * 2));
-        _shadow.Draw(area, false, false, false, false);
-        GUI.color = saved;
-    }
-
     private static readonly float[] LogoHeights = { 0.5f, 0.82f, 1f, 0.64f };
     private static readonly Color[] LogoColors = { Accent, Blue, Accent, Purple };
 
@@ -706,36 +688,6 @@ internal static class WindowSkin
 
     // ---------- 贴图 ----------
 
-    /// <summary>阴影贴图九宫格的边宽（像素）：也是阴影淡出的宽度。</summary>
-    private const int ShadowEdge = 30;
-
-    /// <summary>64×64 的阴影：中间 4 像素实，往四边按平滑曲线淡出；九宫格拉伸到任意大小，四角是圆的。</summary>
-    private static Texture2D ShadowTexture()
-    {
-        const int size = 64;
-        const float half = 32;
-        const float core = 2;
-        var t = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            wrapMode = TextureWrapMode.Clamp,
-            filterMode = FilterMode.Bilinear,
-            hideFlags = HideFlags.HideAndDontSave,
-        };
-        for (var y = 0; y < size; y++)
-        {
-            for (var x = 0; x < size; x++)
-            {
-                var d = new Vector2(Mathf.Max(0, Mathf.Abs(x + 0.5f - half) - core), Mathf.Max(0, Mathf.Abs(y + 0.5f - half) - core)).magnitude;
-                var a = 1 - Mathf.Clamp01(d / ShadowEdge);
-                t.SetPixel(x, y, new Color(1, 1, 1, a * a * a));
-            }
-        }
-
-        t.Apply();
-        return t;
-    }
-
-    /// <summary>64×64 的圆形柔光：中心不透明，到边缘按平方曲线透明。</summary>
     /// <summary>一条 64 像素的淡出贴图：horizontal 为真时左边不透明、往右淡出；否则底部不透明、往上淡出（Unity 贴图第 0 行在底部）。</summary>
     private static Texture2D FadeTexture(bool horizontal)
     {
