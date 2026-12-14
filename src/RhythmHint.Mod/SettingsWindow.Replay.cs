@@ -74,7 +74,7 @@ internal sealed partial class SettingsWindow
             open = _replaySettingsOpen = true;
         }
 
-        _ui.BeginCard("replaySettings");
+        _ui.BeginCard("replaySettings", box: true);
         var head = _ui.Take(52);
         if (_ui.Click(head))
         {

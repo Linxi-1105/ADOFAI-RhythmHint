@@ -270,7 +270,8 @@ internal sealed class Overlay : MonoBehaviour
             FrameLog.Step(_playing, _logController, _logSong, _logSmooth, Frame.Now); // 临时：只在测试版里记
 
             // 设置窗口底下垫透明挡板：在窗口里点击、拖动不会被游戏当成击打或点到后面的按钮
-            _shield.Cover(_window.ScreenRect);
+            // 引导动画播放时整个屏幕都挡住
+            _shield.Cover(Intro.Blocking ? new Rect(0, 0, Screen.width, Screen.height) : _window.ScreenRect);
         }
         catch (Exception ex)
         {
@@ -352,7 +353,7 @@ internal sealed class Overlay : MonoBehaviour
 
         try
         {
-            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey))
+            if (_hotkey != KeyCode.None && Input.GetKeyDown(_hotkey) && !Intro.Blocking)
             {
                 _window.Toggle();
             }
@@ -421,6 +422,7 @@ internal sealed class Overlay : MonoBehaviour
         var paused = levelShown && level.Controller.paused;
         var pausedHide = paused && !_window.Visible && !ReplayPlayer.Active;
         _playing = levelShown && !paused && !_window.Visible;
+        Intro.Tick(_window, inLevel, StartupToast.Finished && _window.Prewarmed); // 第一次安装、升级后在关卡外播一次引导动画，放完打开设置向导
         _window.AutoOpen(inLevel); // 升级到 2.0.0 后在关卡外自动打开一次设置向导
         _pacing = FrameCadence.Wanted(settings.NativeFramePacing, PanelOverride.Lanes(settings) || PanelOverride.Taiko(settings), levelShown, paused, demoRunning);
         // 回放重开（跳转、换倍速、对齐）的那一两秒里关卡短暂读不到、砖块在重建：面板照原样留着，不收起再滑回来

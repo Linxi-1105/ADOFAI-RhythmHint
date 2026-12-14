@@ -44,6 +44,12 @@ public sealed partial class Settings
     /// </summary>
     public bool ReduceMotion;
 
+    /// <summary>
+    /// 看过的引导动画版本（2026-12-14 外观升级）：小于 Mod 里的 Intro.IntroRevision 时在关卡外播一次（第一次安装、从旧版升级），开始播放时记下。
+    /// 只加字段；旧设置文件没有它，读进来是 0，所以升级的玩家也会看到一次。
+    /// </summary>
+    public int IntroVersion;
+
     /// <summary>四轨的音符画成和顶部太鼓条一样的圆球，按键框换成判定圈；关掉是横条（按键框是比横条略大一圈的同形框，2026-12-09 起；原来是判定线下面一排方形按键框）。</summary>
     public bool RoundNotes;
 

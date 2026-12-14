@@ -96,6 +96,7 @@ internal sealed partial class ReplayHud
     {
         // 不画阴影：阴影贴图是方的，圆角外面会露出一块深色方底（2026-12-09 用户：这个卡片的印很怪）
         WindowSkin.Fill(card, Surface, S(18));
+        WindowSkin.Stroke(card, new Color(1, 1, 1, 0.07f), 1, S(18)); // 2026-12-14 外观升级：同设置窗口的玻璃底，一道很淡的白边
         WindowSkin.Fill(new Rect(card.x + S(18), card.y, card.width - S(36), 1), new Color(1, 1, 1, 0.06f));
         var x = card.x + S(16);
         var w = card.width - S(32);
@@ -275,11 +276,17 @@ internal sealed partial class ReplayHud
     private void DrawSummary(Rect area, ReplayRecording recording, ReplayAnalysis analysis)
     {
         WindowSkin.Fill(area, new Color(0, 0, 0, 0.45f));
+        // 2026-12-14 外观升级（示意页第二版第 6 节）：面板从下面浮上来，右上一团金色柔光；准确率、进度、各判定的个数从 0 往上数（0.1 秒起 0.7 秒数完）
+        var since = Time.unscaledTime - _summarySince;
+        var rise = Motion.Move(S(16) * (1 - SummaryEase(since / 0.35f)));
+        var up = SummaryEase((since - 0.1f) / 0.7f);
         var w = S(580);
         var h = S(372);
-        var r = new Rect(area.center.x - (w / 2), area.center.y - (h / 2) - S(20), w, h);
+        var r = new Rect(area.center.x - (w / 2), area.center.y - (h / 2) - S(20) + rise, w, h);
         SoftShadow(r, S(20), 1.6f);
         WindowSkin.Fill(r, Surface2, S(20));
+        WindowSkin.Glow(new Rect(r.x + (r.width * 0.45f), r.y - S(40), r.width * 0.6f, S(200)), new Color(Brand.r, Brand.g, Brand.b, 0.16f));
+        WindowSkin.Stroke(r, new Color(1, 1, 1, 0.08f), 1, S(20));
         var x = r.x + S(26);
         var cw = w - S(52);
         var y = r.y + S(24);
@@ -301,19 +308,19 @@ internal sealed partial class ReplayHud
         };
         var sub = interrupted
             ? Lang.T("重演与录制不一致，游戏在录制中没有死亡的地方死亡。") + Gap + Clock(endTime)
-            : Lang.T("进度 {0}%", (progress * 100).ToString("0.0", CultureInfo.InvariantCulture)) + Gap + Clock(endTime) + (reason.Length > 0 ? Gap + reason : string.Empty);
+            : Lang.T("进度 {0}%", (progress * up * 100).ToString("0.0", CultureInfo.InvariantCulture)) + Gap + Clock(endTime) + (reason.Length > 0 ? Gap + reason : string.Empty);
         Text(new Rect(x, y + S(34), cw, S(18)), sub, Font(12.5f), Text2);
         if (recording.Accuracy > 0 && !interrupted)
         {
-            Text(new Rect(x, y - S(4), cw, S(44)), (recording.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%", Font(40), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
+            Text(new Rect(x, y - S(4), cw, S(44)), (recording.Accuracy * up * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%", Font(40), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
             Text(new Rect(x, y + S(38), cw, S(14)), Lang.T("准确率"), Font(11), Text3, anchor: TextAnchor.MiddleRight);
         }
 
         y += S(68);
         var track = new Rect(x, y, cw, S(4));
         WindowSkin.Fill(track, Tint2, S(2));
-        WindowSkin.Fill(new Rect(track.x, track.y, track.width * (float)progress, track.height), new Color(1, 1, 1, 0.85f), S(2));
-        if (died)
+        WindowSkin.Fill(new Rect(track.x, track.y, track.width * (float)progress * up, track.height), new Color(1, 1, 1, 0.85f), S(2));
+        if (died && up >= 1)
         {
             WindowSkin.Fill(new Rect(track.x + (track.width * (float)progress) - S(1.5f), track.y - S(5), S(3), S(14)), new Color(1, 0.16f, 0.16f), S(1.5f));
         }
@@ -338,13 +345,13 @@ internal sealed partial class ReplayHud
         {
             WindowSkin.Circle(new Vector2(cx + S(4), cy + S(8)), S(3.5f), GameJudgments.Color(judgment));
             MidText(new Rect(cx + S(14), cy, S(120), S(16)), GameJudgments.Text(judgment), Font(12), Text2);
-            MidText(new Rect(cx, cy, r.xMax - S(26) - cx, S(16)), Math.Max(0, n).ToString(CultureInfo.InvariantCulture), Font(12), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
+            MidText(new Rect(cx, cy, r.xMax - S(26) - cx, S(16)), Mathf.RoundToInt(Math.Max(0, n) * up).ToString(CultureInfo.InvariantCulture), Font(12), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
             cy += S(19);
         }
 
         WindowSkin.Stroke(new Rect(cx + S(0.5f), cy + S(4.5f), S(7), S(7)), Color.white, S(1.4f), S(3.5f));
         MidText(new Rect(cx + S(14), cy, S(120), S(16)), Lang.T("未命中砖"), Font(12), Text2);
-        MidText(new Rect(cx, cy, r.xMax - S(26) - cx, S(16)), analysis.GhostCount.ToString(CultureInfo.InvariantCulture), Font(12), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
+        MidText(new Rect(cx, cy, r.xMax - S(26) - cx, S(16)), Mathf.RoundToInt(analysis.GhostCount * up).ToString(CultureInfo.InvariantCulture), Font(12), Text1, WindowSkin.Face.Display, true, TextAnchor.MiddleRight);
 
         // 按钮：退出回放、从死亡前 10 秒重看（死了才有）、从头重看
         var by = r.yMax - S(22) - S(38);
@@ -363,6 +370,9 @@ internal sealed partial class ReplayHud
         _cardShield?.Cover(r);
     }
 
+    /// <summary>总结面板的缓动：先快后慢（精简动效时直接到位）。</summary>
+    private static float SummaryEase(float t) => Motion.Reduced ? 1 : 1 - Mathf.Pow(1 - Mathf.Clamp01(t), 3);
+
     private static int Count(ReplayAnalysis analysis, Judgment judgment) => analysis.Counts.TryGetValue(judgment, out var n) ? n : 0;
 
     /// <summary>右对齐画一个按钮，返回它的左边缘。</summary>
@@ -372,8 +382,8 @@ internal sealed partial class ReplayHud
         var r = new Rect(right - w, y, w, S(38));
         if (primary)
         {
-            WindowSkin.Glow(new Rect(r.x - S(8), r.y - S(4), r.width + S(16), r.height + S(12)), new Color(Accent.r, Accent.g, Accent.b, 0.35f));
-            WindowSkin.Fill(r, Hover(r) ? Accent2 : Accent, S(11));
+            WindowSkin.Glow(new Rect(r.x - S(8), r.y - S(4), r.width + S(16), r.height + S(12)), new Color(Brand.r, Brand.g, Brand.b, 0.35f));
+            WindowSkin.Fill(r, Hover(r) ? Brand2 : Brand, S(11));
         }
         else
         {

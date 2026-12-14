@@ -131,6 +131,7 @@ internal static class LaneView
         ReplayLaneGhosts.DrawLaneGhosts(f, l, s, hitY, speed, lookAhead); // 回放中谱面时刻的虚影，画在音符下面
         var alpha = Painter.Alpha;
         var notes = alpha * Mathf.Clamp01(s.NoteOpacity); // 音符、长按按「音符不透明度」淡下去，判定线、按键框、闪光不变
+        HintGlow.Draw(f, l, hitY, speed); // 柔光试验（2026-12-14）：画在按键框底下；不合适时在 HintGlow 里关掉
         if (s.ArrowNotes)
         {
             DrawReceptors(f, l, hitY, holds, opacity);

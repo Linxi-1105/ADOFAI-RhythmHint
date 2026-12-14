@@ -40,6 +40,7 @@ internal sealed partial class SettingsWindow
         _ui.Scope = "home:";
         _ui.BeginScroll(Searching ? "search" : "home", PageArea(body, appear), 40, 14 + PageRise(appear), _pageChanged);
         _pageChanged = false;
+        var top = _ui.Y;
         SettingsNoticeCard();
         if (Searching)
         {
@@ -47,7 +48,7 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            Overview(s, overlay);
+            Overview(s, overlay, body.height, top);
         }
 
         _ui.EndScroll(28);
@@ -330,6 +331,7 @@ internal sealed partial class SettingsWindow
         new Entry("pacing", Category.General, Lang.T("对齐屏幕刷新"), Lang.T("流畅 卡顿 帧率 刷新率"), s => s.NativeFramePacing, (s, v) => s.NativeFramePacing = v),
         new Entry("uimotion", Category.General, Lang.T("界面动效"), Lang.T("动效 动画 过渡 精简 减少动画 眩晕 晃眼"), Value: s => s.ReduceMotion ? Lang.T("精简") : Lang.T("完整")),
         new Entry("wizard", Category.General, Lang.T("设置向导"), Lang.T("向导 引导 新手")),
+        new Entry("intro", Category.General, Lang.T("引导动画"), Lang.T("动画 开场 片头 介绍 教程 重播 第一次")),
         new Entry("status", Category.General, Lang.T("运行状态"), Lang.T("不显示 报错 状态 日志")),
         new Entry("qq", Category.General, Lang.T("交流 QQ 群"), Lang.T("QQ 群 交流 反馈"), Value: _ => QqGroup),
     };

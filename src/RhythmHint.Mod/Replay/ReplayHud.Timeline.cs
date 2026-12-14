@@ -66,7 +66,7 @@ internal sealed partial class ReplayHud
 
         // 播放头
         WindowSkin.Fill(new Rect(px - S(1.5f), line.y + S(2), S(3), line.height - S(4)), Color.white, S(1.5f));
-        WindowSkin.Glow(new Rect(px - S(12), line.y - S(8), S(24), S(24)), new Color(Accent.r, Accent.g, Accent.b, 0.9f));
+        WindowSkin.Glow(new Rect(px - S(12), line.y - S(8), S(24), S(24)), new Color(Brand.r, Brand.g, Brand.b, 0.9f));
         WindowSkin.Circle(new Vector2(px, line.y + S(4)), S(hover ? 7 : 5.5f), Color.white);
 
         // 放大图留到最后画（ReplayHud.Draw），盖在按键面板、右侧卡片上面（2026-12-14 用户：放大图被按键面板挡住）

@@ -6,7 +6,7 @@ using UnityEngine;
 namespace RhythmHint;
 
 /// <summary>
-/// 打开回放时的加载过渡（2026-12-14 用户：加一个加载界面过渡的 MG 动画）。开始播一局时先由一道橙色色带领着深色幕布从左往右扫过整个屏幕
+/// 打开回放时的加载过渡（2026-12-14 用户：加一个加载界面过渡的 MG 动画）。开始播一局时先由一道金色色带（回放这一类的颜色，外观升级时由橙色换成金色，时机不变）领着深色幕布从左往右扫过整个屏幕
 /// （提示面板、太鼓条一起盖住），盖满以后才去载入关卡或重开（<see cref="ReplayController"/> 等 <see cref="Opening"/> 返回的时间再动手），
 /// 游戏自己的擦黑、换场景、面板滑进来都在幕布后面；幕布上依次浮出「回放」、曲名、从哪里开始和录制时间、一条加载条。
 /// 游戏到了起点（新的一局进了开局状态，预备拍开始）、画面稳下来就揭开：文字淡出，幕布带着色带往右扫走，赶在开始播放之前露出游戏
@@ -25,6 +25,7 @@ internal sealed partial class ReplayHud
     private const float SettleMax = 0.3f;   // 到了起点后最多再等这么久（电脑本来就慢时不一直等）
 
     private static readonly Color CoverInk = new(14 / 255f, 15 / 255f, 18 / 255f, 1f);
+    private static readonly Color CoverBand = WindowSkin.Gold; // 色带、「回放」前的圆点、加载条（2026-12-14 外观升级：橙换成金色）
 
     private static bool _cover;            // 过渡正在画
     private static float _clock;           // 盖上以来动画走过的时间（每帧最多 MaxStep）
@@ -169,14 +170,14 @@ internal sealed partial class ReplayHud
         if (outT < 0)
         {
             // 盖上：色带先走，幕布晚一点跟上，两者的右边都从屏幕左边扫到右边
-            Band(area, 0, InOutCubic(inT / CoverIn), Accent);
+            Band(area, 0, InOutCubic(inT / CoverIn), CoverBand);
             Band(area, 0, InOutCubic((inT - CoverLag) / CoverIn), CoverInk);
         }
         else
         {
             // 揭开：文字淡出后幕布先走，色带跟着，两者的左边都扫到屏幕右边
             var wipe = outT - CoverFade;
-            Band(area, InOutCubic((wipe - CoverLag) / CoverWipe), 1, Accent);
+            Band(area, InOutCubic((wipe - CoverLag) / CoverWipe), 1, CoverBand);
             Band(area, InOutCubic(wipe / CoverWipe), 1, CoverInk);
         }
 
@@ -220,7 +221,7 @@ internal sealed partial class ReplayHud
         var label = Rise(inT, 0);
         WindowSkin.Alpha = fade * label.Alpha;
         var labelRow = new Rect(x, y + label.Drop, width, C(20));
-        WindowSkin.Circle(new Vector2(x + C(4), labelRow.center.y), C(4), Accent);
+        WindowSkin.Circle(new Vector2(x + C(4), labelRow.center.y), C(4), CoverBand);
         MidText(new Rect(x + C(16), labelRow.y, width - C(16), labelRow.height), Lang.T("回放"), Mathf.RoundToInt(C(14)), Text2, WindowSkin.Face.Body, true);
         y += C(20) + C(14);
 
@@ -238,7 +239,7 @@ internal sealed partial class ReplayHud
         MidText(new Rect(x + noteWidth, noteRect.y, Mathf.Max(0, width - noteWidth), noteRect.height), _coverWhen, noteSize, Text3);
         y += C(22) + C(26);
 
-        // 加载条：轨道从左往右画出来，橙色按载入、重开的阶段往前填（卡住时停一下是载入的样子；原来一小段来回扫，一卡就看得出来）
+        // 加载条：轨道从左往右画出来，金色按载入、重开的阶段往前填（卡住时停一下是载入的样子；原来一小段来回扫，一卡就看得出来）
         var track = Rise(inT, 3);
         WindowSkin.Alpha = fade * track.Alpha;
         var line = new Rect(x, y, width * OutCubic((inT - 0.4f) / 0.5f), C(3));
@@ -248,7 +249,7 @@ internal sealed partial class ReplayHud
             var filled = Mathf.Min(line.width, width * _fill);
             if (filled > 0.5f)
             {
-                WindowSkin.Fill(new Rect(line.x, line.y, filled, line.height), Accent, C(1.5f));
+                WindowSkin.Fill(new Rect(line.x, line.y, filled, line.height), CoverBand, C(1.5f));
             }
         }
     }

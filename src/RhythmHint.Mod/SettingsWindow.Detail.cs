@@ -40,7 +40,8 @@ internal sealed partial class SettingsWindow
         Alpha *= appear;
         _ui.Scope = _category + ":";
         var scrollId = "detail:" + _category;
-        _ui.BeginScroll(scrollId, PageArea(body, appear), 40, 10 + PageRise(appear), _pageChanged);
+        // 左右边距 40：一组设置不画卡片以后行的文字缩进 Ui.Pad，滚动区少留这么多，行的文字、组标题和页头大标题左对齐
+        _ui.BeginScroll(scrollId, PageArea(body, appear), 40 - Ui.Pad, 10 + PageRise(appear), _pageChanged);
         _pageChanged = false;
         if (_tip != null)
         {
@@ -141,12 +142,15 @@ internal sealed partial class SettingsWindow
         return button.x;
     }
 
+    /// <summary>左右各缩进 Ui.Pad：和一组设置里行的文字对齐。</summary>
+    private static Rect Inset(Rect r) => new(r.x + Ui.Pad, r.y, r.width - (Ui.Pad * 2), r.height);
+
     /// <summary>从「遇到问题」跳过来时顶上的一句建议：浅色底、左边一道主色竖条、灯泡图标。</summary>
     private void TipBar(string tip)
     {
-        var w = _ui.Width - 60;
+        var w = _ui.Width - 60 - (Ui.Pad * 2);
         var h = Mathf.Max(44, WrappedHeight(tip, 14, w) + 22);
-        var r = _ui.Take(h);
+        var r = Inset(_ui.Take(h));
         Fill(r, With(_ui.Hue, 0.12f), 10);
         Fill(new Rect(r.x, r.y, 3, r.height), _ui.Hue, new Vector4(10, 0, 0, 10));
         Icon(new Vector2(r.x + 24, r.y + 22), 17, "bulb", _ui.HueLight);
@@ -161,7 +165,7 @@ internal sealed partial class SettingsWindow
     private void Hero(Settings s, Overlay overlay)
     {
         var (_, title, sub, _) = Info(_category);
-        var r = _ui.Take(104);
+        var r = Inset(_ui.Take(104));
         var right = r.xMax;
         var reset = ResetAction(s);
         if (reset != null)
@@ -187,6 +191,7 @@ internal sealed partial class SettingsWindow
         }
 
         var titleRect = new Rect(r.x, r.y + 4, Mathf.Max(80, Measure(title, 40, Face.Display, true).x + 8), 56);
+        _heroTitleAt = _ui.ToWindow(titleRect.position);
         if (!FlyTarget(titleRect, title))
         {
             Label(titleRect, title, 40, Text, Face.Display, true);
@@ -243,7 +248,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.BeginCard("more");
-        var now = FoldHeader("more", "sliders", Lang.T("更多设置 · {0} 项", ids.Length), summary, open);
+        var now = FoldHeader("more", Lang.T("更多设置 · {0} 项", ids.Length), summary, open);
         if (now != open)
         {
             if (now)
@@ -258,7 +263,6 @@ internal sealed partial class SettingsWindow
 
         if (_ui.BeginFold("more", now))
         {
-            Fill(new Rect(_ui.X + 1, _ui.Y, _ui.Width - 2, 1), With(Color.white, 0.045f));
             items();
             _ui.Gap(6);
         }
@@ -268,25 +272,33 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 折叠段的标题行：图标、名字、灰色的一句摘要（写当前值）、右边转动的箭头。点一下展开或收起，返回新的状态。
+    /// 折叠段的标题行，样子和一组设置的标题一样（灰色小字、细线，2026-12-14 不用卡片式）：名字、灰色的一句摘要（写当前值）、
+    /// 细线、右边转动的箭头；悬停时名字和箭头变亮。点一下展开或收起，返回新的状态。
     /// </summary>
-    private bool FoldHeader(string id, string icon, string title, string summary, bool open)
+    private bool FoldHeader(string id, string title, string summary, bool open)
     {
-        var head = _ui.Take(56);
+        var head = _ui.Take(44);
         if (_ui.Click(head))
         {
             open = !open;
         }
 
         var hover = _ui.Hover(id, head);
-        Fill(new Rect(head.x + 1, head.y + 1, head.width - 2, head.height - 2), With(Color.white, 0.02f * hover), 11);
-        Icon(new Vector2(head.x + Ui.Pad + 8, head.center.y), 17, icon, Text3);
-        var tw = Measure(title, 14, Face.Body, true).x;
-        Label(new Rect(head.x + Ui.Pad + 26, head.y, tw + 4, head.height), title, 14, Text2, bold: true);
-        var room = head.width - (Ui.Pad * 2) - 26 - tw - 16 - 30;
-        Label(new Rect(head.x + Ui.Pad + 26 + tw + 14, head.y, room, head.height), Ellipsize(summary, 13, room), 13, Text3);
+        var x = head.x + Ui.Pad;
+        var right = head.xMax - Ui.Pad;
+        var tw = Measure(title, 13, Face.Body, true).x;
+        Label(new Rect(x, head.y, tw + 4, head.height), title, 13, Mix(Text3, Text, hover), bold: true);
+        x += tw + 12;
+        var shown = Ellipsize(summary, 12, Mathf.Max(0, right - x - 60));
+        Label(new Rect(x, head.y, right - x, head.height), shown, 12, Text3);
+        x += Measure(shown, 12).x + 12;
+        if (right - 30 - x > 8)
+        {
+            Fill(new Rect(x, head.center.y, right - 30 - x, 1), With(Color.white, 0.07f + (0.05f * hover)));
+        }
+
         var turn = Motion.Ease("fold:" + _category + ":" + id + ":chev", open ? 180 : 0, 0.25f);
-        Icon(new Vector2(head.xMax - Ui.Pad - 9, head.center.y), 18, "chev", Mix(Text3, Text, hover), turn);
+        Icon(new Vector2(right - 9, head.center.y), 18, "chev", Mix(Text3, Text, hover), turn);
         return open;
     }
 

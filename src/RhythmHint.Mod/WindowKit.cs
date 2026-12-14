@@ -44,6 +44,9 @@ internal sealed class Ui
     /// <summary>卡片之间的空隙。</summary>
     public const float CardGap = 16;
 
+    /// <summary>两列之间的空隙：一组设置不画卡片以后（2026-12-14），两列之间靠留白分开，比卡片间距宽。</summary>
+    public const float ColumnGap = 40;
+
     /// <summary>滑块（含加减按钮和数值框）的总宽。</summary>
     public const float SliderWidth = 380;
 
@@ -234,19 +237,25 @@ internal sealed class Ui
     }
 
     /// <summary>
-    /// 开始一张卡片（圆角底、细边框），可带图标和标题。和 <see cref="EndCard"/> 配对。
+    /// 开始一组设置，和 <see cref="EndCard"/> 配对。2026-12-14 用户在游戏里看过卡片式后说不用卡片式（照示意页第二版）：
+    /// 一组设置不画底和边框，标题是一行灰色小字、右边一道细线到行尾，靠间距和标题分组；
+    /// 给了 fill、border、bar 或 box 的（提示框、回放设置这类自成一块的）才画成卡片（圆角底、细边框，标题带图标）。
     /// note 是标题旁边的一句灰色说明，放不下时换到标题下面。
     /// </summary>
     public void BeginCard(string id, string? icon = null, string? title = null, Color? fill = null, Color? border = null, Color? bar = null,
-        string? note = null, bool stretch = false)
+        string? note = null, bool stretch = false, bool box = false)
     {
         var key = Key("card:" + id);
         var top = Y;
         _measured.TryGetValue(key, out var height);
         var r = new Rect(X, top, Width, height);
-        // 2026-12-14 外观升级（照手序编辑器示意页 v2）：不靠细边框分层，卡片是一层很淡的白底，靠间距和明暗分组
-        Fill(r, fill ?? With(Color.white, 0.035f), CardRadius);
-        Stroke(r, border ?? With(Color.white, 0.055f), 1, CardRadius);
+        var boxed = box || fill != null || border != null || bar != null;
+        if (boxed)
+        {
+            Fill(r, fill ?? With(Color.white, 0.035f), CardRadius);
+            Stroke(r, border ?? With(Color.white, 0.055f), 1, CardRadius);
+        }
+
         if (bar is { } color)
         {
             // 左边一道彩色竖条：附属于上面某个选项的一组参数
@@ -256,7 +265,13 @@ internal sealed class Ui
         _blocks.Push(new Block(key, top) { Stretch = stretch });
         if (title == null)
         {
-            Gap(4);
+            Gap(boxed ? 4 : 0);
+            return;
+        }
+
+        if (!boxed)
+        {
+            GroupHeading(title, note);
             return;
         }
 
@@ -287,6 +302,28 @@ internal sealed class Ui
         Label(new Rect(textX, below.y - 2, width, below.height), note!, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
     }
 
+    /// <summary>不画成卡片的一组设置的标题：灰色小字（和行的文字左对齐），后面可跟一句说明，再一道细线到行尾。</summary>
+    public void GroupHeading(string title, string? note = null)
+    {
+        var head = Take(36);
+        var x = head.x + Pad;
+        var right = head.xMax - Pad;
+        var tw = Measure(title, 13, Face.Body, true).x;
+        Label(new Rect(x, head.y + 8, tw + 4, 22), title, 13, Text3, bold: true);
+        x += tw + 12;
+        if (!string.IsNullOrEmpty(note))
+        {
+            var shown = Ellipsize(note!, 12, Mathf.Max(0, right - x - 24));
+            Label(new Rect(x, head.y + 8, right - x, 22), shown, 12, Text3);
+            x += Measure(shown, 12).x + 12;
+        }
+
+        if (right - x > 8)
+        {
+            Fill(new Rect(x, head.y + 19, right - x, 1), With(Color.white, 0.07f));
+        }
+    }
+
     public void EndCard()
     {
         Gap(4);
@@ -309,7 +346,7 @@ internal sealed class Ui
     /// 开始并排两列（和 <see cref="NextColumn"/>、<see cref="EndColumns"/> 配对）：当前宽度对半分，先排左列。
     /// 每列最后一张卡片用 BeginCard(stretch: true) 时拉长到两列一样高，底边对齐。不能嵌套。
     /// </summary>
-    public void BeginColumns(string id, float gap = CardGap)
+    public void BeginColumns(string id, float gap = ColumnGap)
     {
         _columns = id;
         _colTop = Y;
@@ -360,6 +397,20 @@ internal sealed class Ui
         _measured[key] = Y - top;
         Width = width;
         Y = Mathf.Max(Y, art.yMax + 12);
+    }
+
+    /// <summary>
+    /// 当前坐标（在滚动区、折叠段里）换到最外层、也就是窗口里的坐标：加上外面每一层的左上角。标题飞行用
+    /// （原来经屏幕坐标换算，窗口缩放和 GUI.matrix 叠在一起时算偏，2026-12-14 用户：飞的位置不对）。
+    /// </summary>
+    public Vector2 ToWindow(Vector2 p)
+    {
+        foreach (var g in _groups)
+        {
+            p += g.Origin;
+        }
+
+        return p;
     }
 
     /// <summary>
@@ -822,13 +873,14 @@ internal sealed class Ui
 
     /// <summary>
     /// 滑块：两边加减按钮（每次一格），中间可拖的条，右边数值框。值按 step 取整。
-    /// 点加减时圆点滑过去，拖动时跟手。
+    /// 点加减时圆点滑过去，拖动时跟手。valueBox 为假时不画右边的数值框（总览的小卡片，数值写在卡片右上角）。
     /// </summary>
-    public float Slider(string id, Rect r, float value, float min, float max, float step, Func<float, string> format, bool compact = false)
+    public float Slider(string id, Rect r, float value, float min, float max, float step, Func<float, string> format, bool compact = false,
+        bool valueBox = true)
     {
         var cy = r.center.y;
         var minus = new Rect(r.x, cy - 13, 26, 26);
-        var box = new Rect(r.xMax - 72, cy - 14, 72, 28);
+        var box = valueBox ? new Rect(r.xMax - 72, cy - 14, 72, 28) : new Rect(r.xMax + 8, cy - 14, 0, 28);
         var plus = new Rect(box.x - 8 - 26, cy - 13, 26, 26);
         var track = compact ? new Rect(r.x + 8, cy - 11, r.width - 16, 22) : new Rect(minus.xMax + 10, cy - 11, plus.x - 10 - (minus.xMax + 10), 22);
         var range = max - min;
@@ -925,7 +977,7 @@ internal sealed class Ui
             Alpha = saved;
         }
 
-        if (!compact)
+        if (!compact && valueBox)
         {
             Fill(box, Surface2, 7);
             Stroke(box, Border, 1, 7);

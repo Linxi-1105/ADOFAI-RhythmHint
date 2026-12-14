@@ -19,8 +19,10 @@ namespace RhythmHint;
 /// </summary>
 internal sealed partial class SettingsWindow
 {
-    private const float LevelPaneWidth = 268;
-    private const float DetailPaneWidth = 322;
+    // 三栏按比例分（2026-12-14 用户：左边关卡列表太窄、显示不了几个字，三栏比例协调一下）：关卡 35%、每一局 36%、详情 29%（不窄于 312）
+    private const float LevelPaneShare = 0.35f;
+    private const float DetailPaneShare = 0.29f;
+    private const float DetailPaneMin = 312;
     private const float PaneGap = 12;
     private const float LevelRowHeight = 56;
     private const float LevelHeadingHeight = 26;
@@ -101,11 +103,14 @@ internal sealed partial class SettingsWindow
         _replaySelected = run;
         var newest = runs.OrderByDescending(r => r.RecordedAt).First();
 
-        var detailX = area.xMax - DetailPaneWidth;
-        var middleX = area.x + LevelPaneWidth + PaneGap;
-        LevelPane(new Rect(area.x, area.y, LevelPaneWidth, area.height), ReplayShelf.Search(levels, _replayQuery), level, showTier);
+        var inner = area.width - (PaneGap * 2);
+        var levelW = Mathf.Round(inner * LevelPaneShare);
+        var detailW = Mathf.Max(DetailPaneMin, Mathf.Round(inner * DetailPaneShare));
+        var detailX = area.xMax - detailW;
+        var middleX = area.x + levelW + PaneGap;
+        LevelPane(new Rect(area.x, area.y, levelW, area.height), ReplayShelf.Search(levels, _replayQuery), level, showTier);
         RunPane(new Rect(middleX, area.y, detailX - PaneGap - middleX, area.height), level, list, run, newest, s, showTier);
-        DetailPane(new Rect(detailX, area.y, DetailPaneWidth, area.height), run, s, overlay);
+        DetailPane(new Rect(detailX, area.y, detailW, area.height), run, s, overlay);
         _ui.Mark("replaylib", area); // 最后画：闪烁的框盖在三栏上面
     }
 

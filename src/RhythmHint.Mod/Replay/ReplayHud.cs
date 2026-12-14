@@ -24,6 +24,12 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private static readonly Color Accent = new(0.96f, 0.47f, 0.16f);
     private static readonly Color Accent2 = new(1f, 0.61f, 0.36f);
 
+    // 回放这一类的颜色（2026-12-14 外观升级，同设置窗口的回放页、加载过渡）：播放键、主按钮、进度、开关的主色由橙换成金色；
+    // 偏快、偏慢这类有含义的颜色不动（偏慢仍是橙色 Accent2）
+    private static readonly Color Brand = WindowSkin.Gold;
+    private static readonly Color Brand2 = new(0.97f, 0.83f, 0.47f);
+    private static readonly Color BrandInk = WindowSkin.Ink;
+
     /// <summary>一行里几项之间的空隙（全角空格）。</summary>
     private const string Gap = "\u3000";
 
@@ -261,9 +267,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
         var hover = Hover(r);
         var ink = new Color(0.1f, 0.05f, 0.01f);
         WindowSkin.Alpha = ease;
-        WindowSkin.Glow(new Rect(r.x - S(14), r.y - S(10), r.width + S(28), r.height + S(20)), new Color(Accent.r, Accent.g, Accent.b, hover ? 0.5f : 0.32f));
+        WindowSkin.Glow(new Rect(r.x - S(14), r.y - S(10), r.width + S(28), r.height + S(20)), new Color(Brand.r, Brand.g, Brand.b, hover ? 0.5f : 0.32f));
         SoftShadow(r, h / 2, 1f);
-        WindowSkin.Fill(r, hover ? Accent2 : Accent, h / 2);
+        WindowSkin.Fill(r, hover ? Brand2 : Brand, h / 2);
         WindowSkin.Icon(new Vector2(r.x + S(15) + S(5), r.center.y), S(13), "play", ink);
         var textX = r.x + S(15) + S(10) + S(9);
         MidText(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
@@ -483,7 +489,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
     private Rect BarRect(Rect area)
     {
         var height = S(146); // 顶上一行是回放标题（2026-12-09 起从画面顶部挪进来）
-        return new Rect(area.x + S(20), area.yMax - S(16) - height, area.width - S(40), height);
+        // 底部居中的浮动控制栏（2026-12-14 外观升级，示意页第二版第 6 节）：宽屏上不再横贯整个画面，最宽 1160（按 1280×720 设计）
+        var width = Mathf.Min(area.width - S(40), S(1160));
+        return new Rect(area.center.x - (width / 2), area.yMax - S(16) - height, width, height);
     }
 
     // ---------------- 顶部标记 ----------------
@@ -514,7 +522,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         {
             ("jump", _jumpText, jumping, Tint2, Text1, true),
             ("from", Lang.T("从第 {0} 块开始", recording.StartFloor), recording.StartFloor > 0, Tint2, Text2, false),
-            ("speed", _speedPill, Math.Abs(ReplayPlayer.Speed - 1) > 1e-3, Accent, new Color(0.1f, 0.05f, 0.01f), false),
+            ("speed", _speedPill, Math.Abs(ReplayPlayer.Speed - 1) > 1e-3, Brand, BrandInk, false),
             ("paused", Lang.T("已暂停"), ReplayPlayer.Paused && !ReplayPlayer.Ended, Tint2, Text1, false),
         };
 
@@ -543,7 +551,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
                 var textX = r.x + S(11);
                 if (pills[i].Spinner)
                 {
-                    WindowSkin.Icon(new Vector2(r.x + S(16), r.center.y), S(11), "spinner", Accent, Time.unscaledTime * 360f);
+                    WindowSkin.Icon(new Vector2(r.x + S(16), r.center.y), S(11), "spinner", Brand, Time.unscaledTime * 360f);
                     textX += S(16);
                 }
 
@@ -556,7 +564,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
         // 左边：回放和关卡名、录制时间，放不下时截短
         var room = header.width - total - S(20);
-        WindowSkin.Circle(new Vector2(header.x + S(4), header.center.y), S(3), Accent);
+        WindowSkin.Circle(new Vector2(header.x + S(4), header.center.y), S(3), Brand);
         var title = Lang.T("回放") + Gap + ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath) + Gap + recording.RecordedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
         Text(new Rect(header.x + S(14), header.y, room, header.height), Fit(title, size, room), size, Text2);
     }
@@ -621,6 +629,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
         SoftShadow(bar, S(18), 1.2f);
         WindowSkin.Fill(bar, Surface, S(18));
+        WindowSkin.Stroke(bar, new Color(1, 1, 1, 0.07f), 1, S(18)); // 2026-12-14 外观升级：玻璃底的细白边
         WindowSkin.Fill(new Rect(bar.x + S(18), bar.y, bar.width - S(36), 1), new Color(1, 1, 1, 0.06f));
 
         DrawBarHeader(new Rect(bar.x + S(16), bar.y + S(12), bar.width - S(32), S(24)), recording);
@@ -632,7 +641,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
 
         // 播放 / 暂停
         var play = new Rect(x, row.y, S(40), S(40));
-        WindowSkin.Circle(play.center, S(20), Hover(play) ? Accent2 : Accent);
+        WindowSkin.Glow(new Rect(play.x - S(10), play.y - S(8), play.width + S(20), play.height + S(20)), new Color(Brand.r, Brand.g, Brand.b, Hover(play) ? 0.55f : 0.35f));
+        WindowSkin.Gradient(play, Hover(play) ? Color.white : Brand2, Brand, S(20));
         WindowSkin.Icon(play.center, S(18), ReplayPlayer.Paused || ReplayPlayer.Ended ? "play" : "pause", new Color(0.1f, 0.05f, 0.01f));
         if (Hover(play))
         {
@@ -722,8 +732,8 @@ internal sealed partial class ReplayHud : MonoBehaviour
     {
         var hover = Hover(r);
         var t = Motion.Ease("replay:toggle:" + icon, on ? 1 : 0, 0.15f);
-        WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : Tint, new Color(Accent.r, Accent.g, Accent.b, 0.22f), t), S(10));
-        WindowSkin.Icon(r.center, S(17), icon, Color.Lerp(hover ? Text1 : Text3, Accent2, t));
+        WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : Tint, new Color(Brand.r, Brand.g, Brand.b, 0.22f), t), S(10));
+        WindowSkin.Icon(r.center, S(17), icon, Color.Lerp(hover ? Text1 : Text3, Brand2, t));
         if (hover)
         {
             Tip(r, name, false);

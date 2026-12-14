@@ -182,7 +182,7 @@ internal sealed partial class ReplayHud
                 }
             }
 
-            WindowSkin.Fill(new Rect(X(now) - S(1), plot.y - S(4), S(2), plot.height + S(8)), Accent2);
+            WindowSkin.Fill(new Rect(X(now) - S(1), plot.y - S(4), S(2), plot.height + S(8)), Brand2);
             if (hovered != null && hoveredRow != null)
             {
                 KeyTip(mouse, hoveredRow, hovered);
@@ -200,8 +200,8 @@ internal sealed partial class ReplayHud
         var s = Main.Settings;
         var hover = Hover(r);
         var t = Motion.Ease("replay:toggle:pin", s.PinReplayKeys ? 1 : 0, 0.15f);
-        WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : new Color(1, 1, 1, 0), new Color(Accent.r, Accent.g, Accent.b, 0.22f), t), S(7));
-        WindowSkin.Icon(r.center, S(14), "pin", Color.Lerp(hover ? Text1 : Text3, Accent2, t));
+        WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : new Color(1, 1, 1, 0), new Color(Brand.r, Brand.g, Brand.b, 0.22f), t), S(7));
+        WindowSkin.Icon(r.center, S(14), "pin", Color.Lerp(hover ? Text1 : Text3, Brand2, t));
         if (hover)
         {
             Tip(r, Lang.T("常驻：控制栏收起时仍显示按键面板"), false);

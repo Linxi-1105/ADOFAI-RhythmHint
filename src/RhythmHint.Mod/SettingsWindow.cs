@@ -17,14 +17,13 @@ namespace RhythmHint;
 internal sealed partial class SettingsWindow
 {
     private const int WindowId = 0x52484D57; // "RHMW"
-    // 窗口大小（1080p 设计尺寸）：占满提示面板和太鼓条以外的游戏画面，四边各留 24（2026-12-14 外观升级），在这个范围里
-    private const float MinWidth = 1080;
-    private const float MaxWidth = 1464;
-    private const float MinHeight = 800;
-    private const float MaxHeight = 936;
-    private const float Margin = 24;
-    private const float HeaderHeight = 72;
-    private const float Corner = 24;
+    // 窗口大小（1080p 设计尺寸）：2026-12-14 外观升级先做成占满面板以外的画面（最大 1464 × 936），用户在游戏里看过后说太大，
+    // 缩回接近 2.0.0 的 1080 × 800；标题栏里多了八个标签页，宽一些。放不下时缩到屏幕以内
+    private const float WindowWidth = 1180;
+    private const float WindowHeight = 820;
+    private const float CaptionBand = 34; // 太鼓条旁边演示说明那一行的高度：窗口不盖住它（TopBarView.DrawCaption）
+    private const float HeaderHeight = 64;
+    private const float Corner = 22;
 
     /// <summary>交流 QQ 群（关于一栏）。编辑器的关于页也写着它，tests/about.test.cjs 核对两边一致。</summary>
     private const string QqGroup = "1136407588";
@@ -35,7 +34,7 @@ internal sealed partial class SettingsWindow
     private readonly Ui _ui = new();
     private readonly KeyPicker _keyPicker = new();
     private readonly HotkeyPicker _hotkeyPicker = new();
-    private Rect _rect = new(0, 0, MinWidth, MinHeight);
+    private Rect _rect = new(0, 0, WindowWidth, WindowHeight);
     private bool _placed;
     private bool _userMoved;
     private View _view = View.Home;
@@ -155,7 +154,9 @@ internal sealed partial class SettingsWindow
     /// </summary>
     public void AutoOpen(bool inLevel)
     {
-        if (_autoOpened || Visible || inLevel || Time.unscaledTime < 4f || Main.Settings.GuideVersion >= GuideRevision)
+        // 引导动画要播时等它（它放完自己打开向导）；进游戏半分钟还没播起来就不等了
+        var introPending = Intro.Active || (Main.Settings.IntroVersion < Intro.IntroRevision && Time.unscaledTime < 30f);
+        if (_autoOpened || Visible || inLevel || introPending || Time.unscaledTime < 4f || Main.Settings.GuideVersion >= GuideRevision)
         {
             return;
         }
@@ -213,7 +214,7 @@ internal sealed partial class SettingsWindow
 
         // 窗口开着就挡住游戏的输入（2026-12-13 用户：在设置界面操作时屏蔽游戏操作）：原来只在搜索框打字、录键时挡，
         // 点窗口里的按钮、按方向键时游戏照样收到，菜单里星球会转、关卡里会判定
-        GameInputBlock.Capturing = Visible;
+        GameInputBlock.Capturing = Visible || Intro.Blocking;
     }
 
     /// <summary>后台预排、预画的步数：首页、各类详情页、向导的每一步。</summary>
@@ -252,8 +253,8 @@ internal sealed partial class SettingsWindow
         RenderTexture? target = null;
         if (!_placed)
         {
-            _rect.width = Mathf.Min(MaxWidth, (Screen.width / scale) - 16);
-            _rect.height = Mathf.Min(MaxHeight, (Screen.height / scale) - 16);
+            _rect.width = Mathf.Min(WindowWidth, (Screen.width / scale) - 16);
+            _rect.height = Mathf.Min(WindowHeight, (Screen.height / scale) - 16);
         }
 
         if (type == EventType.Repaint)
@@ -343,23 +344,65 @@ internal sealed partial class SettingsWindow
     /// <summary>
     /// 窗口放在提示面板以外区域的正中（2026-11-18 用户：原来贴右边压着面板）；面板换边、开关时平滑挪过去。玩家拖过以后只保证不出屏幕。
     /// </summary>
-    private void Place(Overlay overlay, float scale)
+    /// <summary>
+    /// 窗口该放的位置（1080p 设计尺寸）：提示面板、太鼓条以外那块区域的正中。面板显示时（关卡里，或者设置窗口开着播放演示）才让开；
+    /// 面板在中间时窗口放屏幕正中（两边都放不下，盖在面板上）；太鼓条那一边再让出演示说明的一行（2026-12-14 用户截图：窗口上沿压住了演示说明）。
+    /// </summary>
+    private (Vector2 Size, Rect Free) Planned(Overlay overlay, float scale)
     {
         var s = Main.Settings;
         var screenW = Screen.width / scale;
         var screenH = Screen.height / scale;
-
-        // 面板显示时（关卡里，或者设置窗口开着播放演示）才让开
         var panels = s.ShowPreview || overlay.Current.Snapshot != null;
         var layout = new OverlayLayout(s, overlay.Frame.Keys);
-        // 面板在中间时窗口放屏幕正中（两边都放不下，盖在面板上）
         var (left, right) = layout.SideMargins(panels && s.ShowLanes ? layout.PanelWidth / scale : 0);
-        var top = panels ? layout.TopHeight / scale : 0;
+        var top = panels ? (layout.TopHeight / scale) + CaptionBand : 0;
         var free = new Rect(left, s.TaikoAtBottom ? 0 : top, screenW - left - right, screenH - top);
-        // 大小：占满这块区域（四边留 Margin），不小于 1080 × 800、不大于 1464 × 936，也不超出屏幕（2026-12-14 外观升级）
-        var size = new Vector2(
-            Mathf.Min(Mathf.Clamp(free.width - (Margin * 2), MinWidth, MaxWidth), screenW - 16),
-            Mathf.Min(Mathf.Clamp(free.height - (Margin * 2), MinHeight, MaxHeight), screenH - 16));
+        return (new Vector2(Mathf.Min(WindowWidth, screenW - 16), Mathf.Min(WindowHeight, screenH - 16)), free);
+    }
+
+    /// <summary>
+    /// 标题栏里标志的位置（1080p 设计尺寸）：窗口已经摆好时按它现在的位置，还没打开时按打开后会放的位置。
+    /// 引导动画收尾时标志飞到这里，窗口在那里打开，标志正好接上。
+    /// </summary>
+    public Rect PlannedLogo()
+    {
+        var at = _rect.position;
+        if ((!_placed || (!Visible && !_userMoved)) && Main.Overlay is { } overlay)
+        {
+            var (size, free) = Planned(overlay, ScreenScale);
+            at = ClampToScreen(new Vector2(free.x + ((free.width - size.x) / 2), free.y + ((free.height - size.y) / 2)), ScreenScale, size.x);
+        }
+
+        return new Rect(at.x + 28, at.y + 21, 24, 22);
+    }
+
+    /// <summary>引导动画收尾时调用：打开窗口；第一次的引导接着走设置向导，从通用页重播的回到通用页。</summary>
+    public void AfterIntro(bool replay)
+    {
+        if (!Visible)
+        {
+            Toggle(); // 向导没走过时 Toggle 自己开始向导
+        }
+
+        if (_wizard >= 0)
+        {
+            return;
+        }
+
+        if (replay)
+        {
+            Open(Category.General, null, "intro");
+        }
+        else
+        {
+            StartWizard();
+        }
+    }
+
+    private void Place(Overlay overlay, float scale)
+    {
+        var (size, free) = Planned(overlay, scale);
         if (!_placed || _userMoved || GUIUtility.hotControl != 0)
         {
             _rect.size = !_placed ? size : _rect.size;
@@ -399,12 +442,12 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>窗口至少留标题栏的一截在屏幕里，拖不丢。</summary>
-    private Vector2 ClampToScreen(Vector2 p, float scale)
+    /// <summary>窗口至少留标题栏的一截在屏幕里，拖不丢。width 是窗口宽度（默认现在的宽度）。</summary>
+    private Vector2 ClampToScreen(Vector2 p, float scale, float? width = null)
     {
         var screenW = Screen.width / scale;
         var screenH = Screen.height / scale;
-        return new Vector2(Mathf.Clamp(p.x, 160 - _rect.width, screenW - 160), Mathf.Clamp(p.y, 0, screenH - HeaderHeight));
+        return new Vector2(Mathf.Clamp(p.x, 160 - (width ?? _rect.width), screenW - 160), Mathf.Clamp(p.y, 0, screenH - HeaderHeight));
     }
 
     private void Contents(Overlay overlay)
@@ -447,7 +490,6 @@ internal sealed partial class SettingsWindow
         _ui.Clip = whole;
         _ui.Scope = string.Empty;
         _ui.Hue = Accent;
-        Motion.Reduced = s.ReduceMotion;
         var (hue, hue2) = PageHues();
         Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner);
         SearchKeys();
@@ -486,19 +528,19 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private void Header(Settings s, Overlay overlay, float width)
     {
-        Logo(new Rect(28, 25, 24, 22));
+        Logo(new Rect(28, 21, 24, 22));
         var name = Lang.T("全节奏提示");
         var nameW = Measure(name, 18, Face.Display, true).x;
         Label(new Rect(62, 0, nameW + 4, HeaderHeight), name, 18, Text, Face.Display, true);
         var x = 62 + nameW + 10;
-        x += Ui.Chip(new Vector2(x, 24), Main.Mod.Info.Version, Face.Mono) + 22;
+        x += Ui.Chip(new Vector2(x, 20), Main.Mod.Info.Version, Face.Mono) + 22;
 
         // 右边：返回游戏（写着快捷键）、设置向导、新版本、搜索框
         var hotkey = KeyBindings.Display(s.SettingsHotkey);
         var back = Lang.T("返回游戏");
         var capW = Mathf.Max(28, Measure(hotkey, 12, Face.Mono, true).x + 14);
         var closeW = capW + Measure(back, 14).x + 34;
-        var close = new Rect(width - 24 - closeW, 18, closeW, 36);
+        var close = new Rect(width - 24 - closeW, 14, closeW, 36);
         if (CloseButton(close, hotkey, capW, back))
         {
             Close();
@@ -509,7 +551,7 @@ internal sealed partial class SettingsWindow
         {
             var label = Lang.T("设置向导");
             var bw = Ui.ButtonWidth(label, "sparkle");
-            var wizard = new Rect(right - bw, 18, bw, 36);
+            var wizard = new Rect(right - bw, 14, bw, 36);
             if (_ui.Button("wizard", wizard, label, "sparkle", ButtonKind.Ghost))
             {
                 StartWizard();
@@ -521,7 +563,7 @@ internal sealed partial class SettingsWindow
         right = UpdatePill(right);
         if (_wizard >= 0)
         {
-            WizardTrack(new Rect(x + 12, 14, right - x - 40, 44));
+            WizardTrack(new Rect(x + 12, 10, right - x - 40, 44));
             return;
         }
 
@@ -529,7 +571,7 @@ internal sealed partial class SettingsWindow
         {
             // 搜索框：放得下时 260 宽，放不下时缩到 180；标签页总是放得下（不够时标签页缩小字号）
             var searchW = Mathf.Clamp(right - x - TabsWidth(14, 22) - 28, 180, 260);
-            right = SearchField(new Rect(right - searchW, 16, searchW, 40)) - 16;
+            right = SearchField(new Rect(right - searchW, 12, searchW, 40)) - 16;
         }
         else
         {
@@ -537,7 +579,7 @@ internal sealed partial class SettingsWindow
             _query = string.Empty;
         }
 
-        Tabs(new Rect(x, 12, right - x, 48));
+        Tabs(new Rect(x, 8, right - x, 48));
     }
 
     /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>
@@ -568,10 +610,16 @@ internal sealed partial class SettingsWindow
             x = r.xMax;
             if (_ui.Click(r) && (i != current || Searching))
             {
-                _query = string.Empty;
                 if (i == 0)
                 {
+                    // 从分类页回总览：大标题飞回它的分区（搜索结果回来不飞）
+                    var back = _view == View.Detail && !Searching ? Info(_category).Title : null;
+                    _query = string.Empty;
                     GoHome();
+                    if (back != null)
+                    {
+                        StartFlyBack(back);
+                    }
                 }
                 else
                 {
@@ -643,7 +691,7 @@ internal sealed partial class SettingsWindow
         }
 
         var w = Measure(text, 13, Face.Body, true).x + 46;
-        var pill = new Rect(right - w, 21, w, 30);
+        var pill = new Rect(right - w, 17, w, 30);
         if (_ui.Click(pill))
         {
             Open(Category.General, null);

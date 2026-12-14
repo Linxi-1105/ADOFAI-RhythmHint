@@ -16,8 +16,9 @@ internal sealed partial class SettingsWindow
     // ---------- 显示 ----------
 
     /// <summary>
-    /// 显示：左边下落面板（开关、位置、音符方向、音符样式、下落速度、判定线位置、判定提示），右边太鼓条与 BPM 框、尺寸，两列底边对齐；
-    /// 不常调的（完美判定、多押数字、实际 BPM、自适应画幅、两种不透明度）在「更多设置」。每一行悬停时在后方描出它改的那一块。
+    /// 显示：左边下落面板（开关、位置、音符方向、音符样式、下落速度、判定线位置、判定提示），右边太鼓条与 BPM 框（连同多押数字、音符时值、实际 BPM，
+    /// 2026-12-14 用户：这三项放进太鼓条与 BPM 框的卡片）、尺寸，两列底边对齐；不常调的（完美判定、自适应画幅、两种不透明度）在「更多设置」。
+    /// 每一行悬停时在后方描出它改的那一块。
     /// </summary>
     private void LookPage(Settings s)
     {
@@ -74,8 +75,13 @@ internal sealed partial class SettingsWindow
         s.ShowTaiko = _ui.Switch("taiko", "drum", Lang.T("显示太鼓条"), null, s.ShowTaiko);
         s.TaikoAtBottom = _ui.Choice("tpos", "layout", Lang.T("太鼓条位置"), null, s.TaikoAtBottom, Lang.T("上面"), Lang.T("下面"));
         s.TaikoSpeed = _ui.Slider("tspeed", "scroll", Lang.T("太鼓条滚动速度"), null, s.TaikoSpeed, 0.3f, 3f, 0.05f, Times);
+        s.ShowChordCount = _ui.Switch("chordnum", "chord", Lang.T("多押数字"), Lang.T("太鼓条上的三押、四押音符中间显示 3、4。"), s.ShowChordCount);
+        s.ShowNoteValues = _ui.Switch("notevalue", "drum", Lang.T("音符时值"),
+            Lang.T("太鼓条上的音符下方显示与下一个音符的间隔为几分音符，例如 16 表示四分之一拍；间隔为一拍及以上时不显示。"), s.ShowNoteValues);
         _ui.Point = OverlayPart.Bpm;
         s.ShowBpm = _ui.Switch("bpm", "gauge", Lang.T("BPM 与剩余时间"), Lang.T("在太鼓条一端显示当前 BPM 与本关剩余时间。"), s.ShowBpm);
+        s.ShowRealBpm = _ui.Switch("realbpm", "gauge", Lang.T("实际 BPM"),
+            Lang.T("在 BPM 数值下方显示实际按键速度，即 60 除以相邻两次按键的间隔秒数；多押按一次计，停顿超过 2 秒时不显示。"), s.ShowRealBpm);
         // 估算难度是试验性功能（2026-11-19 用户：试验阶段的功能统一标「试验性」）
         s.ShowDifficulty = _ui.Switch("diff", "medal", Lang.T("估算难度"),
             Lang.T("在 BPM 框左侧显示按本关砖块估算的 TUF 难度档位，仅供参考，并非 TUF 官方评级。"), s.ShowDifficulty, Lang.T("试验性"));
@@ -88,17 +94,10 @@ internal sealed partial class SettingsWindow
         _ui.EndColumns();
 
         More(Lang.T("面板底色 {0}，音符 {1}", Percent(s.PanelOpacity), Percent(s.NoteOpacity)),
-            new[] { "perfect", "chordnum", "notevalue", "realbpm", "shrink", "panelop", "noteop" }, () =>
+            new[] { "perfect", "shrink", "panelop", "noteop" }, () =>
             {
                 _ui.Point = OverlayPart.Judgments;
                 s.ShowPerfectJudgments = _ui.Switch("perfect", "sparkle", Lang.T("显示完美判定"), Lang.T("关闭时仅显示非完美判定。"), s.ShowPerfectJudgments);
-                _ui.Point = OverlayPart.Taiko;
-                s.ShowChordCount = _ui.Switch("chordnum", "chord", Lang.T("多押数字"), Lang.T("太鼓条上的三押、四押音符中间显示 3、4。"), s.ShowChordCount);
-                s.ShowNoteValues = _ui.Switch("notevalue", "drum", Lang.T("音符时值"),
-                    Lang.T("太鼓条上的音符下方显示与下一个音符的间隔为几分音符，例如 16 表示四分之一拍；间隔为一拍及以上时不显示。"), s.ShowNoteValues);
-                _ui.Point = OverlayPart.Bpm;
-                s.ShowRealBpm = _ui.Switch("realbpm", "gauge", Lang.T("实际 BPM"),
-                    Lang.T("在 BPM 数值下方显示实际按键速度，即 60 除以相邻两次按键的间隔秒数；多押按一次计，停顿超过 2 秒时不显示。"), s.ShowRealBpm);
                 _ui.Point = OverlayPart.Game;
                 s.ShrinkGameView = _ui.Switch("shrink", "monitor", Lang.T("自适应游戏画幅"), Lang.T("面板显示时，游戏画面和界面文字缩到面板以外的区域。"), s.ShrinkGameView);
                 _ui.Point = OverlayPart.Lanes;
@@ -218,7 +217,7 @@ internal sealed partial class SettingsWindow
             s.NativeFramePacing, Lang.T("试验性"));
         _ui.Point = OverlayPart.None;
         s.ReduceMotion = _ui.Choice("uimotion", "sparkle", Lang.T("界面动效"),
-            Lang.T("精简时设置窗口只保留淡入淡出，不使用滑动、浮动与数字滚动。不影响打歌时的提示。"), s.ReduceMotion, Lang.T("完整"), Lang.T("精简"));
+            Lang.T("精简时设置窗口与回放界面只保留淡入淡出，不使用滑动、浮动与数字滚动。不影响打歌时的提示。"), s.ReduceMotion, Lang.T("完整"), Lang.T("精简"));
         _ui.EndCard();
 
         _ui.NextColumn();
@@ -228,6 +227,15 @@ internal sealed partial class SettingsWindow
         if (_ui.Button("wizardAgain", r, again, "play"))
         {
             StartWizard();
+        }
+
+        // 引导动画（2026-12-14 外观升级）：第一次安装、升级后自动播过一次，这里可以重播，播完回到这一页
+        var replay = Lang.T("重播");
+        r = _ui.Row("play", Lang.T("引导动画"), Lang.T("重新播放第一次进入时的引导动画，播放完毕后回到本页。"), Ui.ButtonWidth(replay, "play"), 36, id: "intro");
+        if (_ui.Button("introAgain", r, replay, "play"))
+        {
+            Close();
+            Intro.Start(true);
         }
 
         _showStatus |= _ui.Flashing("status");

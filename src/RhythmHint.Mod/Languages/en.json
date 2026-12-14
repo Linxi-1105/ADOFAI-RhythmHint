@@ -633,5 +633,21 @@
   "正在播放演示": "Playing the demo",
   "进入关卡后，这里显示本关的曲名与状态。": "Once you enter a level, its title and status appear here.",
   "估算难度 {0}": "Estimated difficulty {0}",
-  "精简时设置窗口只保留淡入淡出，不使用滑动、浮动与数字滚动。不影响打歌时的提示。": "When reduced, the settings window only fades in and out, without sliding, floating, or rolling numbers. Hints during play are not affected."
+  "精简时设置窗口与回放界面只保留淡入淡出，不使用滑动、浮动与数字滚动。不影响打歌时的提示。": "When reduced, the settings window and the replay interface only fade in and out, without sliding, floating, or rolling numbers. Hints during play are not affected.",
+  "音符落到判定线时，按下这条轨道的按键。": "When a note reaches the judgment line, press the key for its lane.",
+  "单押为橙色，双押为蓝色，三押与四押为紫色。": "Single notes are orange, two-key chords blue, and three- or four-key chords purple.",
+  "太鼓条按时间顺序列出即将到来的音符。": "The taiko bar lists upcoming notes in time order.",
+  "BPM 框显示当前速度与剩余时间。": "The BPM box shows the current tempo and the time remaining.",
+  "设置窗口": "Settings window",
+  "按 {0} 可随时打开设置窗口。": "Press {0} to open the settings window at any time.",
+  "总览放置常调的数值，七类设置各占一个标签页。": "The overview holds the values you adjust most; each of the seven categories has its own tab.",
+  "关卡结束后可观看刚才的一局。": "After a level ends, you can watch the run you just played.",
+  "保存的记录位于设置窗口的回放库中。": "Saved runs are in the replay library of the settings window.",
+  "接下来完成基础设置": "Next, complete the basic setup",
+  "共八步，每一步都可在设置窗口中随时修改。": "Eight steps in total; every step can be changed later in the settings window.",
+  "跳过": "Skip",
+  "引导动画": "Intro animation",
+  "动画 开场 片头 介绍 教程 重播 第一次": "animation intro opening tutorial replay first time",
+  "重播": "Replay",
+  "重新播放第一次进入时的引导动画，播放完毕后回到本页。": "Plays the first-launch intro animation again and returns to this page when it ends."
 }
