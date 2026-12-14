@@ -307,21 +307,67 @@ internal static class ReplayApi
     /// 以及写日志用的一行详情。游戏的进度按音频时钟算（不看歌放没放），所以音乐没了回放照样走，只能这样查。
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static (bool HasClip, bool Playing, bool ListenerPaused, double Time, double Expected, double Length, string Detail) Music()
+    public static (bool HasClip, bool Playing, bool ListenerPaused, double Time, double Expected, double Length, double Volume, double LevelVolume, string Detail) Music()
     {
         var conductor = scrConductor.instance;
         var song = conductor != null ? conductor.song : null;
         if (conductor == null || song == null)
         {
-            return (false, false, UnityEngine.AudioListener.pause, 0, 0, 0, "conductor=null"); // 日志里的详情用英文字段名：只写日志、不给玩家看
+            return (false, false, UnityEngine.AudioListener.pause, 0, 0, 0, 0, 0, "conductor=null"); // 日志里的详情用英文字段名：只写日志、不给玩家看
         }
 
         var clip = song.clip;
         var expected = ExpectedSongTime(conductor);
         var detail = (clip == null ? "clip=null" : $"clip={clip.name} length={clip.length:0.##}s loadType={clip.loadType} loadState={clip.loadState}")
             + $" isPlaying={song.isPlaying} time={song.time:0.###} expected={expected:0.###} pitch={song.pitch:0.###} volume={song.volume:0.##} mute={song.mute}"
-            + $" enabled={song.isActiveAndEnabled} listenerPause={UnityEngine.AudioListener.pause} listenerVolume={UnityEngine.AudioListener.volume:0.##}";
-        return (clip != null, song.isPlaying, UnityEngine.AudioListener.pause, song.time, expected, clip != null ? clip.length : 0, detail);
+            + $" enabled={song.isActiveAndEnabled} listenerPause={UnityEngine.AudioListener.pause} listenerVolume={UnityEngine.AudioListener.volume:0.##}"
+            + $" levelVolume={LevelVolume():0.##} startVolume={(scrController.instance != null ? scrController.instance.startVolume : -1):0.##}";
+        return (clip != null, song.isPlaying, UnityEngine.AudioListener.pause, song.time, expected, clip != null ? clip.length : 0, song.volume, LevelVolume(), detail);
+    }
+
+    /// <summary>这一关设的歌曲音量（0–1）：关卡设置里的音量，游戏载入关卡时照它设歌曲音源的音量（scrConductor.SetupConductorWithLevelData）。读不到时 1。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static float LevelVolume()
+    {
+        var data = ADOBase.customLevel != null ? ADOBase.customLevel.levelData : null;
+        return data != null ? data.volume * 0.01f : 1f;
+    }
+
+    /// <summary>
+    /// 修正从检查点开局的淡入目标音量（scrController.startVolume）：是 0、这一关的音量又不是 0 时改成关卡音量，返回改没改。
+    /// 游戏每次开局在 WaitForStartCo 里先 scrConductor.Start() 记下歌曲这时的音量当 startVolume，再 Start_Rewind()：从检查点开局时把音量清零，
+    /// 倒计时里从 0 淡到 startVolume（scrController.Checkpoint_Update），结束时设成 startVolume。载入关卡后游戏停在「按任意键开始」等第一次开局，
+    /// 回放这时又从检查点重开一次，两次开局一起被回放替按的那一下放行：前一次按检查点把音量清零，后一次再记下的 startVolume 就是 0，
+    /// 这一局（和之后在这一关里从检查点开局的每一局）一直没有声音（2026-12-14 用户录到：从回放库打开、直接从死亡前几秒开始的回放没有音乐）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FixStartVolume()
+    {
+        var controller = scrController.instance;
+        var level = LevelVolume();
+        if (controller == null || controller.startVolume > Core.MusicCheck.SilentVolume || level <= Core.MusicCheck.SilentVolume)
+        {
+            return false;
+        }
+
+        controller.startVolume = level;
+        return true;
+    }
+
+    /// <summary>歌曲音源在放、音量却是 0 时恢复成关卡音量（开局音量也一起改，见 <see cref="FixStartVolume"/>）。返回有没有动。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool RestoreSongVolume()
+    {
+        var song = scrConductor.instance != null ? scrConductor.instance.song : null;
+        var level = LevelVolume();
+        if (song == null || song.volume > Core.MusicCheck.SilentVolume || level <= Core.MusicCheck.SilentVolume)
+        {
+            return false;
+        }
+
+        FixStartVolume();
+        song.volume = level;
+        return true;
     }
 
     /// <summary>

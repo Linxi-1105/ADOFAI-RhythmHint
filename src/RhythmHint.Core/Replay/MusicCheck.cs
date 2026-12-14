@@ -22,6 +22,13 @@ public enum MusicState
 
     /// <summary>在放，但位置和游戏进度差得多。</summary>
     Drifted,
+
+    /// <summary>
+    /// 在放、位置也对，但音源音量是 0（这一关的音量不是 0）。2026-12-14 用户录到：从回放库打开、直接从死亡前几秒开始的回放没有声音，
+    /// 日志里音源 isPlaying=True、位置对、volume=0。游戏从检查点开局时先把歌的音量清零，倒计时里再淡回开局时记下的音量
+    /// （scrController.startVolume，scrConductor.Start 里记），载入关卡后第一次开局就从检查点开始时，记下的是已经清零的 0。
+    /// </summary>
+    Silent,
 }
 
 /// <summary>
@@ -36,7 +43,12 @@ public static class MusicCheck
     /// <summary>歌快放完的这一小段不查（音源到结尾会自己停）。</summary>
     private const double EndMargin = 0.05;
 
-    public static MusicState Judge(bool hasClip, bool playing, bool listenerPaused, double time, double expected, double length)
+    /// <summary>音量不超过它算静音。</summary>
+    public const double SilentVolume = 0.001;
+
+    /// <param name="volume">音源现在的音量。</param>
+    /// <param name="levelVolume">这一关设的歌曲音量（0–1）；为 0 时本来就没声音，不算静音。</param>
+    public static MusicState Judge(bool hasClip, bool playing, bool listenerPaused, double time, double expected, double length, double volume = 1, double levelVolume = 1)
     {
         if (!hasClip)
         {
@@ -58,6 +70,11 @@ public static class MusicCheck
             return MusicState.NotPlaying;
         }
 
+        if (volume <= SilentVolume && levelVolume > SilentVolume)
+        {
+            return MusicState.Silent;
+        }
+
         return Math.Abs(time - expected) > DriftTolerance ? MusicState.Drifted : MusicState.Fine;
     }
 
@@ -66,4 +83,7 @@ public static class MusicCheck
     /// 「该在的位置」是照游戏核对音画同步的算法推的，没在游戏里核对过之前，挪错了反而把好好的音乐弄错位。
     /// </summary>
     public static bool NeedsResume(MusicState state) => state is MusicState.ListenerPaused or MusicState.NotPlaying;
+
+    /// <summary>要不要把音源音量恢复成关卡音量（在放但音量是 0）。</summary>
+    public static bool NeedsVolume(MusicState state) => state == MusicState.Silent;
 }

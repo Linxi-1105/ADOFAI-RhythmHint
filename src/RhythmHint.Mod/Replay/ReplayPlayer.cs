@@ -451,6 +451,12 @@ internal static class ReplayPlayer
                 _sawNewRun = true;
             }
 
+            if (started && state == "Checkpoint" && ReplayApi.FixStartVolume())
+            {
+                // 从检查点开局的淡入目标是 0（见 ReplayApi.FixStartVolume）：改成关卡音量，游戏自己的淡入就能淡上来
+                Main.Mod.Logger.Warning($"回放：从检查点开局的目标音量是 0，改为关卡音量 {ReplayApi.LevelVolume():0.##}（载入关卡后第一次开局就从检查点开始时，游戏把清零后的音量记成了开局音量）");
+            }
+
             if ((!started || state == "Start") && RestartWatch.Elapsed.TotalSeconds > RestartTimeout)
             {
                 // 兜底：不让回放永远卡在「正在跳转」（2026-12-09 用户：经常性卡死）。退出后游戏停在开始前，玩家按任意键可以自己打
@@ -553,7 +559,7 @@ internal static class ReplayPlayer
 
         _musicChecked = true;
         var music = ReplayApi.Music();
-        var verdict = MusicCheck.Judge(music.HasClip, music.Playing, music.ListenerPaused, music.Time, music.Expected, music.Length);
+        var verdict = MusicCheck.Judge(music.HasClip, music.Playing, music.ListenerPaused, music.Time, music.Expected, music.Length, music.Volume, music.LevelVolume);
         if (verdict is MusicState.Fine or MusicState.NoSong or MusicState.OutOfRange)
         {
             return;
@@ -564,6 +570,11 @@ internal static class ReplayPlayer
         {
             var resumed = ReplayApi.ResumeMusic();
             Main.Mod.Logger.Log($"回放：{(resumed ? "已从该在的位置接着放音乐" : "没能接着放音乐")}：{ReplayApi.Music().Detail}");
+        }
+        else if (MusicCheck.NeedsVolume(verdict))
+        {
+            var restored = ReplayApi.RestoreSongVolume();
+            Main.Mod.Logger.Log($"回放：{(restored ? "已把音乐音量恢复为关卡音量" : "没能恢复音乐音量")}：{ReplayApi.Music().Detail}");
         }
     }
 
