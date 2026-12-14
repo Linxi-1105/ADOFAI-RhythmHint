@@ -157,10 +157,10 @@ internal readonly record struct PanelPose(float Width, float Right, float Center
 /// 换键数、换位置时面板平滑过去（2026-11-22 用户：切换 K 数时面板宽度一下跳过去很生硬，类似的地方也加过渡）：
 /// 宽度、左中右、太鼓条上下都缓动；换键数时轨道里的东西从淡到实；开关下落面板、太鼓条、BPM 框时滑出 / 滑入
 /// （太鼓条和 BPM 框同一天用户要求补上，原来只有下落面板有）。面板没显示时直接到位，进关卡不会从上一关的宽度滑过来。
+/// 曲线是弹簧预设「面板」（<see cref="Motion.Panel"/>，0.4 秒、不过冲）。
 /// </summary>
 internal static class PanelMotion
 {
-    private const float Duration = 0.35f;
     private static int _keys;
 
     /// <summary>这一帧的位置和宽度（<see cref="Update"/> 算好的）。</summary>
@@ -200,14 +200,14 @@ internal static class PanelMotion
         }
 
         Pose = new PanelPose(
-            Motion.Ease("panel:w", target.Width, Duration),
-            Motion.Ease("panel:r", target.Right, Duration),
-            Motion.Ease("panel:c", target.Center, Duration),
-            Motion.Ease("panel:b", target.Bottom, Duration),
-            Motion.Ease("panel:taiko", target.Taiko, Duration),
-            Motion.Ease("panel:bpm", target.Bpm, Duration));
-        ContentAlpha = Motion.Ease("panel:fade", 1, 0.3f);
-        LanesShown = Motion.Ease("panel:lanes", PanelOverride.Lanes(s) ? 1 : 0, Duration);
+            Motion.Animate("panel:w", target.Width, Motion.Panel),
+            Motion.Animate("panel:r", target.Right, Motion.Panel),
+            Motion.Animate("panel:c", target.Center, Motion.Panel),
+            Motion.Animate("panel:b", target.Bottom, Motion.Panel),
+            Motion.Animate("panel:taiko", target.Taiko, Motion.Panel),
+            Motion.Animate("panel:bpm", target.Bpm, Motion.Panel));
+        ContentAlpha = Motion.Animate("panel:fade", 1, Motion.Page);
+        LanesShown = Motion.Animate("panel:lanes", PanelOverride.Lanes(s) ? 1 : 0, Motion.Panel);
     }
 }
 

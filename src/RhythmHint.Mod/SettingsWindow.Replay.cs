@@ -92,8 +92,8 @@ internal sealed partial class SettingsWindow
         var tw = Measure(title, 15, Face.Body, true).x;
         Label(new Rect(tile.xMax + 10, head.y, tw + 4, head.height), title, 15, Text, bold: true);
 
-        // 当前值的胶囊：放不下的不画（窄窗口、长译文）
-        var right = head.xMax - Ui.Pad;
+        // 当前值的胶囊：放不下的不画（窄窗口、长译文）；最右边是展开箭头（同「更多设置」）
+        var right = FoldChevron("replaySettings", head, hover, open) - 14;
         var x = tile.xMax + 10 + tw + 16;
         foreach (var chip in ReplayChips(s))
         {
@@ -115,11 +115,10 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
-    /// <summary>「回放设置」标题行上的当前值。</summary>
+    /// <summary>「回放设置」标题行上的当前值（不写快捷键，2026-12-14 用户：界面上尽量不要显示快捷键）。</summary>
     private static IEnumerable<string> ReplayChips(Settings s)
     {
         yield return s.AutoSaveReplays ? Lang.T("自动保存：开启") : Lang.T("自动保存：关闭");
-        yield return Lang.T("快捷键：{0}", KeyBindings.Display(s.ReplayHotkey.Trim()));
         yield return s.ReplaysPerLevel > 0 ? Lang.T("每关保留：{0} 局", s.ReplaysPerLevel) : Lang.T("每关保留：不清理");
     }
 
@@ -321,7 +320,7 @@ internal sealed partial class SettingsWindow
         return last;
     }
 
-    /// <summary>首页「回放」拼板：最近一局（关卡、时间、进度条、结果）、自动保存开关和观看的快捷键。</summary>
+    /// <summary>首页「回放」拼板：最近一局（关卡、时间、进度条、结果）、自动保存和结算画面观看按钮两个开关。</summary>
     private void ReplayTile(Settings s, Rect r)
     {
         var last = LastRun();
@@ -340,19 +339,17 @@ internal sealed partial class SettingsWindow
             Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(result, 12, r.width), 12, Mix(color, Text, 0.4f));
         }
 
-        // 下面两行（2026-12-14 用户截图：原来两个半宽的胶囊，字被截成「自动保…」「观看…」）：名字在左，开关、快捷键键帽在右，同其他分区
+        // 下面两行（2026-12-14 用户截图：原来两个半宽的胶囊，字被截成「自动保…」「观看…」）：名字在左，开关在右，同其他分区。
+        // 第二行原来是「观看刚才这一局」和快捷键键帽，同一天用户说界面上尽量不要显示快捷键，换成结算画面的观看按钮开关
         var y2 = r.yMax - 34;
         var y1 = Mathf.Max(r.y + 62, y2 - 42);
         var sw = new Rect(r.xMax - 46, y1 + 4, 46, 26);
         Label(new Rect(r.x, y1, r.width - 56, 34), Ellipsize(Lang.T("自动保存回放"), 14, r.width - 56), 14, Text2);
         s.AutoSaveReplays = _ui.SwitchControl("autoSaveReplays", sw, new Rect(r.x, y1, r.width, 34), s.AutoSaveReplays);
 
-        var hotkey = KeyBindings.Display(s.ReplayHotkey.Trim());
-        var capW = Mathf.Max(36, Measure(hotkey, 12, Face.Mono, true).x + 16);
-        var cap = new Rect(r.xMax - capW, y2 + 6, capW, 22);
-        Fill(cap, Surface3, 6);
-        Label(cap, hotkey, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-        Label(new Rect(r.x, y2, r.width - capW - 10, 34), Ellipsize(Lang.T("观看刚才这一局"), 14, r.width - capW - 10), 14, Text2);
+        var sw2 = new Rect(r.xMax - 46, y2 + 4, 46, 26);
+        Label(new Rect(r.x, y2, r.width - 56, 34), Ellipsize(Lang.T("在结算画面显示观看按钮"), 14, r.width - 56), 14, Text2);
+        s.ShowReplayButton = _ui.SwitchControl("showReplayButton", sw2, new Rect(r.x, y2, r.width, 34), s.ShowReplayButton);
     }
 
     /// <summary>

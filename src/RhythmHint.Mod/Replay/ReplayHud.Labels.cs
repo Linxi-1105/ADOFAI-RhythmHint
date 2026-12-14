@@ -229,7 +229,7 @@ internal sealed partial class ReplayHud
 
             // 弹入：0.28 秒从 0.6 倍放大、略过头再回到 1 倍，前 0.12 秒淡入；弹出：最后 0.25 秒缩到 0.7 倍、淡出。暂停时只有弹入
             var since = Time.unscaledTime - place.Born;
-            var scale = Mathf.LerpUnclamped(0.6f, 1, EaseOutBack(Mathf.Clamp01(since / 0.28f)));
+            var scale = Mathf.LerpUnclamped(0.6f, 1, Motion.SpringEase(Mathf.Clamp01(since / 0.28f), Motion.Toggle));
             var alpha = Mathf.Clamp01(since / 0.12f) * place.Alpha;
             if (!paused && pick.Age > 1.25)
             {
@@ -334,15 +334,6 @@ internal sealed partial class ReplayHud
 
         clear = false;
         return r;
-    }
-
-    /// <summary>先快后慢、冲过头一点再回来（同设置窗口里对勾、开关的弹性）。</summary>
-    private static float EaseOutBack(float t)
-    {
-        const float c1 = 1.70158f;
-        const float c3 = c1 + 1;
-        var u = t - 1;
-        return 1 + (c3 * u * u * u) + (c1 * u * u);
     }
 
     /// <summary>不在这一帧里的记录删掉：下次出现时重新定位置、重新弹入。</summary>
@@ -506,7 +497,7 @@ internal sealed partial class ReplayHud
             return;
         }
 
-        var pop = Mathf.LerpUnclamped(0.6f, 1, EaseOutBack(mark.Appear));
+        var pop = Mathf.LerpUnclamped(0.6f, 1, Motion.SpringEase(mark.Appear, Motion.Toggle));
         var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2 * 1.4f)); // 呼吸：每秒 1.4 次
         var radius = mark.Radius * pop * (1 + (0.07f * pulse));
         WindowSkin.Alpha = saved * Mathf.Clamp01(mark.Appear / 0.4f);
@@ -529,7 +520,7 @@ internal sealed partial class ReplayHud
         var luminance = (0.299f * color.r) + (0.587f * color.g) + (0.114f * color.b);
         var ink = luminance > 0.6f ? new Color(0.08f, 0.08f, 0.1f) : Color.white;
         var saved = WindowSkin.Alpha;
-        var matrix = MarkScale(r.center, Mathf.LerpUnclamped(0.6f, 1, EaseOutBack(mark.Appear)));
+        var matrix = MarkScale(r.center, Mathf.LerpUnclamped(0.6f, 1, Motion.SpringEase(mark.Appear, Motion.Toggle)));
         WindowSkin.Alpha = saved * Mathf.Clamp01(mark.Appear / 0.4f);
         MarkShadow(r, S(8), 1);
         MarkFill(r, new Color(color.r, color.g, color.b, 0.96f), S(8));

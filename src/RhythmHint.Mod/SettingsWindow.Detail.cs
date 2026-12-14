@@ -77,7 +77,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.Point = OverlayPart.None;
-        _ui.EndScroll(28);
+        _ui.EndScroll(40 - Ui.Pad); // 滚到底时下面的留白和左右边距一样（2026-12-14 用户：原来卡片间距加 28，和左右不一致）
         if (_scrollPending && _ui.FlashContentY is { } y)
         {
             _ui.ScrollTo(scrollId, y - 150); // 要闪的那一行停在可见区上部，上面留一点看得到它属于哪张卡片
@@ -234,7 +234,7 @@ internal sealed partial class SettingsWindow
     private string[] HeroChips(Settings s, Overlay overlay) => _category switch
     {
         Category.Look => new[] { NoteStyleName(s), LanesSideName(s), Times(s.LaneSpeed) },
-        Category.Keys => new[] { s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K", KeyBindings.Display(s.SettingsHotkey) },
+        Category.Keys => new[] { s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K" }, // 不写快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）
         Category.Rules => new[] { s.LeftHanded ? Lang.T("左手") : Lang.T("右手"), Ms(s.ResetWindowMs), AccentTag(s) }.Where(c => c.Length > 0).ToArray(),
         Category.Calib => new[] { Signed(s.VisualOffsetMs) },
         Category.General => new[] { LanguageName(s), Main.Mod.Info.Version },
@@ -332,9 +332,29 @@ internal sealed partial class SettingsWindow
         Fill(badge, With(hue, 0.16f), 10);
         Label(badge, count, 11, Mix(hue, Color.white, 0.35f), bold: true, anchor: TextAnchor.MiddleCenter);
         x = badge.xMax + 12;
-        var right = head.xMax - Ui.Pad;
+        var right = FoldChevron(id, head, hover, open) - 14;
         Label(new Rect(x, head.y, right - x, head.height), Ellipsize(summary, 12, Mathf.Max(0, right - x)), 12, Mix(Text3, Text2, hover));
         return open;
+    }
+
+    private readonly Dictionary<(Category, string), string> _chevronKeys = new();
+
+    /// <summary>
+    /// 可展开卡片标题行最右边的小箭头（2026-12-14 用户：去掉的是「展开」按钮，箭头要留着）：只是图标、不带底框，
+    /// 收起时朝下，展开时转 180°，和卡片高度用同一个时长（0.26 秒）。返回箭头左边缘，摘要排到它前面为止。
+    /// </summary>
+    private float FoldChevron(string id, Rect head, float hover, bool open)
+    {
+        if (!_chevronKeys.TryGetValue((_category, id), out var key))
+        {
+            key = "fold:chev:" + _category + ":" + id; // 缓存起来，免得每个界面事件都拼一次
+            _chevronKeys[(_category, id)] = key;
+        }
+
+        var turn = Motion.Animate(key, open ? 180 : 0, Motion.Page);
+        var center = new Vector2(head.xMax - Ui.Pad - 8, head.center.y);
+        Icon(center, 16, "chev", Mix(Text3, Text, hover), turn);
+        return center.x - 8;
     }
 
     /// <summary>

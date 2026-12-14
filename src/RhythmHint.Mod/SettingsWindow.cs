@@ -168,7 +168,7 @@ internal sealed partial class SettingsWindow
     public void Draw(Overlay overlay)
     {
         Ensure();
-        _open = Motion.Ease("win:open", Visible ? 1 : 0, Visible ? 0.22f : 0.12f);
+        _open = Motion.Animate("win:open", Visible ? 1 : 0, Motion.Window);
         if (!NeedsDraw)
         {
             return;
@@ -192,8 +192,7 @@ internal sealed partial class SettingsWindow
             * Matrix4x4.Translate(pivot + new Vector3(0, (1 - motion) * 10, 0))
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
-        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）。磨砂玻璃：告诉 Backdrop 窗口在屏幕上的范围，下一帧照它准备后方画面的模糊图
-        Backdrop.Request(new Rect(_rect.x * scale, _rect.y * scale, _rect.width * scale, _rect.height * scale));
+        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
         var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
@@ -418,8 +417,8 @@ internal sealed partial class SettingsWindow
         }
         else
         {
-            _rect.width = Motion.Ease("win:w", size.x, 0.45f);
-            _rect.height = Motion.Ease("win:h", size.y, 0.45f);
+            _rect.width = Motion.Animate("win:w", size.x, Motion.Panel);
+            _rect.height = Motion.Animate("win:h", size.y, Motion.Panel);
         }
 
         if (!_placed)
@@ -441,8 +440,8 @@ internal sealed partial class SettingsWindow
             // 按住控件（拖滑块）时先不挪：拖「面板缩放」时面板变宽、窗口跟着居中，会把滑块从鼠标底下带走。松手后再平滑挪过去
             if (GUIUtility.hotControl == 0)
             {
-                _rect.x = Motion.Ease("win:x", target.x, 0.45f);
-                _rect.y = Motion.Ease("win:y", target.y, 0.45f);
+                _rect.x = Motion.Animate("win:x", target.x, Motion.Panel);
+                _rect.y = Motion.Animate("win:y", target.y, Motion.Panel);
             }
         }
         else
@@ -505,7 +504,7 @@ internal sealed partial class SettingsWindow
         _ui.Scope = string.Empty;
         _ui.Hue = Accent;
         var (hue, hue2) = PageHues();
-        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner, Backdrop.Image);
+        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner);
         SearchKeys();
         ReplayKeys();
         Header(s, overlay, whole.width);
@@ -524,6 +523,7 @@ internal sealed partial class SettingsWindow
         }
 
         DrawFly();
+        _ui.DrawKeyTip(whole);
         Stroke(whole, With(Color.white, 0.07f), 1, Corner);
         if (Visible)
         {
@@ -549,14 +549,13 @@ internal sealed partial class SettingsWindow
         var x = 62 + nameW + 10;
         x += Ui.Chip(new Vector2(x, 20), Main.Mod.Info.Version, Face.Mono) + 22;
 
-        // 右边：返回游戏（写着快捷键）、新版本、搜索框。设置向导不放在这里（2026-12-14 用户：设置向导放到通用里，给标签页腾出空间），
-        // 在通用页「帮助」里重新运行，搜索「向导」也跳到那里
-        var hotkey = KeyBindings.Display(s.SettingsHotkey);
+        // 右边：返回游戏、新版本、搜索框。设置向导不放在这里（2026-12-14 用户：设置向导放到通用里，给标签页腾出空间），
+        // 在通用页「帮助」里重新运行，搜索「向导」也跳到那里。返回游戏上不写快捷键（同一天用户：界面上尽量不要显示快捷键），悬停半秒后提示
         var back = Lang.T("返回游戏");
-        var capW = Mathf.Max(28, Measure(hotkey, 12, Face.Mono, true).x + 14);
-        var closeW = capW + Measure(back, 14).x + 34;
+        var closeW = Measure(back, 14).x + 28;
         var close = new Rect(width - 24 - closeW, 14, closeW, 36);
-        if (CloseButton(close, hotkey, capW, back))
+        _ui.KeyTip("close", close, KeyBindings.Display(s.SettingsHotkey));
+        if (CloseButton(close, back))
         {
             Close();
         }
@@ -630,7 +629,7 @@ internal sealed partial class SettingsWindow
             }
 
             var hover = _ui.Hover(TabKeys[i], r);
-            var on = Motion.Ease(TabOnKeys[i], i == current ? 1 : 0, 0.2f);
+            var on = Motion.Animate(TabOnKeys[i], i == current ? 1 : 0, Motion.Feedback);
             if (i == current)
             {
                 selected = r;
@@ -648,8 +647,8 @@ internal sealed partial class SettingsWindow
 
         if (selected.width > 0)
         {
-            var ux = Motion.Spring("tab:x", selected.x + (pad / 2), 4.8f, 0.88f);
-            var uw = Motion.Spring("tab:w", selected.width - pad, 4.8f, 0.88f);
+            var ux = Motion.Animate("tab:x", selected.x + (pad / 2), Motion.Page);
+            var uw = Motion.Animate("tab:w", selected.width - pad, Motion.Page);
             var line = new Rect(ux, room.yMax - 7, uw, 3);
             Glow(new Rect(line.x - 8, line.y - 8, line.width + 16, 19), With(_ui.Hue, 0.55f));
             Fill(line, _ui.Hue, 1.5f);
@@ -677,7 +676,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>颜色按通道缓动（换标签页时色晕 0.5 秒渐变过去）。</summary>
     private static Color EaseColor(string id, Color target) =>
-        new(Motion.Ease(id + ":r", target.r, 0.5f), Motion.Ease(id + ":g", target.g, 0.5f), Motion.Ease(id + ":b", target.b, 0.5f), 1);
+        new(Motion.Animate(id + ":r", target.r, Motion.Page), Motion.Animate(id + ":g", target.g, Motion.Page), Motion.Animate(id + ":b", target.b, Motion.Page), 1);
 
     /// <summary>当前标签页的序号：总览 0，各类 1–7。</summary>
     private int TabIndex() => _view == View.Home ? 0 : Array.IndexOf(Categories, _category) + 1;
@@ -712,16 +711,13 @@ internal sealed partial class SettingsWindow
         return pill.x - 8;
     }
 
-    /// <summary>返回游戏：键帽写着打开设置的快捷键，后面一句「返回游戏」。</summary>
-    private bool CloseButton(Rect r, string hotkey, float capW, string label)
+    /// <summary>返回游戏：只有一句「返回游戏」，悬停时底和字变亮（快捷键悬停半秒后提示，见 <see cref="Ui.KeyTip"/>）。</summary>
+    private bool CloseButton(Rect r, string label)
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover("close", r);
         Fill(r, With(Color.white, 0.06f * hover), 12);
-        var cap = new Rect(r.x + 10, r.y + 7, capW, 22);
-        Fill(cap, With(Color.white, 0.08f + (0.04f * hover)), 6);
-        Label(cap, hotkey, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-        Label(new Rect(cap.xMax + 9, r.y, r.width - capW - 20, r.height), label, 14, Mix(Text2, Text, hover));
+        Label(r, label, 14, Mix(Text2, Text, hover), anchor: TextAnchor.MiddleCenter);
         return clicked;
     }
 
@@ -810,7 +806,7 @@ internal sealed partial class SettingsWindow
     /// </summary>
     private static string AccentTag(Settings s) =>
         s.Accent == AccentStrength.Off || !AccentApplies(s) ? string.Empty
-        : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍 · 中") : Lang.T("强弱拍 · 高力度");
+        : s.Accent == AccentStrength.Regular ? Lang.T("强弱拍：中") : Lang.T("强弱拍：高力度");
 
     /// <summary>曲名（关卡里的富文本标签去掉）和作者。</summary>
     private static string SongTitle(LevelInfo info)

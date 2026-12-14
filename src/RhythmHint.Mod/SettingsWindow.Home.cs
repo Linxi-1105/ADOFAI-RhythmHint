@@ -53,7 +53,7 @@ internal sealed partial class SettingsWindow
             Overview(s, overlay, body.height, top);
         }
 
-        _ui.EndScroll(28);
+        _ui.EndScroll(HomeBottom);
         _ui.Scope = string.Empty;
         _ui.EndStagger();
         Alpha = saved;
@@ -91,10 +91,13 @@ internal sealed partial class SettingsWindow
     /// <summary>
     /// 标题栏里的搜索框（2026-12-14 外观升级：从首页挪到标题栏，哪一页都能搜）：半透明底，获得焦点时描边和外圈变成主色。返回左边界。
     /// </summary>
+    /// <summary>总览、搜索结果最下面的留白：和左右边距一样是 40（2026-12-14 用户：底部留白要和左右一致；原来 28）。</summary>
+    private const float HomeBottom = 40;
+
     private float SearchField(Rect r)
     {
         var hover = _ui.Hover("search", r);
-        var focus = Motion.Ease("search:focus", _searchFocused ? 1 : 0, 0.15f);
+        var focus = Motion.Animate("search:focus", _searchFocused ? 1 : 0, Motion.Feedback);
         if (focus > 0.01f)
         {
             Stroke(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), With(_ui.Hue, 0.14f * focus), 4, 16);
@@ -107,19 +110,12 @@ internal sealed partial class SettingsWindow
         // 输入框的编号跟着变、键盘焦点跳走，后面打的字丢了（2026-12-09 用户实测缺字）
         var clear = new Rect(r.xMax - 8 - 26, r.center.y - 13, 26, 26);
         var field = new Rect(r.x + 38, r.y + 6, clear.x - 4 - (r.x + 38), r.height - 12);
-        // 空着、没在打字时右边写着快捷键 Ctrl F（照示意页），提示文字让开它
-        var hint = _query.Length == 0 && focus < 0.5f ? 1 - focus : 0;
-        var kbdW = Measure("Ctrl F", 11, Face.Mono, true).x + 12;
-        if (hint > 0.01f && field.width > kbdW + 80)
+        // 快捷键 Ctrl F 原来写在框的右边（照示意页），2026-12-14 用户：界面上尽量不要显示快捷键。没在打字时悬停半秒后提示
+        if (!_searchFocused)
         {
-            var kbd = new Rect(r.xMax - 10 - kbdW, r.center.y - 10, kbdW, 20);
-            var savedAlpha = Alpha;
-            Alpha *= hint;
-            Fill(kbd, With(Color.white, 0.07f), 5);
-            Label(kbd, "Ctrl F", 11, Text3, Face.Mono, true, TextAnchor.MiddleCenter);
-            Alpha = savedAlpha;
-            field.width = Mathf.Max(0, kbd.x - 8 - field.x);
+            _ui.KeyTip("search", r, "Ctrl F");
         }
+
         if (_ui.Click(clear) && _query.Length > 0)
         {
             _query = string.Empty;
@@ -315,7 +311,7 @@ internal sealed partial class SettingsWindow
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
-        var t = Motion.Ease("tt:" + id, on ? 1 : 0, 0.18f);
+        var t = Motion.Animate("tt:" + id, on ? 1 : 0, Motion.Feedback);
         // 2026-12-14 外观升级：开着的胶囊底色染上这一类的颜色、描一道主色细边，圆点带光
         Fill(r, Mix(With(Color.white, 0.05f + (0.03f * hover)), With(_ui.Hue, 0.16f), t), 12);
         Stroke(r, With(_ui.Hue, 0.45f * t), 1, 12);
@@ -408,6 +404,7 @@ internal sealed partial class SettingsWindow
         new Entry("uimotion", Category.General, Lang.T("界面动效"), Lang.T("动效 动画 过渡 精简 减少动画 眩晕 晃眼"), Value: s => s.ReduceMotion ? Lang.T("精简") : Lang.T("完整")),
         new Entry("wizard", Category.General, Lang.T("设置向导"), Lang.T("向导 引导 新手")),
         new Entry("intro", Category.General, Lang.T("引导动画"), Lang.T("动画 开场 片头 介绍 教程 重播 第一次")),
+        new Entry("shortcuts", Category.General, Lang.T("快捷键"), Lang.T("快捷键 按键 键盘 热键 列表 空格 Esc")),
         new Entry("status", Category.General, Lang.T("运行状态"), Lang.T("不显示 报错 状态 日志")),
         new Entry("qq", Category.General, Lang.T("交流 QQ 群"), Lang.T("QQ 群 交流 反馈"), Value: _ => QqGroup),
     };
@@ -461,7 +458,7 @@ internal sealed partial class SettingsWindow
         for (var i = 0; i < problems.Count; i++)
         {
             var p = problems[i];
-            var r = ResultRow("p" + i, "bulb", Warn, p.Title, Lang.T("遇到问题") + "  ·  " + Info(p.Cat).Title, 0, out var row);
+            var r = ResultRow("p" + i, "bulb", Warn, p.Title, Lang.T("遇到问题：{0}", Info(p.Cat).Title), 0, out var row);
             if (_ui.Click(row))
             {
                 Open(p.Cat, p.Tip, p.Flash);
@@ -534,7 +531,7 @@ internal sealed partial class SettingsWindow
             return;
         }
 
-        var label = Lang.T("知道了");
+        var label = Lang.T("确定");
         _ui.BeginCard("settingsNotice", fill: new Color(0.17f, 0.12f, 0.115f), border: With(Danger, 0.35f));
         var r = _ui.Row("alert", Lang.T("设置文件读取出错"), Lang.T(notice), Ui.ButtonWidth(label, "check"), 36);
         if (_ui.Button("settingsNoticeOk", r, label, "check"))

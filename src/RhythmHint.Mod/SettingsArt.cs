@@ -611,24 +611,24 @@ internal static class SettingsArt
     {
         var k = r.width / 1920f;
         var keys = DemoPlayer.DemoKeys(s);
-        var panelW = Motion.Ease("art:scr:panelW", OverlayLayout.LaneBase(keys) * keys * k, 0.2f);
+        var panelW = Motion.Animate("art:scr:panelW", OverlayLayout.LaneBase(keys) * keys * k, Motion.Feedback);
         var stripH = 128 * k;
         var top = s.ShowTaiko || s.ShowBpm;
-        var lanesA = Motion.Ease("art:scr:lanes", s.ShowLanes ? 1 : 0, 0.18f);
-        var stripA = Motion.Ease("art:scr:strip", top ? 1 : 0, 0.18f);
-        var right = Motion.Ease("art:scr:right", !s.LanesInCenter && s.LanesOnRight ? 1 : 0, 0.28f);
-        var center = Motion.Ease("art:scr:center", s.LanesInCenter ? 1 : 0, 0.28f);
+        var lanesA = Motion.Animate("art:scr:lanes", s.ShowLanes ? 1 : 0, Motion.Feedback);
+        var stripA = Motion.Animate("art:scr:strip", top ? 1 : 0, Motion.Feedback);
+        var right = Motion.Animate("art:scr:right", !s.LanesInCenter && s.LanesOnRight ? 1 : 0, Motion.Page);
+        var center = Motion.Animate("art:scr:center", s.LanesInCenter ? 1 : 0, Motion.Page);
         var leftW = 1 - right - center;
         var lx = (right + (center / 2)) * (r.width - panelW);
         var boxX = s.ShowTaiko ? right * (r.width - panelW) : lx; // 太鼓条开着时 BPM 框在面板那一侧，面板在中间时放左边
-        var by = Motion.Ease("art:scr:by", s.TaikoAtBottom ? r.height - stripH : 0, 0.28f);
-        var lanesTop = Motion.Ease("art:scr:lt", s.TaikoAtBottom || !top ? 0 : stripH, 0.28f);
-        var lanesH = Motion.Ease("art:scr:lh", top ? r.height - stripH : r.height, 0.28f);
+        var by = Motion.Animate("art:scr:by", s.TaikoAtBottom ? r.height - stripH : 0, Motion.Page);
+        var lanesTop = Motion.Animate("art:scr:lt", s.TaikoAtBottom || !top ? 0 : stripH, Motion.Page);
+        var lanesH = Motion.Animate("art:scr:lh", top ? r.height - stripH : r.height, Motion.Page);
 
         // 游戏画面：自适应画幅时缩到面板以外的区域
         Fill(r, Scene, 8);
         Glow(new Rect(r.x + (r.width * 0.15f), r.y - (r.height * 0.2f), r.width * 0.85f, r.height * 1.3f), With(new Color(0.45f, 0.3f, 0.75f), 0.25f));
-        var shrink = Motion.Ease("art:scr:g", s.ShrinkGameView ? 1 : 0, 0.2f);
+        var shrink = Motion.Animate("art:scr:g", s.ShrinkGameView ? 1 : 0, Motion.Feedback);
         var freeX = panelW * lanesA * leftW * shrink;
         var freeW = r.width - (panelW * lanesA * (leftW + right) * shrink);
         var freeY = (s.TaikoAtBottom ? 0 : stripH * stripA) * shrink;
@@ -828,7 +828,7 @@ internal static class SettingsArt
     public static void Ruler(Rect r, int resetMs, string zone1, string zone2, string zone3, string axis)
     {
         const float max = 300;
-        var reset = Motion.Ease("art:ruler", resetMs, 0.25f);
+        var reset = Motion.Animate("art:ruler", resetMs, Motion.Page);
         var bar = new Rect(r.x, r.y + 26, r.width, 28);
         float X(float ms) => bar.x + (bar.width * Mathf.Clamp01(ms / max));
         var a = X(reset / 2);
@@ -885,7 +885,7 @@ internal static class SettingsArt
         Fill(new Rect(r.center.x - 1, r.y + 7, 2, r.height - 14), With(Color.white, 0.4f), 1);
         // 每毫秒 1.6 像素；框不够宽时按框宽缩，±200 的圆点也落在框里
         var perMs = Mathf.Min(1.6f, ((r.width / 2) - 24) / 200f);
-        var x = Motion.Ease("art:offset", r.center.x - (offsetMs * perMs), 0.18f);
+        var x = Motion.Animate("art:offset", r.center.x - (offsetMs * perMs), Motion.Feedback);
         Glow(new Rect(x - 22, r.center.y - 22, 44, 44), With(Accent, 0.55f));
         Circle(new Vector2(x, r.center.y), 10, Accent);
     }

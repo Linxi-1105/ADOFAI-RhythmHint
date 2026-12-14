@@ -317,7 +317,7 @@ internal static partial class Intro
     }
 
     /// <summary>右下角那张卡片（整张都是跳过按钮）。</summary>
-    private static Rect SkipRect() => new(_screen.xMax - 32 - 276, _screen.yMax - 58, 276, 40);
+    private static Rect SkipRect() => new(_screen.xMax - 32 - 236, _screen.yMax - 58, 236, 40);
 
     private static void Scene()
     {
@@ -359,14 +359,14 @@ internal static partial class Intro
     {
         for (var k = 0; k < Spectrum.Length; k++)
         {
-            var p = InOutCubic((_t - t0 - (k * Lag)) / Sweep);
+            var p = Motion.SpringEase((_t - t0 - (k * Lag)) / Sweep);
             if (p > 0)
             {
                 Fill(new Rect(_screen.x, _screen.y, _screen.width * p, _screen.height), Spectrum[k]);
             }
         }
 
-        var ink = InOutCubic((_t - t0 - (Spectrum.Length * Lag)) / Sweep);
+        var ink = Motion.SpringEase((_t - t0 - (Spectrum.Length * Lag)) / Sweep);
         if (ink > 0)
         {
             Fill(new Rect(_screen.x, _screen.y, _screen.width * ink, _screen.height), CoverInk);
@@ -379,14 +379,14 @@ internal static partial class Intro
         var n = Spectrum.Length;
         for (var k = 0; k < n; k++)
         {
-            var p = InOutCubic((_t - t0 - ((n - k) * Lag)) / Sweep);
+            var p = Motion.SpringEase((_t - t0 - ((n - k) * Lag)) / Sweep);
             if (p < 1)
             {
                 Fill(new Rect(_screen.x + (_screen.width * p), _screen.y, _screen.width * (1 - p), _screen.height), Spectrum[k]);
             }
         }
 
-        var ink = InOutCubic((_t - t0) / Sweep);
+        var ink = Motion.SpringEase((_t - t0) / Sweep);
         if (ink < 1)
         {
             Fill(new Rect(_screen.x + (_screen.width * ink), _screen.y, _screen.width * (1 - ink), _screen.height), CoverInk);
@@ -443,7 +443,7 @@ internal static partial class Intro
             var bh = LogoBox.height * LogoHeights[i];
             var bx = LogoBox.x + (i * (bar + gap));
             var by = LogoBox.yMax - bh;
-            var m = InOutCubic(Seg(2.45f + (i * 0.035f), 3.05f + (i * 0.035f)));
+            var m = Motion.SpringEase(Seg(2.45f + (i * 0.035f), 3.05f + (i * 0.035f)));
             var wv = 1 - (wave * 0.28f * (0.5f + (0.5f * Mathf.Sin((_t * 7.8f) - (i * 1.6f)))));
             var startH = bh * g * wv;
             var x = Mathf.Lerp(bx, panel.x + (i * (panel.width / 4)), m);
@@ -517,7 +517,7 @@ internal static partial class Intro
         }
 
         var keep = 1 - Seg(tOut, tOut + 0.24f);
-        var arrive = OutQuint(Seg(tIn, tIn + 0.55f));
+        var arrive = Motion.SpringEase(Seg(tIn, tIn + 0.55f));
         var leave = InCubic(1 - keep);
         // 移过来最多 90、离开最多 48 个舞台像素：方向对着上一段、下一段的位置，距离不跟着拉满
         var off = (enterFrom.normalized * Mathf.Min(90, enterFrom.magnitude) * (1 - arrive)) + (exitTo.normalized * Mathf.Min(48, exitTo.magnitude) * leave);
@@ -529,7 +529,7 @@ internal static partial class Intro
         Fill(new Rect(x, y + 18, 30 * a1, 2), color);
 
         // 标题：裁剪框里从下往上露出来
-        var a2 = OutQuint(Seg(tIn + 0.06f, tIn + 0.5f));
+        var a2 = Motion.SpringEase(Seg(tIn + 0.06f, tIn + 0.5f));
         Alpha = keep;
         var clip = new Rect(x - 4, y + 30, 540, 62);
         GUI.BeginGroup(clip);
@@ -584,7 +584,7 @@ internal static partial class Intro
             _logoTarget = new Rect((w.x - _o.x) / _k, (w.y - _o.y) / _k, w.width / _k, w.height / _k);
         }
 
-        var fly = InOutCubic(Seg(12.6f, WindowAt));
+        var fly = Motion.SpringEase(Seg(12.6f, WindowAt));
         var target = _logoTarget.width > 0 ? _logoTarget : new Rect((StageW / 2) - 10, 120, 20, 18);
         var r = new Rect(
             Mathf.Lerp(LogoBox.x, target.x, fly),
@@ -617,7 +617,8 @@ internal static partial class Intro
 
     /// <summary>
     /// 右下角一张纯圆角卡片（2026-12-14 用户：右下角卡片的背景也做成纯圆角的，里面不再套按钮框）：左边四段进度（每段一种颜色），
-    /// 右边「跳过」和灰色的 Esc。整张卡片都是跳过按钮，鼠标移上去整张变亮、字变白。进度原来在左下角，和 4K 面板的按键框重叠。收尾前淡出。
+    /// 右边「跳过」（原来后面还写着 Esc，同一天用户说界面上尽量不要显示快捷键，Esc 照常能跳过）。整张卡片都是跳过按钮，
+    /// 鼠标移上去整张变亮、字变白。进度原来在左下角，和 4K 面板的按键框重叠。收尾前淡出。
     /// </summary>
     private static void Chrome()
     {
@@ -629,7 +630,7 @@ internal static partial class Intro
 
         Alpha = a;
         var card = SkipRect();
-        var hover = Motion.Ease("intro:skip", card.Contains(MouseStage()) ? 1 : 0, 0.12f);
+        var hover = Motion.Animate("intro:skip", card.Contains(MouseStage()) ? 1 : 0, Motion.Feedback);
         Fill(card, With(Color.white, 0.06f + (0.05f * hover)), card.height / 2);
         Stroke(card, With(Color.white, 0.09f + (0.08f * hover)), 1, card.height / 2);
 
@@ -644,13 +645,9 @@ internal static partial class Intro
             Fill(new Rect(bar.x, bar.y, segW * Seg(parts[i].From, parts[i].To), 3), parts[i].Color, 1.5f);
         }
 
-        var label = Lang.T("跳过");
-        var keyW = Measure("Esc", 12, Face.Mono, true).x;
-        var right = card.xMax - 18;
-        Say("Esc", right, card.center.y, 12, Mix(Text3, Text2, hover), Face.Mono, true, 1);
-        var labelRight = right - keyW - 10;
-        var room = labelRight - (x + (parts.Length * (segW + segGap)) + 6);
-        Say(Ellipsize(label, 14, room), labelRight, card.center.y, 14, Mix(Text2, Text, hover), Face.Body, true, 1);
+        var right = card.xMax - 20;
+        var room = right - (x + (parts.Length * (segW + segGap)) + 6);
+        Say(Ellipsize(Lang.T("跳过"), 14, room), right, card.center.y, 14, Mix(Text2, Text, hover), Face.Body, true, 1);
         Alpha = 1;
     }
 
@@ -677,25 +674,6 @@ internal static partial class Intro
     {
         x = Mathf.Clamp01(x);
         return x * x * x;
-    }
-
-    private static float InOutCubic(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return x < 0.5f ? 4 * x * x * x : 1 - (Mathf.Pow((-2 * x) + 2, 3) / 2);
-    }
-
-    /// <summary>两头都平滑的 S 形（smootherstep）：起步和到位时速度都是 0，用于位移、伸缩这类在画面里走一段路的动作。</summary>
-    private static float Smooth(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return x * x * x * ((x * ((6 * x) - 15)) + 10);
-    }
-
-    private static float OutQuint(float x)
-    {
-        x = Mathf.Clamp01(x);
-        return 1 - Mathf.Pow(1 - x, 5);
     }
 
     /// <summary>以 (cx, cy) 为中心、半径 r 的一团柔光。</summary>

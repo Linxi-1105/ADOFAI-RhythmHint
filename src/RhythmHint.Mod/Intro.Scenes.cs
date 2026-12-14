@@ -106,7 +106,7 @@ internal static partial class Intro
         }
 
         var s = Main.Settings;
-        var row = Smooth(Seg(RowIn, RowIn + 0.5f));
+        var row = Motion.SpringEase(Seg(RowIn, RowIn + 0.5f));
         var layout = new OverlayLayout(s, Lanes.Count, DemoPose(s, row));
         var leave = InCubic(Seg(PlayOut, PlayOut + 0.32f));
         var savedMatrix = GUI.matrix;
@@ -123,7 +123,7 @@ internal static partial class Intro
             }
 
             GUI.matrix = Matrix4x4.Translate(new Vector3(-leave * (layout.PanelWidth + 8), 0, 0));
-            Painter.Alpha = Smooth(Seg(LanesIn, LanesIn + 0.22f));
+            Painter.Alpha = Motion.SpringEase(Seg(LanesIn, LanesIn + 0.22f));
             LaneView.Draw(Demo, layout, s);
         }
         finally
@@ -185,7 +185,7 @@ internal static partial class Intro
         var kc = WinBox.center;
         var keyIn = OutCubic(Seg(7.72f, 7.98f));
         var press = _t >= 8.04f ? Mathf.Sin(Mathf.PI * Seg(8.04f, 8.16f)) : 0;
-        var open = InOutCubic(Seg(8.15f, 8.55f));
+        var open = Motion.SpringEase(Seg(8.15f, 8.55f));
         if (_t < 8.6f)
         {
             var rp = Seg(8.06f, 8.5f);
@@ -210,7 +210,7 @@ internal static partial class Intro
             Mathf.Lerp(kw, WinBox.width, open),
             Mathf.Lerp(kh, WinBox.height, open));
         var gone = Seg(11.6f, 11.85f);
-        var tabF = 5 * InOutCubic(Seg(9.25f, 9.75f));
+        var tabF = 5 * Motion.SpringEase(Seg(9.25f, 9.75f));
         var (hue, hue2) = HueAtTab(tabF);
         var saved = ScaleAround(WinBox.center, 1 - (0.08f * OutCubic(gone)));
         var a = keyIn * (1 - gone);
@@ -251,7 +251,7 @@ internal static partial class Intro
             if (_t >= 10.15f)
             {
                 Alpha = a;
-                ReplayView(InOutCubic(Seg(10.15f, 10.55f)), a);
+                ReplayView(Motion.SpringEase(Seg(10.15f, 10.55f)), a);
             }
         }
 
@@ -281,11 +281,9 @@ internal static partial class Intro
         Say(Lang.T("全节奏提示"), WinBox.x + 40, top + 23, 12, Text, Face.Display, true);
         var back = Lang.T("返回游戏");
         var backW = Measure(back, 10).x;
-        var cap = new Rect(WinBox.xMax - 30 - backW - 26, top + 15, 20, 16);
-        Fill(cap, With(Color.white, 0.08f), 4);
-        Say("F8", cap.center.x, cap.center.y, 8, Text2, Face.Mono, true, 0);
-        Say(back, cap.xMax + 6, top + 23, 10, Text2);
-        var search = new Rect(cap.x - 18 - 92, top + 13, 92, 20);
+        var backX = WinBox.xMax - 30 - backW;
+        Say(back, backX, top + 23, 10, Text2); // 同真窗口：不写快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）
+        var search = new Rect(backX - 18 - 92, top + 13, 92, 20);
         Fill(search, With(Color.white, 0.05f), 7);
         Stroke(search, With(Color.white, 0.07f), 1, 7);
         Say(Ellipsize(Lang.T("搜索设置或问题"), 8, 70), search.x + 16, search.center.y, 8, Text3);

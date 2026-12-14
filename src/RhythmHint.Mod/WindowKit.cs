@@ -167,6 +167,77 @@ internal sealed class Ui
         return Interactive && Clip.Contains(m) && r.Contains(m);
     }
 
+    private float _cardGapAt = float.NaN; // 最近一张卡片（或两列卡片）后面那段间距的结束位置
+
+    // ---------- 快捷键提示 ----------
+
+    /// <summary>鼠标停多久才出快捷键提示（秒）。</summary>
+    public const float KeyTipDelay = 0.5f;
+
+    private string? _keyTipId;
+    private float _keyTipSince;
+    private int _keyTipFrame = -10;
+    private Vector2 _keyTipTop;
+    private Vector2 _keyTipBottom;
+    private string _keyTipText = string.Empty;
+
+    /// <summary>
+    /// 控件的快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）：平时不写在控件上，鼠标在 r 上停 <see cref="KeyTipDelay"/> 秒后，
+    /// 控件下方淡淡出一小行。这里只记下来，整个窗口画完后由 <see cref="DrawKeyTip"/> 画在最上面，免得被后画的卡片盖住；
+    /// 位置先换成屏幕坐标再换回窗口最外层的坐标，滚动区、折叠段里的控件也对得上。完整的列表在通用 → 帮助。
+    /// </summary>
+    public void KeyTip(string id, Rect r, string keys)
+    {
+        if (keys.Length == 0 || !Over(r) || GUIUtility.hotControl != 0)
+        {
+            return;
+        }
+
+        // 换了控件，或者中间有一帧没悬停（移开又回来），重新计时
+        if (!string.Equals(_keyTipId, id, StringComparison.Ordinal) || Time.frameCount - _keyTipFrame > 1)
+        {
+            _keyTipId = id;
+            _keyTipSince = Time.unscaledTime;
+        }
+
+        _keyTipFrame = Time.frameCount;
+        _keyTipText = keys;
+        _keyTipTop = GUIUtility.GUIToScreenPoint(new Vector2(r.center.x, r.y));
+        _keyTipBottom = GUIUtility.GUIToScreenPoint(new Vector2(r.center.x, r.yMax));
+    }
+
+    /// <summary>画快捷键提示：窗口内容画完后在最外层调用，area 是窗口范围（下面放不下时放到控件上方，左右挪进窗口）。</summary>
+    public void DrawKeyTip(Rect area)
+    {
+        if (_keyTipId == null || _keyTipFrame != Time.frameCount)
+        {
+            return; // 这一帧没有控件报悬停
+        }
+
+        var shown = Mathf.Clamp01((Time.unscaledTime - _keyTipSince - KeyTipDelay) / 0.12f);
+        if (shown <= 0)
+        {
+            return;
+        }
+
+        var w = Measure(_keyTipText, 12, Face.Mono, true).x + 16;
+        const float h = 22;
+        var below = GUIUtility.ScreenToGUIPoint(_keyTipBottom);
+        var tip = new Rect(below.x - (w / 2), below.y + 6, w, h);
+        if (tip.yMax > area.yMax - 6)
+        {
+            tip.y = GUIUtility.ScreenToGUIPoint(_keyTipTop).y - 6 - h;
+        }
+
+        tip.x = Mathf.Clamp(tip.x, area.x + 6, Mathf.Max(area.x + 6, area.xMax - 6 - w));
+        var saved = Alpha;
+        Alpha *= shown;
+        Fill(tip, With(Base, 0.9f), 6);
+        Stroke(tip, With(Color.white, 0.08f), 1, 6);
+        Label(tip, _keyTipText, 12, Text2, Face.Mono, true, TextAnchor.MiddleCenter);
+        Alpha = saved;
+    }
+
     /// <summary>悬停程度 0–1（淡入淡出）。按住别的控件拖动时不算悬停。</summary>
     public float Hover(string id, Rect r)
     {
@@ -182,7 +253,7 @@ internal sealed class Ui
             _hoverKeys[(Scope, id)] = key;
         }
 
-        return Motion.Ease(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, 0.12f);
+        return Motion.Animate(key, Over(r) && GUIUtility.hotControl == 0 ? 1 : 0, Motion.Feedback);
     }
 
     private readonly Dictionary<(string Scope, string Id), string> _hoverKeys = new();
@@ -385,6 +456,7 @@ internal sealed class Ui
 
         _measured[b.Key] = height;
         Gap(CardGap);
+        _cardGapAt = Y; // 卡片后面跟着的那段间距：滚动区收尾时如果最后就是它，不算进底部留白（见 EndScroll）
         if (b.Staggered)
         {
             PopStagger();
@@ -421,7 +493,7 @@ internal sealed class Ui
         }
 
         var delay = Mathf.Min(_staggerIndex++ * 0.08f, 0.4f);
-        var e = Motion.OutCubic((_staggerAppear - delay) / 0.6f);
+        var e = Motion.SpringEase((_staggerAppear - delay) / 0.6f);
         Alpha *= e;
         var dx = _staggerDir * StaggerDistance * (1 - e);
         if (Mathf.Abs(dx) > 0.01f)
@@ -472,6 +544,7 @@ internal sealed class Ui
         X = _colX;
         Width = _colWidth;
         _columns = string.Empty;
+        _cardGapAt = Y; // 两列的最后都是卡片，底下同样跟着一段卡片间距
     }
 
     /// <summary>
@@ -634,7 +707,7 @@ internal sealed class Ui
     public bool BeginFold(string id, bool open)
     {
         var key = Key("fold:" + id);
-        var t = Motion.Ease(key + ":t", open ? 1 : 0, 0.26f);
+        var t = Motion.Animate(key + ":t", open ? 1 : 0, Motion.Page);
         _measured.TryGetValue(key, out var height);
         var visible = new Rect(X, Y, Width, Mathf.Round(height * t));
         _groups.Push(new Group(key, X, Y + visible.height, Clip, Alpha, visible.position, t) { OriginY = _originY });
@@ -729,7 +802,14 @@ internal sealed class Ui
             Motion.Set(key, 0);
         }
 
-        var shown = Motion.Ease(key, target, 0.14f);
+        var shown = Motion.Animate(key, target, Motion.Feedback);
+        if (shown > max)
+        {
+            // 内容变短了（收起「更多设置」）：滚动位置马上跟到新的底，不慢慢追，免得底下先空出一大块再收回去
+            Motion.Set(key, max);
+            shown = max;
+        }
+
         _groups.Push(new Group(key, X, Y, Clip, Alpha, viewport.position, shown) { Width = Width, Viewport = viewport, Max = max, OriginY = _originY });
         _originY = 0;
         _scrolled = shown;
@@ -747,11 +827,16 @@ internal sealed class Ui
         return _nested.Exists(n => n.Depth > depth && n.Screen.Contains(p));
     }
 
+    /// <summary>
+    /// 滚动区收尾。padBottom 是滚到底时最后一样东西下面的留白：最后是卡片（或两列卡片）时不再加卡片后面那段间距，
+    /// 留白正好是 padBottom（2026-12-14 用户：滚到底时下面的留白要和左右边距一样，展开、收起都不变）。
+    /// </summary>
     public void EndScroll(float padBottom)
     {
         var g = _groups.Pop();
         var shown = g.T;
-        _measured[g.Key] = Y + shown + padBottom;
+        var end = Mathf.Approximately(Y, _cardGapAt) ? Y - CardGap : Y;
+        _measured[g.Key] = end + shown + padBottom;
         DrawScrollbar(g);
         _originY = g.OriginY;
         GUI.EndGroup();
@@ -815,7 +900,7 @@ internal sealed class Ui
                 break;
         }
 
-        var active = GUIUtility.hotControl == id ? 1 : Motion.Ease(g.Key + ":hv", Over(track) ? 1 : 0, 0.12f);
+        var active = GUIUtility.hotControl == id ? 1 : Motion.Animate(g.Key + ":hv", Over(track) ? 1 : 0, Motion.Feedback);
         var w = Mathf.Lerp(4, 7, active);
         Fill(new Rect(thumb.xMax - w - 1, thumb.y, w, thumb.height), With(Color.white, Mathf.Lerp(0.14f, 0.28f, active)), w / 2);
     }
@@ -841,7 +926,7 @@ internal sealed class Ui
             }
         }
 
-        var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 5f, 0.82f);
+        var t = Motion.Animate(Key("sw:" + id), value ? 1 : 0, Motion.Toggle);
         var hover = Hover("sw:" + id, hit);
         var on = Mathf.Clamp01(t);
         if (on > 0.01f)
@@ -908,8 +993,8 @@ internal sealed class Ui
         if (selected >= 0 && selected < items.Length)
         {
             var target = items[selected];
-            var px = Motion.Spring(Key("seg:" + id + ":x"), target.x, 4.8f, 0.88f);
-            var pw = Motion.Spring(Key("seg:" + id + ":w"), target.width, 4.8f, 0.88f);
+            var px = Motion.Animate(Key("seg:" + id + ":x"), target.x, Motion.Page);
+            var pw = Motion.Animate(Key("seg:" + id + ":w"), target.width, Motion.Page);
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(pill, With(Color.white, 0.12f), 8);
             Stroke(pill, With(Hue, 0.45f), 1, 8);
@@ -1051,7 +1136,7 @@ internal sealed class Ui
             Motion.Set(key, t);
         }
 
-        var shown = Motion.Ease(key, t, 0.1f);
+        var shown = Motion.Animate(key, t, Motion.Feedback);
         var hover = dragging ? 1 : Hover("sl:" + id, track);
         var line = new Rect(track.x, cy - 2.5f, track.width, 5);
         Fill(line, With(Color.white, 0.1f), 2.5f);
@@ -1214,7 +1299,7 @@ internal sealed class Ui
     public void Feedback(ActionFeedback feedback, string area, float inset = Pad)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Ease(Key("fb:" + area), alpha > 0 ? 1 : 0, 0.2f);
+        var open = Motion.Animate(Key("fb:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return;
@@ -1235,7 +1320,7 @@ internal sealed class Ui
     public float FeedbackAt(ActionFeedback feedback, string area, Rect r)
     {
         var alpha = (float)feedback.Opacity(area, Time.unscaledTime);
-        var open = Motion.Ease(Key("fbAt:" + area), alpha > 0 ? 1 : 0, 0.2f);
+        var open = Motion.Animate(Key("fbAt:" + area), alpha > 0 ? 1 : 0, Motion.Feedback);
         if (open <= 0.001f)
         {
             return 0;
@@ -1269,7 +1354,7 @@ internal sealed class Ui
     {
         var clicked = Click(r, out _);
         var hover = Hover("op:" + id, r);
-        var sel = Motion.Ease(Key("op:" + id), selected ? 1 : 0, 0.2f);
+        var sel = Motion.Animate(Key("op:" + id), selected ? 1 : 0, Motion.Feedback);
         var card = r; // 悬停不上浮，只变亮（同按钮）
         if (sel > 0)
         {
@@ -1295,7 +1380,7 @@ internal sealed class Ui
         var descH = WrappedHeight(desc, 13, card.width - 24);
         Label(new Rect(card.x + 12, y + 26, card.width - 24, descH), desc, 13, Text3, wrap: true, anchor: TextAnchor.UpperLeft);
 
-        var pop = Motion.Spring(Key("opc:" + id), selected ? 1 : 0, 4.4f, 0.48f);
+        var pop = Motion.Animate(Key("opc:" + id), selected ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             var c = new Vector2(card.xMax - 20, card.y + 20);
@@ -1333,7 +1418,7 @@ internal sealed class Ui
     {
         var clicked = Click(r, out var pressed);
         var hover = state == KeyState.Blocked ? 0 : Hover("kc:" + id, r);
-        var sel = Motion.Ease(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, 0.14f);
+        var sel = Motion.Animate(Key("kc:" + id), state == KeyState.Selected ? 1 : 0, Motion.Feedback);
         var sink = pressed ? 2 : 0;
         Fill(new Rect(r.x, r.y + 3, r.width, r.height - 3), Mix(new Color(0.09f, 0.1f, 0.11f), Color.Lerp(Hue, Color.black, 0.55f), sel), 7);
         var face = new Rect(r.x, r.y + sink, r.width, r.height - 3);

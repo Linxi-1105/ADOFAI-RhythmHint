@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using RhythmHint.Core;
 using UnityEngine;
@@ -12,6 +13,15 @@ internal sealed partial class SettingsWindow
     private string? _copied; // 刚复制到剪贴板的内容，对应的按钮显示「已复制」一会儿
     private float _copiedUntil;
     private bool _showStatus; // 通用页「运行状态」展开了没有
+    private bool _showKeys; // 通用页「快捷键」展开了没有
+
+    // 快捷键列表的缓存（只在语言、三个可改的快捷键变了时重排，免得展开时每帧拼字）
+    private (string Keys, string Action)[] _keyRows = Array.Empty<(string, string)>();
+    private float _keyColumn;
+    private string? _keyRowsLanguage;
+    private string? _keyRowsSettings;
+    private string? _keyRowsReplay;
+    private string? _keyRowsEditor;
 
     // ---------- 显示 ----------
 
@@ -238,6 +248,22 @@ internal sealed partial class SettingsWindow
             Intro.Replay();
         }
 
+        // 快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）：各处不再写按键，控件上悬停半秒后提示，完整的列在这里，跟着当前设置的快捷键
+        _showKeys |= _ui.Flashing("shortcuts");
+        var keysView = _showKeys ? Lang.T("收起") : Lang.T("查看");
+        r = _ui.Row("keyboard", Lang.T("快捷键"), Lang.T("列出设置窗口、回放与引导动画中可用的按键。"), Ui.ButtonWidth(keysView, "info"), 36, id: "shortcuts");
+        if (_ui.Button("shortcutsView", r, keysView, "info"))
+        {
+            _showKeys = !_showKeys;
+        }
+
+        if (_ui.BeginFold("shortcuts", _showKeys))
+        {
+            ShortcutList(s);
+        }
+
+        _ui.EndFold();
+
         _showStatus |= _ui.Flashing("status");
         var view = _showStatus ? Lang.T("收起") : Lang.T("查看");
         r = _ui.Row("log", Lang.T("运行状态"), Lang.T("提示没有出现时，这里列出 Mod 当前的状态与原因。"), Ui.ButtonWidth(view, "info"), 36, id: "status");
@@ -263,6 +289,71 @@ internal sealed partial class SettingsWindow
         _ui.EndColumns();
 
         AboutCard();
+    }
+
+    /// <summary>快捷键列表：左边按键（等宽字），右边做什么；直接画在帮助卡片里，不另套底框。</summary>
+    private void ShortcutList(Settings s)
+    {
+        var rows = ShortcutRows(s);
+        const float rowH = 28;
+        var box = _ui.Take((rows.Length * rowH) + 12);
+        var x = box.x + Ui.Pad;
+        var w = box.width - (Ui.Pad * 2);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = new Rect(x, box.y + 2 + (i * rowH), w, rowH);
+            Label(new Rect(row.x, row.y, _keyColumn + 4, rowH), rows[i].Keys, 13, Text, Face.Mono, true);
+            var aw = row.width - _keyColumn - 18;
+            Label(new Rect(row.x + _keyColumn + 18, row.y, aw, rowH), Ellipsize(rows[i].Action, 13, aw), 13, Text2);
+        }
+    }
+
+    /// <summary>快捷键列表的内容：可改的三个快捷键按当前设置写，没设的不列。</summary>
+    private (string Keys, string Action)[] ShortcutRows(Settings s)
+    {
+        var settings = s.SettingsHotkey;
+        var replay = s.ReplayHotkey;
+        var editor = s.EditorHotkey;
+        if (string.Equals(_keyRowsLanguage, Lang.Current, StringComparison.Ordinal) && string.Equals(_keyRowsSettings, settings, StringComparison.Ordinal)
+            && string.Equals(_keyRowsReplay, replay, StringComparison.Ordinal) && string.Equals(_keyRowsEditor, editor, StringComparison.Ordinal))
+        {
+            return _keyRows;
+        }
+
+        _keyRowsLanguage = Lang.Current;
+        _keyRowsSettings = settings;
+        _keyRowsReplay = replay;
+        _keyRowsEditor = editor;
+        var rows = new List<(string Keys, string Action)>
+        {
+            (KeyBindings.Display(settings), Lang.T("打开 / 关闭设置窗口")),
+            ("Ctrl F", Lang.T("搜索设置或问题")),
+            ("↑ ↓", Lang.T("在回放库中切换选中的一局")),
+            ("Enter", Lang.T("观看回放库中选中的一局")),
+        };
+        if (ReplayController.Hotkey != KeyCode.None)
+        {
+            rows.Add((KeyBindings.Display(replay.Trim()), Lang.T("在死亡或通关画面观看刚才这一局")));
+        }
+
+        rows.Add((Lang.T("空格"), Lang.T("回放中播放或暂停")));
+        rows.Add(("← →", Lang.T("回放中后退或前进 5 秒，暂停时逐下移动")));
+        rows.Add(("[ ]", Lang.T("回放中跳到上一处或下一处失误")));
+        rows.Add(("Tab", Lang.T("回放中收起或展开右侧卡片")));
+        if (editor.Trim().Length > 0)
+        {
+            rows.Add((KeyBindings.Display(editor.Trim()), Lang.T("打开手序编辑器")));
+        }
+
+        rows.Add(("Esc", Lang.T("跳过引导动画；清空搜索框；录入按键时取消")));
+        _keyRows = rows.ToArray();
+        _keyColumn = 0;
+        foreach (var row in _keyRows)
+        {
+            _keyColumn = Mathf.Max(_keyColumn, Measure(row.Keys, 13, Face.Mono, true).x);
+        }
+
+        return _keyRows;
     }
 
     /// <summary>语言：名字用它自己的文字写（不翻译），「跟随游戏」翻译；三个一行（通用页和向导第一步共用）。</summary>
@@ -299,7 +390,7 @@ internal sealed partial class SettingsWindow
     {
         var clicked = _ui.Click(r);
         var hover = _ui.Hover(id, r);
-        var t = Motion.Ease("lang:" + id, on ? 1 : 0, 0.18f);
+        var t = Motion.Animate("lang:" + id, on ? 1 : 0, Motion.Feedback);
         Glass(r, 12, hover * (1 - t));
         Chosen(r, _ui.Hue, t, 12);
         var x = r.x + 14;
@@ -310,7 +401,7 @@ internal sealed partial class SettingsWindow
         }
 
         Label(new Rect(x, r.y, r.xMax - x - 34, r.height), Ellipsize(name, 14, r.xMax - x - 34), 14, Text);
-        var pop = Motion.Spring("lang:" + id + ":c", on ? 1 : 0, 4.4f, 0.5f);
+        var pop = Motion.Animate("lang:" + id + ":c", on ? 1 : 0, Motion.Toggle);
         if (pop > 0.01f)
         {
             Icon(new Vector2(r.xMax - 20, r.center.y), 16 * pop, "check", _ui.HueLight);
@@ -321,7 +412,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 新版本卡片（和自动更新开关同一类）：自动更新装好了（重启生效）、正在下载、失败了（重试 / 下载页），
-    /// 或者只知道有新版本（自动更新关着、测试版）时照旧给 UMM 一键更新和下载页。
+    /// 或者只知道有新版本（自动更新关着、测试版）时照旧给 UMM 更新和下载页。
     /// </summary>
     private void UpdateCard(string? home)
     {
@@ -351,7 +442,7 @@ internal sealed partial class SettingsWindow
         var failed = state == UpdateState.Failed;
         var text = failed
             ? Lang.T("自动更新失败（{0}）。可重试，或从交流 QQ 群的群文件、夸克网盘下载。", Lang.T(AutoUpdater.Error))
-            : Lang.T("可在 UMM 安装器的 Mods 页右键本 Mod，选择 Update 一键更新；也可从交流 QQ 群的群文件下载。");
+            : Lang.T("可在 UMM 安装器的 Mods 页右键本 Mod，选择 Update 进行更新；也可从交流 QQ 群的群文件下载。");
         var retry = Lang.T("重试");
         var label = Lang.T("打开下载页");
         var rw = failed ? Ui.ButtonWidth(retry, "refresh") : 0;

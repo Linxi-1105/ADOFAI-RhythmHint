@@ -324,7 +324,7 @@ internal sealed class FingeringSource
         {
             result = new FingeringResult(auto, new List<bool>(), string.Empty, null,
                 Lang.M("有 {0} 份专属手序像这一关，但不能确定是哪一份，暂用自动排键。请在下面选择要用的手序。{1}", list.Count, brokenNote),
-                Lang.M("有专属手序像这一关但不能确定，请在 F8 → 专属手序里选择"), chart, list, false);
+                Lang.M("有专属手序像这一关但不能确定，请在设置窗口的专属手序页中选择"), chart, list, false);
             if (log)
             {
                 Main.Mod.Logger.Log("专属手序：分不清，候选 " + string.Join("、", list.ConvertAll(c => $"{c.Name} {c.MatchedHits}/{c.TotalHits}")));

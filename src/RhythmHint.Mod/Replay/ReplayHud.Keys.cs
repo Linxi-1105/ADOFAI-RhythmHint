@@ -35,7 +35,7 @@ internal sealed partial class ReplayHud
     private static readonly Color EarlyColor = new(0.44f, 0.72f, 0.93f);
 
     /// <summary>钉住的程度（0–1，切换时缓动）：1 时常驻、控制栏收起后滑到它的位置。</summary>
-    private static float KeysPinned => Motion.Ease("replay:keys:pin", Main.Settings.PinReplayKeys ? 1 : 0, 0.2f);
+    private static float KeysPinned => Motion.Animate("replay:keys:pin", Main.Settings.PinReplayKeys ? 1 : 0, Motion.Feedback);
 
     private ReplayRecording? _keyRowsFor;
     private IReadOnlyList<ReplayKeyRow> _keyRows = Array.Empty<ReplayKeyRow>();
@@ -57,7 +57,7 @@ internal sealed partial class ReplayHud
     /// </summary>
     private Rect? KeyPanelRect(Rect area, Rect bar, ReplayRecording recording, ReplayAnalysis analysis)
     {
-        var show = Motion.Ease("replay:keys", Main.Settings.ShowReplayKeys ? 1 : 0, 0.2f);
+        var show = Motion.Animate("replay:keys", Main.Settings.ShowReplayKeys ? 1 : 0, Motion.Feedback);
         var rows = KeyRows(recording).Count;
         if (show <= 0.01f || rows == 0)
         {
@@ -65,7 +65,7 @@ internal sealed partial class ReplayHud
         }
 
         var height = S(34) + (rows * S(KeyRowHeight)) + S(10);
-        var open = ReplayPlayer.Ended ? 0 : Motion.Ease("replay:card", _cardOpen ? 1 : 0, 0.3f);
+        var open = ReplayPlayer.Ended ? 0 : Motion.Animate("replay:card", _cardOpen ? 1 : 0, Motion.Page);
         var right = Mathf.Lerp(bar.xMax, CardRect(area, analysis).x - S(14) - HandleSize, open);
         var lift = (1 - show) * S(16);
         var y = Mathf.Lerp(bar.y - S(10) - height, bar.yMax - height, KeysPinned * (1 - _shown));
@@ -75,7 +75,7 @@ internal sealed partial class ReplayHud
     private void DrawKeyPanel(Rect r, ReplayRecording recording, double now)
     {
         var rows = KeyRows(recording);
-        var alpha = Motion.Ease("replay:keys", Main.Settings.ShowReplayKeys ? 1 : 0, 0.2f);
+        var alpha = Motion.Animate("replay:keys", Main.Settings.ShowReplayKeys ? 1 : 0, Motion.Feedback);
         var saved = WindowSkin.Alpha;
         WindowSkin.Alpha = saved * alpha;
         try
@@ -198,7 +198,7 @@ internal sealed partial class ReplayHud
     {
         var s = Main.Settings;
         var hover = Hover(r);
-        var t = Motion.Ease("replay:toggle:pin", s.PinReplayKeys ? 1 : 0, 0.15f);
+        var t = Motion.Animate("replay:toggle:pin", s.PinReplayKeys ? 1 : 0, Motion.Feedback);
         WindowSkin.Fill(r, Color.Lerp(hover ? Tint2 : new Color(1, 1, 1, 0), new Color(Brand.r, Brand.g, Brand.b, 0.22f), t), S(7));
         WindowSkin.Icon(r.center, S(14), "pin", Color.Lerp(hover ? Text1 : Text3, Brand2, t));
         if (hover)

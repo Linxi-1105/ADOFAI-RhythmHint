@@ -231,6 +231,7 @@ internal sealed partial class SettingsWindow
         SettingsArt.EditorArt(new Rect(r.x + Ui.Pad, r.y + 6, artW, r.height - 12), SettingsArt.KeyLabels(Main.Settings));
         var y = r.y + 8;
         var bw = Ui.ButtonWidth(label, "edit", true);
+        _ui.KeyTip("open", new Rect(textX, y, bw, 46), Overlay.EditorKey); // 快捷键不写在说明里（2026-12-14 用户），悬停半秒后提示
         if (_ui.Button("open", new Rect(textX, y, bw, 46), label, "edit", ButtonKind.Primary, true))
         {
             overlay.OpenEditor();
@@ -392,7 +393,7 @@ internal sealed partial class SettingsWindow
         var item = new Rect(r.x + Ui.Pad, r.y, r.width - (Ui.Pad * 2), 40);
         var clicked = _ui.Click(item);
         var hover = _ui.Hover(id, item);
-        var t = Motion.Ease("custom:" + id, selected ? 1 : 0, 0.18f);
+        var t = Motion.Animate("custom:" + id, selected ? 1 : 0, Motion.Feedback);
         Fill(item, Mix(Surface2, Surface3, hover), 9);
         Stroke(item, Mix(Border, With(_ui.Hue, 0.6f), t), 1, 9);
         var dot = new Vector2(item.x + 22, item.center.y);
@@ -421,7 +422,7 @@ internal sealed partial class SettingsWindow
     {
         var steps = new (string Icon, string Title, string Desc)[]
         {
-            ("play", Lang.T("打开手序编辑器"), Lang.T("在关卡中按 {0} 编辑本关；不在关卡中时从曲库选择关卡。", Overlay.EditorKey)),
+            ("play", Lang.T("打开手序编辑器"), Lang.T("在关卡中打开时编辑本关；不在关卡中时从曲库选择关卡。")),
             ("edit", Lang.T("逐个音符改键"), Lang.T("可对照各排法、从任意位置试玩，保存后立即生效。")),
             ("share", Lang.T("自动使用与分享"), Lang.T("再次进入这首歌时自动使用；也可以把文件发给他人。")),
         };
