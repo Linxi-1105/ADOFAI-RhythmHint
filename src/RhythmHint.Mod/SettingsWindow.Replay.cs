@@ -20,7 +20,7 @@ internal sealed partial class SettingsWindow
     private static readonly int[] PerLevelChoices = { 0, 20, 50, 100 };
 
     /// <summary>「回放设置」里的几行（搜索、遇到问题跳到这些行时自动展开）。</summary>
-    private static readonly string[] ReplaySettingIds = { "autosave", "replaykeep", "replayhotkey", "replaystart", "replaybutton" };
+    private static readonly string[] ReplaySettingIds = { "autosave", "replaykeep", "replayhotkey", "replaybutton" };
 
     private readonly KeyRecorder _replayKeyRecorder = new();
     private bool _recordingReplayKey;
@@ -124,11 +124,10 @@ internal sealed partial class SettingsWindow
     {
         yield return s.AutoSaveReplays ? Lang.T("自动保存：开启") : Lang.T("自动保存：关闭");
         yield return Lang.T("快捷键：{0}", KeyBindings.Display(s.ReplayHotkey.Trim()));
-        yield return s.ReplayStartSeconds > 0 ? Lang.T("从死亡前 {0} 秒开始", s.ReplayStartSeconds) : Lang.T("从头开始");
         yield return s.ReplaysPerLevel > 0 ? Lang.T("每关保留：{0} 局", s.ReplaysPerLevel) : Lang.T("每关保留：不清理");
     }
 
-    /// <summary>展开后的两张卡片：左边保存（自动保存、每关保留几局），右边观看（快捷键、从哪里开始、结算画面的观看按钮）。</summary>
+    /// <summary>展开后的两张卡片：左边保存（自动保存、每关保留几局），右边观看（快捷键、结算画面的观看按钮）。</summary>
     private void ReplaySettingCards(Settings s)
     {
         _ui.BeginColumns("replay");
@@ -152,17 +151,6 @@ internal sealed partial class SettingsWindow
         _ui.NextColumn();
         _ui.BeginCard("replayKeys", "play", Lang.T("观看"), stretch: true);
         ReplayHotkeyRow(s);
-        // 从哪里开始（2026-12-14）：快捷键、结算画面的按钮、回放库的播放键都按它；死亡前几秒时打开后暂停在起点（ReplayController.StartPoint），通关的局从头
-        var starts = new[] { 0, 5, 10 };
-        var start = Array.IndexOf(starts, s.ReplayStartSeconds);
-        var startPick = _ui.Choice("replaystart", "clock", Lang.T("打开回放时从哪里开始"),
-            Lang.T("快捷键、结算画面的按钮和回放库的播放键均按此开始。选择死亡前时，打开后暂停在起点；通关的局从头开始。"),
-            start, Lang.T("从头"), Lang.T("死亡前 5 秒"), Lang.T("死亡前 10 秒"));
-        if (startPick != start && startPick >= 0)
-        {
-            s.ReplayStartSeconds = starts[startPick];
-        }
-
         s.ShowReplayButton = _ui.Switch("replaybutton", "play", Lang.T("在结算画面显示观看按钮"),
             BySentence(Lang.T("关闭后仍可按快捷键观看刚才这一局。"), RowTextWidth(44)), s.ShowReplayButton);
         _ui.EndCard();

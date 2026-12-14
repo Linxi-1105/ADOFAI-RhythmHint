@@ -245,7 +245,7 @@ internal static class ReplayHooks
             return;
         }
 
-        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard || ReplayHud.PointerOverButton)
+        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard || ReplayHud.PointerOverButton || ReplayController.Launching)
         {
             __result = false;
         }

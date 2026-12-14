@@ -83,7 +83,7 @@ internal sealed partial class SettingsWindow
         var grow = Motion.Ease("replay:detail:grow", 1, 0.7f);
         var x = r.x + 16;
         var w = r.width - 32;
-        var buttons = DetailActions(new Rect(x, r.y, w, r.height - 14), run, s, overlay);
+        var buttons = DetailActions(new Rect(x, r.y, w, r.height - 14), run, overlay);
 
         var saved = Alpha;
         Alpha *= appear;
@@ -184,11 +184,11 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 详情底部的按钮，从下往上排：提示（↑ ↓ 选择、Enter 观看；有操作结果时换成结果）、保留 / 删除 / 在文件夹中显示（没存的局是「保存这一局」）、
-    /// 第二种观看方式、主按钮。死亡的局两种都有：从死亡前几秒（秒数按设置，设置是从头时用 10 秒）和从头（从检查点开始的局是从那一块）；
-    /// 主按钮是设置选的那一种。通关、中途退出的局只有从头观看。按钮位置固定在底部，换一局时不跟着动。
+    /// 观看按钮：从头（从检查点开始的局是从那一块）观看（2026-12-14 用户：打开回放一律从头，原来死亡的局另有从死亡前几秒观看）。
+    /// 按钮位置固定在底部，换一局时不跟着动。
     /// 返回这一叠按钮的上边（上面的内容不能画过这里）。
     /// </summary>
-    private float DetailActions(Rect r, ReplaySummary run, Settings s, Overlay overlay)
+    private float DetailActions(Rect r, ReplaySummary run, Overlay overlay)
     {
         // 最底下一行：平时是键盘提示，操作完换成结果（同一块地方，高 34，单行的结果正好放下；
         // 原来结果框比提示行高，顶到上面的保留 / 删除一行，2026-12-14 用户截图）
@@ -215,32 +215,12 @@ internal sealed partial class SettingsWindow
             FileButtons(row, run, overlay);
         }
 
-        var deathFirst = s.ReplayStartSeconds > 0;
-        var seconds = deathFirst ? s.ReplayStartSeconds : 10;
-        var death = Lang.T("从死亡前 {0} 秒观看", seconds);
         var start = run.StartFloor > 0 ? Lang.T("从第 {0} 块观看", run.StartFloor) : Lang.T("从头观看");
-
-        // 第二个观看按钮：死亡的局才有；换到通关的局时淡出、主按钮滑下来占它的位置
-        var second = Motion.Ease("replay:second", run.Died ? 1 : 0, 0.2f);
-        var secondRect = new Rect(r.x, row.y - 8 - 40, r.width, 40);
-        if (second > 0.01f)
-        {
-            var before = Alpha;
-            Alpha *= second;
-            if (_ui.Button("replayWatch2", secondRect, deathFirst ? start : death) && run.Died)
-            {
-                Watch(run, deathFirst ? 0 : seconds);
-            }
-
-            Alpha = before;
-        }
-
-        var primary = new Rect(r.x, row.y - 8 - 42 - (48 * second), r.width, 42);
+        var primary = new Rect(r.x, row.y - 8 - 42, r.width, 42);
         _ui.Mark("watchlast", primary); // 「遇到问题」的「查看刚才的失误」跳到这里
-        var primaryDeath = run.Died && deathFirst;
-        if (_ui.Button("replayWatch", primary, primaryDeath ? death : start, "play", ButtonKind.Primary))
+        if (_ui.Button("replayWatch", primary, start, "play", ButtonKind.Primary))
         {
-            Watch(run, primaryDeath ? seconds : 0);
+            Watch(run);
         }
 
         return primary.y;
@@ -323,17 +303,19 @@ internal sealed partial class SettingsWindow
         overlay.Feedback.Show("replay", recycled ? Lang.M("已将回放移到回收站。") : Lang.M("已删除回放。"), false, Time.unscaledTime);
     }
 
-    /// <summary>观看这一局：关掉窗口再开始（不在那一关时先载入那一关）。startSeconds：从死亡前几秒开始，0 从头。</summary>
-    private void Watch(ReplaySummary run, int startSeconds)
+    /// <summary>观看这一局：关掉窗口再从头开始（不在那一关时先载入那一关）。选中的关卡和这一局留着，退出回放回到回放库时还是它。</summary>
+    private void Watch(ReplaySummary run)
     {
+        var (level, picked) = (_replayLevel, _replayRun);
         Close();
+        (_replayLevel, _replayRun) = (level, picked);
         if (run.Path.Length == 0)
         {
-            ReplayController.StartRecording(ReplayRecorder.Last, startSeconds);
+            ReplayController.StartRecording(ReplayRecorder.Last);
         }
         else
         {
-            ReplayController.StartFile(run.Path, startSeconds);
+            ReplayController.StartFile(run.Path);
         }
     }
 }

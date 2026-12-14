@@ -605,6 +605,20 @@ internal sealed partial class SettingsWindow
         Motion.Set("page:in", 0);
     }
 
+    /// <summary>打开窗口并进回放页（从回放库打开的回放退出后，<see cref="ReplayController.AfterExit"/>）。</summary>
+    public void OpenReplay()
+    {
+        if (!Visible)
+        {
+            Toggle();
+        }
+
+        if (_wizard < 0)
+        {
+            Open(Category.Replay, null);
+        }
+    }
+
     private void GoHome()
     {
         _view = View.Home;

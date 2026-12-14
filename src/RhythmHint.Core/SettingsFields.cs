@@ -188,8 +188,8 @@ public sealed partial class Settings
     public bool PinReplayKeys = true;
 
     /// <summary>
-    /// 用快捷键或死亡画面的按钮观看刚才这一局时，从死亡前几秒开始并暂停在那里（2026-12-14 用户）；0 = 从头开始。
-    /// 设置窗口里可选 0、5、10，默认 10。通关、重演中断以外的局从头开始。
+    /// 已不再使用（2026-12-14 用户：打开回放一律从头，去掉这个设置；只有死亡画面上看刚才这一局时固定从死亡前 10 秒开始，见 ReplayController.NearDeathSeconds）。
+    /// 设置文件只加字段，字段留着、不读。原来是快捷键、结算按钮、回放库观看时从死亡前几秒开始并暂停（0、5、10，默认 10）。
     /// </summary>
     public int ReplayStartSeconds = 10;
 
