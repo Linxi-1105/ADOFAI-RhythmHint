@@ -118,6 +118,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         ReadHotkey();
         TickCover();
         TickLoading();
+        TickTrackCamera();
         TickTrial();
         if (LoadingScreen.Active)
         {
