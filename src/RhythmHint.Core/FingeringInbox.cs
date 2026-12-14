@@ -119,14 +119,19 @@ public static class FingeringInbox
     /// 编辑器直接存进文件夹时按同样的规则（model.js 的 saveName）。
     /// </summary>
     /// <param name="text">要存的手序文件内容；它读不出来时不覆盖任何已有的文件。</param>
-    public static string SaveName(string folder, string name, string text)
+    /// <param name="usedFile">
+    /// 游戏这一关正用着的那份文件的名字（游戏内手序编辑器存的时候给，同 model.js 的 usedFile）：候选名就是它时直接覆盖。
+    /// Windows 的文件名不分大小写，这里也不分。中转文件夹搬文件时不给。
+    /// </param>
+    public static string SaveName(string folder, string name, string text, string usedFile = "")
     {
         var mine = LevelOf(text);
         for (var k = 1; k <= MaxNumbered; k++)
         {
             var candidate = Numbered(name, k);
             var path = Path.Combine(folder, candidate);
-            if (!File.Exists(path) || Overwritable(path, mine))
+            if (!File.Exists(path) || (usedFile.Length > 0 && string.Equals(candidate, usedFile, StringComparison.OrdinalIgnoreCase))
+                || Overwritable(path, mine))
             {
                 return candidate;
             }
