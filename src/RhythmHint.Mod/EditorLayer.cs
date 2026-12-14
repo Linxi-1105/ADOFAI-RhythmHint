@@ -26,7 +26,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
     private readonly LevelLibrary _library = new();
     private EditorPlayer _player = null!;
     private bool _visible;
-    private float _open;
     private Page _page = Page.Library;
     private EditSession? _session;
     private string _hotkeyText = "\0";
@@ -227,14 +226,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
             return;
         }
 
-        if (_open <= 0.001f)
-        {
-            Motion.Set("ed:open", 0);
-        }
-
         WindowSkin.Rewarm();
         Main.Overlay?.CloseSettingsWindow(); // 设置窗口是另一个 GUI 窗口，开着会盖在编辑器上面
         _visible = true;
+        _openedAt = Now;
+        _pageAt = Now + (CurtainIn * 0.35f); // 幕布扫过一段后内容才开始搭
+        _flySource = null;
         _modal = null;
         _drawer = false;
         var snapshot = Main.Overlay?.Current.Snapshot;
@@ -267,6 +264,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         }
 
         _visible = false;
+        _closedAt = Now;
         _player.Stop();
         _session?.WriteDrafts(force: true);
         _modal = null;
@@ -342,8 +340,17 @@ internal sealed partial class EditorLayer : MonoBehaviour
             }
         }
 
+        if (_page != Page.Edit)
+        {
+            // 换到编辑页：封面从曲库的大封面（或载入时屏幕中间的封面）飞到顶栏，编辑页分批搭起来
+            var lib = _library.Find(_session.LevelPath);
+            FlyToEdit(_flySource, lib, lib?.Hue ?? LevelLibrary.NameHue(_session.Doc.Song + _session.Doc.Artist));
+        }
+
         _page = Page.Edit;
+        _flySource = null;
         _loadingPath = null;
+        _loadingEntry = null;
     }
 
     /// <summary>新建文档时接进度的结果：自动接上了提示一句（可放弃），对不上的问一下。</summary>
@@ -556,11 +563,10 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _ui.Unwind();
         Alpha = 1;
         _visible = false;
-        _open = 0;
+        _closedAt = -10;
         _player.Stop();
         _loadingPath = null;
         GameInputBlock.EditorOpen = false;
-        Motion.Set("ed:open", 0);
     }
 
     // ---------- 画 ----------
@@ -568,7 +574,8 @@ internal sealed partial class EditorLayer : MonoBehaviour
     private void OnGUI()
     {
         var trialHud = TrialHudShown;
-        if (!_visible && _open <= 0.001f && !trialHud)
+        var showing = Showing;
+        if (!showing && !trialHud)
         {
             return;
         }
@@ -576,13 +583,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
         try
         {
             Ensure();
-            _open = Motion.Ease("ed:open", _visible ? 1 : 0, _visible ? 0.3f : 0.16f);
             var scale = ScreenScale;
             _width = Screen.width / scale;
             _height = Screen.height / scale;
             var saved = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
-            if (_open > 0.001f)
+            if (showing)
             {
                 GUI.Window(WindowId, new Rect(0, 0, _width, _height), _ => Contents(), GUIContent.none, GUIStyle.none);
                 if (_visible)
@@ -608,44 +614,55 @@ internal sealed partial class EditorLayer : MonoBehaviour
     private void Contents()
     {
         _ui.BeginFrame();
-        Alpha = _open;
+        Alpha = Presence;
         var whole = new Rect(0, 0, _width, _height);
         _ui.Interactive = _visible && _modal == null;
         _ui.Clip = whole;
         _ui.Scope = "ed:";
         _ui.Hue = Accent; // 精简动效由 Motion.Reduced 直接读设置
 
-        if (_page == Page.Edit && _session != null)
+        // 幕布扫过的地方才露出编辑器：外层组裁出露出的范围，里层组把坐标挪回整屏
+        var curtain = CurtainClip();
+        if (curtain is { } c)
         {
-            EditPage(_session, whole);
-        }
-        else
-        {
-            LibraryPage(whole);
-        }
-
-        if (_loadingPath != null)
-        {
-            LoadingVeil(whole);
+            GUI.BeginGroup(c);
+            GUI.BeginGroup(new Rect(-c.x, -c.y, _width, _height));
         }
 
-        DrawToast(whole);
-        if (_modal != null)
+        try
         {
-            DrawModal(whole, _modal);
+            if (_page == Page.Edit && _session != null)
+            {
+                EditPage(_session, whole);
+            }
+            else
+            {
+                LibraryPage(whole);
+            }
+
+            if (_loadingPath != null)
+            {
+                LoadingVeil(whole);
+            }
+
+            DrawFlight(_heroCover);
+            DrawToast(whole);
+            if (_modal != null)
+            {
+                DrawModal(whole, _modal);
+            }
+        }
+        finally
+        {
+            if (curtain != null)
+            {
+                GUI.EndGroup();
+                GUI.EndGroup();
+            }
         }
 
+        CurtainEdge(curtain);
         Alpha = 1;
-    }
-
-    /// <summary>等关卡载入时盖一层：标志跳动、一句说明。</summary>
-    private void LoadingVeil(Rect whole)
-    {
-        Fill(whole, With(Base, 0.82f));
-        var c = whole.center;
-        Logo(new Rect(c.x - 26, c.y - 70, 52, 44), 1);
-        Label(new Rect(whole.x, c.y - 10, whole.width, 30), Lang.T("正在载入关卡"), 18, Text, Face.Display, anchor: TextAnchor.MiddleCenter);
-        Label(new Rect(whole.x, c.y + 24, whole.width, 24), Lang.T("载入完成后自动进入编辑。"), 13, Text3, anchor: TextAnchor.MiddleCenter);
     }
 
     /// <summary>顶上居中的提示：成功绿色、失败红色，带一个可选的按钮（放弃恢复），几秒后淡出。</summary>
@@ -665,7 +682,15 @@ internal sealed partial class EditorLayer : MonoBehaviour
         var tw = Measure(_toast, 14).x;
         var aw = _toastDo != null ? Ui.ButtonWidth(_toastAction, null) + 12 : 0;
         var w = Mathf.Min(whole.width - 80, tw + 74 + aw);
-        var r = new Rect(whole.center.x - (w / 2), 22 + Motion.Move((1 - a) * -10), w, 46);
+        // 从中间往两边展开（不是往下掉）；收起时原地淡出
+        var r = new Rect(whole.center.x - (w / 2), 22, w, 46);
+        var open = OutQuart(Mathf.Clamp01(age / 0.3f));
+        var matrix = GUI.matrix;
+        if (open < 1 && !Motion.Reduced)
+        {
+            GUIUtility.ScaleAroundPivot(new Vector2(Mathf.Lerp(0.6f, 1, open), 1), r.center);
+        }
+
         Shadow(r, 16, 0.5f, 6);
         Fill(r, new Color(0.07f, 0.08f, 0.09f, 0.96f), 23);
         Stroke(r, With(color, 0.55f), 1, 23);
@@ -679,16 +704,36 @@ internal sealed partial class EditorLayer : MonoBehaviour
             run();
         }
 
+        GUI.matrix = matrix;
         Alpha = saved;
     }
 
+    private Modal? _modalSeen;
+    private float _modalAt;
+
     private void DrawModal(Rect whole, Modal modal)
     {
+        if (!ReferenceEquals(modal, _modalSeen))
+        {
+            _modalSeen = modal;
+            _modalAt = Now;
+        }
+
+        // 背后压暗，卡片由略小、由淡到实地出现
+        var p = OutQuart(Phase(_modalAt, 0, 0.3f));
+        var savedAlpha = Alpha;
+        Alpha = savedAlpha * p;
+        var matrix = GUI.matrix;
         Fill(whole, With(Color.black, 0.55f));
         const float w = 520;
         var bodyH = WrappedHeight(modal.Body, 14, w - 64);
         var h = 32 + 30 + 14 + bodyH + 30 + 40 + 28;
         var r = new Rect(whole.center.x - (w / 2), whole.center.y - (h / 2), w, h);
+        if (p < 1 && !Motion.Reduced)
+        {
+            GUIUtility.ScaleAroundPivot(Vector2.one * Mathf.Lerp(0.94f, 1, p), r.center);
+        }
+
         Shadow(r, 30, 0.7f, 12);
         Fill(r, new Color(0.075f, 0.08f, 0.095f, 1f), 20);
         Stroke(r, With(Color.white, 0.08f), 1, 20);
@@ -711,5 +756,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         }
 
         _ui.Interactive = saved;
+        GUI.matrix = matrix;
+        Alpha = savedAlpha;
     }
 }

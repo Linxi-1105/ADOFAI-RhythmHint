@@ -197,7 +197,8 @@ internal sealed partial class EditorLayer
 
         _visible = true;
         _page = Page.Edit;
-        Motion.Set("ed:open", 0);
+        _openedAt = Now;
+        _pageAt = Now + (CurtainIn * 0.35f);
         if (trial.FailFloor >= 0)
         {
             var notes = _session.Doc.Notes;

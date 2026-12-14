@@ -17,12 +17,20 @@ internal sealed partial class EditorLayer
     private const string CommentField = "rh-ed-comment";
     private const string FileField = "rh-ed-file";
 
+    private float _drawerAt = -10;   // 抽屉这次打开的时间（里面的内容一段段进来）
+    private bool _drawerWas;
     private string _fileText = string.Empty;  // 文件名输入框里的字（不含 .json；不合法时先留在框里）
     private string _fileFor = string.Empty;   // _fileText 是哪个文档、哪个文件名时填的
     private GUIStyle? _areaStyle;
 
     private void Drawer(EditSession s, Rect whole)
     {
+        if (_drawer && !_drawerWas)
+        {
+            _drawerAt = Now;
+        }
+
+        _drawerWas = _drawer;
         var shown = Motion.Ease("ed:drawer", _drawer ? 1 : 0, 0.22f);
         if (shown < 0.002f)
         {
@@ -49,7 +57,8 @@ internal sealed partial class EditorLayer
         Fill(new Rect(r.x, r.y, 1, r.height), With(Color.white, 0.07f));
         var interactive = _ui.Interactive;
         _ui.Interactive = interactive && _drawer && _modal == null;
-        DrawerContents(s, new Rect(r.x + 44, r.y + 40, r.width - 88, r.height - 80));
+        var content = Build(_drawerAt, 0.08f, 0.5f);
+        Shifted(36 * (1 - content), 0, _drawer ? content : 1, () => DrawerContents(s, new Rect(r.x + 44, r.y + 40, r.width - 88, r.height - 80)));
         _ui.Interactive = interactive;
         Alpha = saved;
     }

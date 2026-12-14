@@ -18,7 +18,12 @@ internal sealed class LibraryLevel
         Header = header;
         Modified = modified;
         SongKey = CustomFingering.SongKey(header.Song, header.Artist);
+        Points = LevelHeader.PathPoints(header.Angles.Count > CoverTiles ? header.Angles.Take(CoverTiles).ToList() : header.Angles);
+        Hue = LevelLibrary.NameHue(header.Song + header.Artist);
     }
+
+    /// <summary>没有试听图时封面上画前多少块砖的轨道。</summary>
+    private const int CoverTiles = 160;
 
     public string Path { get; }
 
@@ -31,14 +36,22 @@ internal sealed class LibraryLevel
     /// <summary>曲师和曲名的比较用写法（和手序文件的 SongKey 一样），找这一关的手序文件用。</summary>
     public string SongKey { get; }
 
-    /// <summary>试听图（主线程按需读）；没有、读不出时为 null。</summary>
+    /// <summary>试听图裁成正方形（主线程按需读）；没有、读不出时为 null。</summary>
     public Texture2D? Cover { get; set; }
+
+    /// <summary>
+    /// 试听图缩到很小再模糊的一份（几十像素），放大画在曲库右半边当朦胧的背景（示意页 v2：一次做好存成贴图，不用实时模糊）。
+    /// </summary>
+    public Texture2D? Blur { get; set; }
+
+    /// <summary>封面上的轨道（前 160 块砖的位置，单位一格），没有试听图时画；读关卡时在后台线程算好。</summary>
+    public IReadOnlyList<(float X, float Y)> Points { get; }
 
     /// <summary>试听图读过了（不管成没成）。</summary>
     public bool CoverTried { get; set; }
 
     /// <summary>封面的主色（试听图的平均色，没有试听图时按曲名算一个）。</summary>
-    public Color Hue { get; set; } = WindowSkin.Accent;
+    public Color Hue { get; set; }
 }
 
 /// <summary>
@@ -119,7 +132,6 @@ internal sealed class LevelLibrary
         }
 
         level.CoverTried = true;
-        level.Hue = NameHue(level.Header.Song + level.Header.Artist);
         var image = level.Header.PreviewImage;
         if (image.Length == 0)
         {
@@ -140,9 +152,16 @@ internal sealed class LevelLibrary
                 return;
             }
 
-            level.Hue = Average(texture);
-            texture.Apply(true, true); // 读完颜色就扔掉内存里的像素
-            level.Cover = texture;
+            try
+            {
+                level.Cover = Square(texture);
+                level.Blur = Blurred(texture, out var hue);
+                level.Hue = hue;
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(texture); // 原图只用来裁封面、做模糊背景，用完就扔
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -221,26 +240,110 @@ internal sealed class LevelLibrary
         return result;
     }
 
-    /// <summary>贴图的平均色（缩到小图再平均），稍微提亮、提饱和，做背景色晕。</summary>
-    private static Color Average(Texture2D texture)
+    /// <summary>
+    /// 封面：从试听图中间裁一个正方形（试听图多是 16:9，原来按比例缩进方框里，上下留出黑边，2026-12-14 用户录屏）。
+    /// 从边长不超过 512 的那一级 mipmap 裁，再生成自己的 mipmap，缩小显示不发毛。
+    /// </summary>
+    private static Texture2D Square(Texture2D source)
     {
-        var pixels = texture.GetPixels32(Math.Min(texture.mipmapCount - 1, 4));
-        if (pixels.Length == 0)
+        var mip = Level(source, Math.Min(source.width, source.height), 512);
+        var (w, h) = (Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip));
+        var pixels = source.GetPixels32(mip);
+        var size = Math.Min(w, h);
+        var x0 = (w - size) / 2;
+        var y0 = (h - size) / 2;
+        var square = new Color32[size * size];
+        for (var y = 0; y < size; y++)
         {
-            return WindowSkin.Accent;
+            Array.Copy(pixels, ((y + y0) * w) + x0, square, y * size, size);
         }
 
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+        {
+            filterMode = FilterMode.Trilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            hideFlags = HideFlags.HideAndDontSave,
+        };
+        texture.SetPixels32(square);
+        texture.Apply(true, true);
+        return texture;
+    }
+
+    /// <summary>
+    /// 模糊背景：从长边不超过 40 像素的那一级 mipmap 取，再做三遍横竖的盒式模糊；放大画时用双线性过滤，看起来就是一大片朦胧的颜色。
+    /// 顺便取平均色（稍微提亮、提饱和）做色晕。
+    /// </summary>
+    private static Texture2D Blurred(Texture2D source, out Color hue)
+    {
+        var mip = Level(source, Math.Max(source.width, source.height), 40);
+        var (w, h) = (Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip));
+        var src = source.GetPixels32(mip);
+        var px = new Color[src.Length];
         long r = 0, g = 0, b = 0;
-        foreach (var p in pixels)
+        for (var i = 0; i < src.Length; i++)
         {
-            r += p.r;
-            g += p.g;
-            b += p.b;
+            px[i] = src[i];
+            r += src[i].r;
+            g += src[i].g;
+            b += src[i].b;
         }
 
-        var c = new Color(r / (255f * pixels.Length), g / (255f * pixels.Length), b / (255f * pixels.Length));
-        Color.RGBToHSV(c, out var h, out var s, out var v);
-        return Color.HSVToRGB(h, Mathf.Clamp(s * 1.3f, 0.35f, 0.85f), Mathf.Clamp(v * 1.2f, 0.55f, 0.95f));
+        var n = Math.Max(1, src.Length);
+        var avg = new Color(r / (255f * n), g / (255f * n), b / (255f * n));
+        Color.RGBToHSV(avg, out var hh, out var s, out var v);
+        hue = Color.HSVToRGB(hh, Mathf.Clamp(s * 1.3f, 0.35f, 0.85f), Mathf.Clamp(v * 1.2f, 0.55f, 0.95f));
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            px = BoxBlur(px, w, h, 2, true);
+            px = BoxBlur(px, w, h, 2, false);
+        }
+
+        var texture = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            hideFlags = HideFlags.HideAndDontSave,
+        };
+        texture.SetPixels(px);
+        texture.Apply(false, true);
+        return texture;
+    }
+
+    /// <summary>边长 size 的图缩到不超过 most 要用第几级 mipmap（不超过已有的级数）。</summary>
+    private static int Level(Texture2D texture, int size, int most)
+    {
+        var mip = 0;
+        while ((size >> mip) > most && mip < texture.mipmapCount - 1)
+        {
+            mip++;
+        }
+
+        return mip;
+    }
+
+    /// <summary>一个方向的盒式模糊（边上按边缘像素延伸）。</summary>
+    private static Color[] BoxBlur(Color[] px, int w, int h, int radius, bool horizontal)
+    {
+        var result = new Color[px.Length];
+        var count = (radius * 2) + 1;
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var sum = Color.clear;
+                for (var k = -radius; k <= radius; k++)
+                {
+                    var sx = horizontal ? Mathf.Clamp(x + k, 0, w - 1) : x;
+                    var sy = horizontal ? y : Mathf.Clamp(y + k, 0, h - 1);
+                    sum += px[(sy * w) + sx];
+                }
+
+                result[(y * w) + x] = sum / count;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>没有试听图时按名字定一个颜色（同一首歌每次一样）。</summary>
