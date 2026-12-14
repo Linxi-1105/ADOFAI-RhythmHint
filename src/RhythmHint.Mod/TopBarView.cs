@@ -11,6 +11,19 @@ internal static class TopBarView
     private const float BaseSpeed = 650f;
     private const float FlashSeconds = 0.15f;
 
+    // 音符下方的时值（缩放前的像素）：一个数字约 8.5 宽（15 号字），两个数字之间至少空 6；
+    // 球离判定圈 70 以内开始淡、30 以内不画，不压判定圈下的剩余音符数（四位数约 34 宽，居中）
+    private const float DigitWidth = 8.5f;
+    private const float ValueGap = 6f;
+    private const float ValueFadeFrom = 70f;
+    private const float ValueFadeTo = 30f;
+
+    /// <summary>判定圈下剩余音符数和音符下方时值的字色。</summary>
+    private static readonly Color SmallText = new(0.75f, 0.75f, 0.8f);
+
+    /// <summary>这一关写出来的时值（换关、换节拍线、换滚动速度时重算）。</summary>
+    private static readonly NoteValueLabels Values = new();
+
     // 分成几块画（2026-11-22 用户：开关太鼓条、BPM 框也要有动画）：太鼓条和 BPM 框各自滑进滑出，Overlay 给每块套各自的平移和透明度。
     // 先画横条和节奏条，再画 BPM 框盖在上面，最后画分隔线和说明
 
@@ -130,10 +143,49 @@ internal static class TopBarView
         ReplayLaneGhosts.DrawTaikoGhosts(f, l, judgeX, cy, speed, lookAhead); // 回放中谱面时刻的空心圈
         DrawNotes(f, l, judgeX, cy, speed, lookAhead, s.ShowChordCount);
         ReplayLaneGhosts.DrawTaikoMarks(f, l, judgeX, cy, speed, lookAhead);
+        if (s.ShowNoteValues)
+        {
+            DrawNoteValues(f, l, judgeX, area.height, speed, lookAhead);
+        }
+
         Painter.Alpha = alpha;
 
         Painter.Text(new Rect(judgeX - (40 * l.Scale), area.height - (24 * l.Scale), 80 * l.Scale, 20 * l.Scale),
-            f.NextNote.ToString(), Mathf.RoundToInt(15 * l.Scale), new Color(0.75f, 0.75f, 0.8f));
+            f.NextNote.ToString(), Mathf.RoundToInt(15 * l.Scale), SmallText);
+    }
+
+    /// <summary>
+    /// 音符下方的时值（<see cref="NoteValues"/>，2026-12-14 玩家看了全节奏提示视频后建议）：到下一个音符是几分音符，
+    /// 和判定圈下的剩余音符数同一行、同字色同字号，不加底色。跟着音符不透明度；快到判定圈时淡掉，越过判定圈的不写。
+    /// </summary>
+    private static void DrawNoteValues(OverlayFrame f, OverlayLayout l, float judgeX, float height, float speed, double lookAhead)
+    {
+        Values.Prepare(f.Notes, f.Beats, DigitWidth * l.Scale / speed, ValueGap * l.Scale / speed);
+        var alpha = Painter.Alpha;
+        var size = Mathf.RoundToInt(15 * l.Scale);
+        var y = height - (24 * l.Scale);
+        var end = f.VisibleEnd(lookAhead);
+        for (var i = f.NextNote; i < end; i++)
+        {
+            var value = Values[i];
+            var dt = ReplayLaneGhosts.TimeTo(f, i); // 回放中跟着球画在实际按下的时刻
+            if (value == 0 || dt < 0)
+            {
+                continue;
+            }
+
+            var x = judgeX + (float)(dt * speed);
+            var fade = Mathf.Clamp01((x - judgeX - (ValueFadeTo * l.Scale)) / ((ValueFadeFrom - ValueFadeTo) * l.Scale));
+            if (fade <= 0)
+            {
+                continue;
+            }
+
+            Painter.Alpha = alpha * fade;
+            Painter.Text(new Rect(x - (30 * l.Scale), y, 60 * l.Scale, 20 * l.Scale), NoteValues.Text(value), size, SmallText);
+        }
+
+        Painter.Alpha = alpha;
     }
 
     private static void DrawJudgeCircle(OverlayFrame f, OverlayLayout l, Vector2 c)

@@ -506,6 +506,7 @@ internal sealed partial class SettingsWindow
         new Entry("diff", Category.Look, Lang.T("估算难度"), Lang.T("难度 档位 TUF"), s => s.ShowDifficulty, (s, v) => s.ShowDifficulty = v),
         new Entry("realbpm", Category.Look, Lang.T("实际 BPM"), Lang.T("BPM 手速 速度"), s => s.ShowRealBpm, (s, v) => s.ShowRealBpm = v),
         new Entry("chordnum", Category.Look, Lang.T("多押数字"), Lang.T("三押 四押 数字 紫色"), s => s.ShowChordCount, (s, v) => s.ShowChordCount = v),
+        new Entry("notevalue", Category.Look, Lang.T("音符时值"), Lang.T("时值 几分音符 分音符 节奏 间隔 三连音 拍子 太鼓 数字"), s => s.ShowNoteValues, (s, v) => s.ShowNoteValues = v),
         new Entry("scale", Category.Look, Lang.T("面板缩放"), Lang.T("大小 尺寸 缩放 太小 太大"), Value: s => Times(s.UiScale)),
         new Entry("shrink", Category.Look, Lang.T("自适应游戏画幅"), Lang.T("画面 挡住 缩小 画幅"), s => s.ShrinkGameView, (s, v) => s.ShrinkGameView = v),
         new Entry("panelop", Category.Look, Lang.T("面板底色不透明度"), Lang.T("透明 底色 背景 挡住"), Value: s => Percent(s.PanelOpacity)),

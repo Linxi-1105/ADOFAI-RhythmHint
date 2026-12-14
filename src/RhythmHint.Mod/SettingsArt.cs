@@ -32,6 +32,21 @@ internal static class SettingsArt
         (1.2f, new[] { 3 }, 0.45f), (1.8f, new[] { 1 }, 0f), (2.1f, new[] { 2 }, 0f),
     };
 
+    /// <summary>演示谱每个音符到下一个（一轮的最后一个到下一轮的第一个）的时值，太鼓条插图写在音符下方。</summary>
+    private static readonly int[] PatternValues = GapValues();
+
+    private static int[] GapValues()
+    {
+        var values = new int[Pattern.Length];
+        for (var i = 0; i < Pattern.Length; i++)
+        {
+            var next = i + 1 < Pattern.Length ? Pattern[i + 1].Time : Pattern[0].Time + Period;
+            values[i] = NoteValues.Of(next - Pattern[i].Time, Beat);
+        }
+
+        return values;
+    }
+
     private static Color ColorOf(int lanes) => lanes > 2 ? Painter.Purple : lanes > 1 ? Painter.Blue : Painter.Orange;
 
     /// <summary>离这个音符下一次到达还有多久（0 到一轮）。</summary>
@@ -422,7 +437,8 @@ internal static class SettingsArt
     // ---------- 太鼓条、BPM 框 ----------
 
     /// <summary>缩小的太鼓条节奏区（BPM 框以外那一段），画法和 TopBarView 一样：圆球从右往左滚到判定圈，长按带尾巴。</summary>
-    public static void TaikoTrack(Rect r, float s, float speed, bool chordCount)
+    /// <param name="noteValues">音符下方写时值（同 TopBarView；字小到看不清时不写）。</param>
+    public static void TaikoTrack(Rect r, float s, float speed, bool chordCount, bool noteValues)
     {
         if (!Repaint || r.width <= 0 || r.height <= 0)
         {
@@ -434,7 +450,7 @@ internal static class SettingsArt
         GUI.BeginGroup(r);
         try
         {
-            DrawTrack(r.width, r.height, s, speed, Time.unscaledTime, chordCount);
+            DrawTrack(r.width, r.height, s, speed, Time.unscaledTime, chordCount, noteValues);
         }
         finally
         {
@@ -443,7 +459,7 @@ internal static class SettingsArt
         }
     }
 
-    private static void DrawTrack(float w, float h, float s, float speed, float now, bool chordCount)
+    private static void DrawTrack(float w, float h, float s, float speed, float now, bool chordCount, bool noteValues)
     {
         var cy = h / 2;
         var judgeX = 84 * s;
@@ -521,6 +537,42 @@ internal static class SettingsArt
                 BallSkin.ChordCount(new Vector2(x, cy), r, lanes.Length);
             }
         }
+
+        if (noteValues)
+        {
+            TrackValues(order, w, h, s, speed, judgeX);
+        }
+    }
+
+    /// <summary>演示谱音符下方的时值：位置、字号、快到判定圈时淡掉都同 TopBarView；字小于 7 像素时不写。</summary>
+    private static void TrackValues(List<(float Until, int Index)> order, float w, float h, float s, float speed, float judgeX)
+    {
+        var size = Mathf.RoundToInt(15 * s);
+        if (size < 7)
+        {
+            return;
+        }
+
+        var saved = Painter.Alpha;
+        foreach (var (until, index) in order)
+        {
+            var x = judgeX + (until * speed);
+            if (x > w + (40 * s))
+            {
+                break;
+            }
+
+            var fade = Mathf.Clamp01((x - judgeX - (30 * s)) / (40 * s));
+            if (PatternValues[index] == 0 || fade <= 0)
+            {
+                continue;
+            }
+
+            Painter.Alpha = saved * fade;
+            Painter.Text(new Rect(x - (30 * s), h - (24 * s), 60 * s, 20 * s), NoteValues.Text(PatternValues[index]), size, new Color(0.75f, 0.75f, 0.8f));
+        }
+
+        Painter.Alpha = saved;
     }
 
     /// <summary>缩小的 BPM 框（同 TopBarView）：蓝底，右边写 BPM 和剩余时间；字太小时不写。</summary>
@@ -600,7 +652,7 @@ internal static class SettingsArt
                         Fill(new Rect(0, by, r.width, stripH), Painter.PanelColor);
                         var trackX = s.ShowBpm ? panelW * (1 - (boxX / Mathf.Max(1, r.width - panelW))) : 0;
                         var trackW = s.ShowBpm ? r.width - panelW : r.width;
-                        TaikoTrack(new Rect(trackX, by, trackW, stripH), k, 650 * k, s.ShowChordCount);
+                        TaikoTrack(new Rect(trackX, by, trackW, stripH), k, 650 * k, s.ShowChordCount, s.ShowNoteValues);
                     }
 
                     if (s.ShowBpm)

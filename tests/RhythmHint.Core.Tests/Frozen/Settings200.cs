@@ -1,7 +1,7 @@
 // 冻结副本，不能改：v2.0.0 标签里 src/RhythmHint.Core/SettingsFields.cs 的公开字段（XmlSerializer 读写的就是这些），
 // 用来测「以后写出的 Settings.xml，玩家降级回 2.0.0 也能整份读」。写法同 Settings150.cs：只抄字段，枚举抄成 2.0.0 的值，
-// 默认值写成当时的数（自动选键分界 P20、U3 抄成 20、43）。2.0.0 比 1.5.0 多 20 项：对齐屏幕刷新、箭头音符（NoteShape）、音符方向、
-// 判定线位置、回放八项（自动保存、快捷键、每关保留、结算按钮、按键面板、常驻、从哪里开始）、六个一号二号互换、强弱拍、两个旧排法标记。
+// 默认值写成当时的数（自动选键分界 P20、U3 抄成 20、43）。2.0.0 比 1.5.0 多 21 项：对齐屏幕刷新、箭头音符（NoteShape）、音符方向、
+// 太鼓条音符时值（ShowNoteValues，2.0.0 发布前加的，样例同时补上）、判定线位置、回放八项（自动保存、快捷键、每关保留、结算按钮、按键面板、常驻、从哪里开始）、六个一号二号互换、强弱拍、两个旧排法标记。
 using System.Xml.Serialization;
 
 namespace RhythmHint.Core.Tests.Frozen;
@@ -25,7 +25,7 @@ public enum AccentStrength200
     High,
 }
 
-/// <summary>v2.0.0 的 Settings（74 个字段：比 1.5.0 多 20 项）。</summary>
+/// <summary>v2.0.0 的 Settings（75 个字段：比 1.5.0 多 21 项）。</summary>
 [XmlRoot("Settings")]
 public sealed class Settings200
 {
@@ -43,6 +43,7 @@ public sealed class Settings200
     public bool ShowDifficulty = true;
     public bool ShowRealBpm = true;
     public bool ShowChordCount = true;
+    public bool ShowNoteValues = true;
     public bool ShowJudgments = true;
     public bool ShowPerfectJudgments = true;
     public bool LanesOnRight;

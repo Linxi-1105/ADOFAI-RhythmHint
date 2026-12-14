@@ -79,6 +79,12 @@ public sealed partial class Settings
     public bool ShowChordCount = true;
 
     /// <summary>
+    /// 太鼓条上每个音符下方写到下一个音符是几分音符（8、12、16……，<see cref="NoteValues"/>；2026-12-14 玩家看了全节奏提示视频后建议，
+    /// 用户定所有人默认开）。2.0.0 之后新加的字段：老版本读到会跳过，老文件里没有它就是默认值。
+    /// </summary>
+    public bool ShowNoteValues = true;
+
+    /// <summary>
     /// 下落面板判定线上方显示每一下的判定（2026-11-23 用户：多 K 面板上加判定提示，但不能喧宾夺主）：文字和颜色用游戏自己的，
     /// 在按的那条轨道上方出一行小字、很快淡掉。所有人默认开。1.3.x 不认这个字段，不画。
     /// </summary>
@@ -616,6 +622,7 @@ public sealed partial class Settings
         ShowDifficulty = d.ShowDifficulty;
         ShowRealBpm = d.ShowRealBpm;
         ShowChordCount = d.ShowChordCount;
+        ShowNoteValues = d.ShowNoteValues;
         ShowJudgments = d.ShowJudgments;
         ShowPerfectJudgments = d.ShowPerfectJudgments;
         ShrinkGameView = d.ShrinkGameView;

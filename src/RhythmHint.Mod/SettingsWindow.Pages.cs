@@ -88,12 +88,14 @@ internal sealed partial class SettingsWindow
         _ui.EndColumns();
 
         More(Lang.T("面板底色 {0}，音符 {1}", Percent(s.PanelOpacity), Percent(s.NoteOpacity)),
-            new[] { "perfect", "chordnum", "realbpm", "shrink", "panelop", "noteop" }, () =>
+            new[] { "perfect", "chordnum", "notevalue", "realbpm", "shrink", "panelop", "noteop" }, () =>
             {
                 _ui.Point = OverlayPart.Judgments;
                 s.ShowPerfectJudgments = _ui.Switch("perfect", "sparkle", Lang.T("显示完美判定"), Lang.T("关闭时仅显示非完美判定。"), s.ShowPerfectJudgments);
                 _ui.Point = OverlayPart.Taiko;
                 s.ShowChordCount = _ui.Switch("chordnum", "chord", Lang.T("多押数字"), Lang.T("太鼓条上的三押、四押音符中间显示 3、4。"), s.ShowChordCount);
+                s.ShowNoteValues = _ui.Switch("notevalue", "drum", Lang.T("音符时值"),
+                    Lang.T("太鼓条上的音符下方显示与下一个音符的间隔为几分音符，例如 16 表示四分之一拍；间隔为一拍及以上时不显示。"), s.ShowNoteValues);
                 _ui.Point = OverlayPart.Bpm;
                 s.ShowRealBpm = _ui.Switch("realbpm", "gauge", Lang.T("实际 BPM"),
                     Lang.T("在 BPM 数值下方显示实际按键速度，即 60 除以相邻两次按键的间隔秒数；多押按一次计，停顿超过 2 秒时不显示。"), s.ShowRealBpm);

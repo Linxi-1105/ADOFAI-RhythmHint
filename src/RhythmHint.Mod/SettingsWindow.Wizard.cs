@@ -216,6 +216,7 @@ internal sealed partial class SettingsWindow
         target.RoundNotes = s.RoundNotes;
         target.NoteShape = s.NoteShape;
         target.ShowChordCount = s.ShowChordCount;
+        target.ShowNoteValues = s.ShowNoteValues;
         return target;
     }
 
@@ -271,6 +272,23 @@ internal sealed partial class SettingsWindow
         {
             s.ShowLanes = picked != 2;
             s.ShowTaiko = picked != 1;
+        }
+
+        // 音符时值（2026-12-14 用户：向导里也要有、配插图）：太鼓条开着时才问；两张卡片的插图是同一段太鼓条，写与不写数字
+        if (s.ShowTaiko)
+        {
+            _ui.Gap(14);
+            _ui.Point = OverlayPart.Taiko;
+            var values = Options("wvalues", new (string, string?, string, Action<Rect>?, bool)[]
+            {
+                (Lang.T("显示音符时值"), Lang.T("默认"), Lang.T("太鼓条上的音符下方显示与下一个音符的间隔为几分音符，例如 16 表示四分之一拍。"), r => TaikoArt(r, s, 1, true), s.ShowNoteValues),
+                (Lang.T("不显示音符时值"), null, Lang.T("太鼓条上仅显示音符与节拍线。"), r => TaikoArt(r, s, 1, false), !s.ShowNoteValues),
+            }, 88, 0);
+            _ui.Point = OverlayPart.None;
+            if (values >= 0)
+            {
+                s.ShowNoteValues = values == 0;
+            }
         }
     }
 
@@ -393,7 +411,7 @@ internal sealed partial class SettingsWindow
         _ui.Point = OverlayPart.Taiko;
         var taiko = Options("wtaikospeed", Array.ConvertAll(presets, p =>
             ((string, string?, string, Action<Rect>?, bool))(Times(p), p == 1f ? Lang.T("默认") : null, string.Empty,
-                new Action<Rect>(r => TaikoArt(r, s, p)), Mathf.Abs(s.TaikoSpeed - p) < 0.001f)), 40);
+                new Action<Rect>(r => TaikoArt(r, s, p, s.ShowNoteValues)), Mathf.Abs(s.TaikoSpeed - p) < 0.001f)), 40);
         if (taiko >= 0)
         {
             s.TaikoSpeed = presets[taiko];
@@ -404,13 +422,13 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
-    /// <summary>太鼓条速度预设的插图：深色底上一段按这个速度滚动的太鼓条。</summary>
-    private static void TaikoArt(Rect r, Settings s, float speed)
+    /// <summary>太鼓条速度预设、音符时值选项的插图：深色底上一段按这个速度滚动的太鼓条（插图矮于约 64 像素时字太小，不写时值）。</summary>
+    private static void TaikoArt(Rect r, Settings s, float speed, bool noteValues)
     {
         Fill(r, Well, 8);
         var inner = new Rect(r.x + 4, r.y + 2, r.width - 8, r.height - 4);
         var k = inner.height / 128f;
-        SettingsArt.TaikoTrack(inner, k, 650 * k * speed, s.ShowChordCount);
+        SettingsArt.TaikoTrack(inner, k, 650 * k * speed, s.ShowChordCount, noteValues);
     }
 
     private void OffsetStep(Settings s, Overlay overlay)
