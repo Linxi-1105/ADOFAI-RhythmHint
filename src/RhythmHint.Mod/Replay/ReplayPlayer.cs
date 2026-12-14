@@ -634,7 +634,11 @@ internal static class ReplayPlayer
                 // 兜底：不让回放永远卡在「正在跳转」（2026-12-09 用户：经常性卡死）。退出后游戏停在开始前，玩家按任意键可以自己打
                 Main.Mod.Logger.Warning($"回放：跳转 {RestartTimeout} 秒还没完成（游戏状态 {state}，重置{(started ? "已开始" : "未开始")}，"
                     + $"等待计数 {ReplayApi.WaitForStartCount()} / 跳转前 {_waitCount}），退出回放");
+                var before = _waitCount;
                 Stop();
+                // 保护不能跟着 Stop 马上撤：重置还没开始时旧的一局还停在 PlayerControl，随后死掉，死亡画面会对自制关卡 SaveCustom、
+                // 对官方关卡存「继续」进度，把回放这一局写进玩家的记录（2026-12-14 验收）。照原地退出那样护到新一局开局、离开关卡或 10 秒（排队的退出同样走这里）
+                GuardUntilNewRun(before);
                 ReplayHud.Notice(Lang.M("回放未能完成跳转，已退出回放。"));
                 return;
             }
