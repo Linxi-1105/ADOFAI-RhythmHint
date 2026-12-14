@@ -244,6 +244,66 @@ internal static class ReplayApi
         return clip != null && clip.loadState != UnityEngine.AudioDataLoadState.Loading && clip.loadState != UnityEngine.AudioDataLoadState.Failed;
     }
 
+    /// <summary>
+    /// 歌曲音源现在的样子（2026-12-14 用户：看回放时有时没有音乐）：有没有歌、在不在放、全局声音暂停没有、播放位置和按游戏进度它该在的位置，
+    /// 以及写日志用的一行详情。游戏的进度按音频时钟算（不看歌放没放），所以音乐没了回放照样走，只能这样查。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static (bool HasClip, bool Playing, bool ListenerPaused, double Time, double Expected, double Length, string Detail) Music()
+    {
+        var conductor = scrConductor.instance;
+        var song = conductor != null ? conductor.song : null;
+        if (conductor == null || song == null)
+        {
+            return (false, false, UnityEngine.AudioListener.pause, 0, 0, 0, "conductor=null"); // 日志里的详情用英文字段名：只写日志、不给玩家看
+        }
+
+        var clip = song.clip;
+        var expected = ExpectedSongTime(conductor);
+        var detail = (clip == null ? "clip=null" : $"clip={clip.name} length={clip.length:0.##}s loadType={clip.loadType} loadState={clip.loadState}")
+            + $" isPlaying={song.isPlaying} time={song.time:0.###} expected={expected:0.###} pitch={song.pitch:0.###} volume={song.volume:0.##} mute={song.mute}"
+            + $" enabled={song.isActiveAndEnabled} listenerPause={UnityEngine.AudioListener.pause} listenerVolume={UnityEngine.AudioListener.volume:0.##}";
+        return (clip != null, song.isPlaying, UnityEngine.AudioListener.pause, song.time, expected, clip != null ? clip.length : 0, detail);
+    }
+
+    /// <summary>
+    /// 按游戏现在的进度，歌曲音源该放到哪（秒）：和游戏自己核对音画同步的算法一样（scrConductor.DesyncFix：
+    /// 歌曲位置 + 倒计时 = 进度 + 输入偏移 × pitch + 关卡偏移）。
+    /// </summary>
+    private static double ExpectedSongTime(scrConductor conductor) =>
+        conductor.songposition_minusi + (scrConductor.calibration_i * conductor.song.pitch) + conductor.addoffset
+        - (conductor.separateCountdownTime ? conductor.crotchetAtStart * conductor.adjustedCountdownTicks : 0);
+
+    /// <summary>
+    /// 让歌曲从按游戏进度该在的位置接着放（回放里查到音乐没在放、或位置差得多时）。只动音源和全局声音暂停，
+    /// 不动游戏的时间基准（星球、判定、注入的按键都按它走，改了会错开）。返回有没有动。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ResumeMusic()
+    {
+        var conductor = scrConductor.instance;
+        var song = conductor != null ? conductor.song : null;
+        if (conductor == null || song == null || song.clip == null)
+        {
+            return false;
+        }
+
+        UnityEngine.AudioListener.pause = false;
+        var time = ExpectedSongTime(conductor);
+        if (time < 0 || time >= song.clip.length - 0.05)
+        {
+            return false; // 还没到歌开始的地方，或者歌已经放完（关卡比歌长）
+        }
+
+        song.time = (float)time;
+        if (!song.isPlaying)
+        {
+            song.Play();
+        }
+
+        return true;
+    }
+
     /// <summary>换算时间戳要用的四个量：offsetTick、dspTimeSongPosZero、输入偏移（秒）、歌曲 pitch。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static (long Offset, double Zero, double Calibration, double Pitch) Clock()

@@ -213,6 +213,9 @@ internal static class ReplayPlayer
     /// <summary>重开完成后要播到并暂停的歌曲时间（见 <see cref="SeekTo"/>）。</summary>
     private static double? _arrive;
 
+    // 音乐检查（见 CheckMusic）：这一段可以操作、没暂停起过了多久（负数为还没开始算）；这一段查过没有
+    private static float _musicSince = -1f;
+    private static bool _musicChecked;
 
     public static void SetSpeed(float speed)
     {
@@ -381,6 +384,8 @@ internal static class ReplayPlayer
         Ended = false;
         _forcedCount = _forcedChanged = 0;
         _stepTarget = null;
+        _musicSince = -1f;
+        _musicChecked = false;
 
         ReplayRecorder.BeginReplaySegment();
         RestartWatch.Restart();
@@ -434,7 +439,7 @@ internal static class ReplayPlayer
                 ReplayApi.HidePressToStart();
                 var (pitch, drift) = ReplayApi.PitchDrift();
                 Main.Mod.Logger.Log($"回放：重开到可以操作用了 {RestartWatch.ElapsedMilliseconds} 毫秒（含擦黑和预备拍）；{Speed}×，歌曲 pitch {pitch:0.###}，"
-                    + $"砖块时间按 pitch 换算最大偏差 {drift:0.###} 毫秒（打击声按它排，应为 0）");
+                    + $"砖块时间按 pitch 换算最大偏差 {drift:0.###} 毫秒（打击声按它排，应为 0）；音乐 {ReplayApi.Music().Detail}");
                 if (_queued is { } next)
                 {
                     _queued = null;
@@ -455,6 +460,7 @@ internal static class ReplayPlayer
             return;
         }
 
+        CheckMusic(state);
         if (_stepTarget is double stop && state == "PlayerControl" && !ReplayApi.Paused() && ReplayApi.SongPosition() >= stop)
         {
             _stepTarget = null;
@@ -476,6 +482,53 @@ internal static class ReplayPlayer
             // 录制在这里结束（中途退出；或倍速下没死在原处）：停住，显示本局总结
             ReplayApi.TogglePause();
             Finish("end");
+        }
+    }
+
+    /// <summary>
+    /// 音乐检查（2026-12-14 用户：看回放时有时没有音乐）：每次重开、暂停后继续，可以操作又没暂停满 0.8 秒时查一次歌曲音源
+    /// （游戏的进度按音频时钟走，音乐没了回放照样播，所以要自己查）。听不见（没在放、全局声音还停着）时记下详情，
+    /// 从按游戏进度该在的位置接着放；在放但位置错开只记日志（见 MusicCheck.NeedsResume）。
+    /// </summary>
+    private static void CheckMusic(string state)
+    {
+        if (state != "PlayerControl" || ReplayApi.Paused())
+        {
+            _musicSince = -1f;
+            _musicChecked = false; // 暂停后继续时再查一次
+            return;
+        }
+
+        if (_musicChecked)
+        {
+            return;
+        }
+
+        var now = UnityEngine.Time.unscaledTime;
+        if (_musicSince < 0)
+        {
+            _musicSince = now;
+            return;
+        }
+
+        if (now - _musicSince < 0.8f)
+        {
+            return;
+        }
+
+        _musicChecked = true;
+        var music = ReplayApi.Music();
+        var verdict = MusicCheck.Judge(music.HasClip, music.Playing, music.ListenerPaused, music.Time, music.Expected, music.Length);
+        if (verdict is MusicState.Fine or MusicState.NoSong or MusicState.OutOfRange)
+        {
+            return;
+        }
+
+        Main.Mod.Logger.Warning($"回放：音乐不对（{verdict}），歌曲进度 {ReplayApi.SongPosition():0.###} 秒：{music.Detail}");
+        if (MusicCheck.NeedsResume(verdict))
+        {
+            var resumed = ReplayApi.ResumeMusic();
+            Main.Mod.Logger.Log($"回放：{(resumed ? "已从该在的位置接着放音乐" : "没能接着放音乐")}：{ReplayApi.Music().Detail}");
         }
     }
 
