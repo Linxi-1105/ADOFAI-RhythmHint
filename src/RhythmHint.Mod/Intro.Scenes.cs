@@ -283,7 +283,14 @@ internal static partial class Intro
         Alpha = a;
         var top = WinBox.y;
         Logo(new Rect(WinBox.x + 18, top + 16, 16, 14));
-        Say(Lang.T("全节奏提示"), WinBox.x + 40, top + 23, 12, Text, Face.Display, true);
+        var brand = Lang.T("全节奏提示");
+        Say(brand, WinBox.x + 40, top + 23, 12, Text, Face.Display, true);
+        // 名字后面一颗版本号小胶囊，标签页从它后面排起（同真窗口的标题栏；原来标签页起点写死，名字比它宽，压住了「总览」，2026-12-14 截图验收）
+        var version = Main.Mod.Info.Version;
+        var chip = new Rect(WinBox.x + 40 + Measure(brand, 12, Face.Display, true).x + 6, top + 15, Measure(version, 7, Face.Mono).x + 10, 15);
+        Fill(chip, With(Color.white, 0.06f), 7.5f);
+        Say(version, chip.center.x, chip.center.y, 7, Text3, Face.Mono, false, 0);
+        var tabsX = chip.xMax + 12;
         var back = Lang.T("返回游戏");
         var backW = Measure(back, 10).x;
         var backX = WinBox.xMax - 30 - backW;
@@ -294,7 +301,7 @@ internal static partial class Intro
         Say(Ellipsize(Lang.T("搜索设置或问题"), 8, 70), search.x + 16, search.center.y, 8, Text3);
 
         var tabs = Tabs();
-        var room = search.x - 10 - (WinBox.x + 116);
+        var room = search.x - 10 - tabsX;
         var size = 10;
         while (size > 7 && TabsWidth(tabs, size) > room)
         {
@@ -302,7 +309,7 @@ internal static partial class Intro
         }
 
         // 八个标签页（总览上也有，同现在的设置窗口），下划线从总览一路扫到回放（tabF 可以是小数）
-        var x = WinBox.x + 116;
+        var x = tabsX;
         var ux = 0f;
         var uw = 0f;
         var i0 = Mathf.Clamp(Mathf.FloorToInt(tabF), 0, 7);
