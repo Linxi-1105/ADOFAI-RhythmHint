@@ -19,8 +19,11 @@ public class JudgeLineTests
         return dir?.FullName ?? throw new InvalidOperationException("找不到仓库根目录（Directory.Build.props）");
     }
 
+    /// <summary>2.0.0 之前各版的设置样例（2.0.0 起的样例本来就写着判定线位置）。</summary>
     public static TheoryData<string> Samples => new(Directory.GetFiles(Fixtures, "*.xml", SearchOption.AllDirectories)
-        .Select(f => Path.GetRelativePath(Fixtures, f).Replace('\\', '/')).OrderBy(f => f, StringComparer.Ordinal));
+        .Select(f => Path.GetRelativePath(Fixtures, f).Replace('\\', '/'))
+        .Where(f => f.StartsWith("v1.", StringComparison.Ordinal))
+        .OrderBy(f => f, StringComparer.Ordinal));
 
     [Fact]
     public void NewInstallKeepsTheOriginalPosition() => Assert.Equal(0f, new Settings().JudgeLineRaise);

@@ -4,7 +4,7 @@
 
 What changed in each version, newest first.
 
-## Unreleased
+## 2.0.0 · 2026-12-14
 
 - Automatic key selection now defaults to 6K from P20 and 8K from U3. Only the previous default pair (G1 and U6) is migrated. Custom thresholds and manual choices are preserved.
 - Improved estimated difficulty (Experimental) for repeated runs, short bursts and frequent rhythm changes. The badge, replays and automatic key selection use the same tier. Some levels may now use a different key count. Manual choices, custom thresholds and fingering priority still apply.
