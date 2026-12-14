@@ -49,6 +49,11 @@ internal sealed class LibraryLevel
     /// <summary>试听图读过了（不管成没成）。</summary>
     public bool CoverTried { get; set; }
 
+    /// <summary>后台线程读好的试听图文件内容（主线程拿去建贴图后清掉）；正在读时 <see cref="CoverReading"/> 为真。</summary>
+    internal volatile byte[]? CoverBytes;
+
+    internal volatile bool CoverReading;
+
     /// <summary>封面的主色（试听图的平均色，没有试听图时按曲名算一个）。</summary>
     public Color Hue { get; set; }
 }
@@ -286,50 +291,129 @@ internal sealed class LevelLibrary
         return stats;
     }
 
-    /// <summary>读这一关的试听图（主线程；只试一次）。读不出、没有试听图时按曲名给一个颜色。</summary>
+    private const int MaxCovers = 64;
+    private static readonly LinkedList<LibraryLevel> CoverUse = new();   // 有封面贴图的关卡，最近用的在前
+
+    /// <summary>
+    /// 读这一关的试听图（每帧对要显示的那一关调用）：文件在后台线程读，主线程只拿读好的内容建贴图（解码必须在主线程）。
+    /// 封面贴图最多留 <see cref="MaxCovers"/> 张，多了把最久没用的 Destroy 掉（以后再用时重读；颜色留着）。
+    /// 2026-12-14 主会话审查：原来每次选中都在主线程同步读文件、解码，贴图从不释放。
+    /// </summary>
     public static void LoadCover(LibraryLevel level)
     {
-        if (level.CoverTried)
+        if (level.Cover != null)
+        {
+            Touch(level);
+            return;
+        }
+
+        if (level.CoverBytes is { } bytes)
+        {
+            level.CoverBytes = null;
+            Build(level, bytes);
+            return;
+        }
+
+        if (level.CoverTried || level.CoverReading)
         {
             return;
         }
 
-        level.CoverTried = true;
         var image = level.Header.PreviewImage;
         if (image.Length == 0)
+        {
+            level.CoverTried = true;
+            return;
+        }
+
+        level.CoverReading = true;
+        var file = System.IO.Path.Combine(level.Folder, image);
+        Task.Run(() =>
+        {
+            try
+            {
+                if (File.Exists(file) && new FileInfo(file).Length <= 16 << 20)
+                {
+                    level.CoverBytes = File.ReadAllBytes(file);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // 读不了（被占用、没权限、路径不合法）：没有封面，按曲名给颜色
+            }
+            finally
+            {
+                if (level.CoverBytes == null)
+                {
+                    level.CoverTried = true;
+                }
+
+                level.CoverReading = false;
+            }
+        });
+    }
+
+    private static void Build(LibraryLevel level, byte[] bytes)
+    {
+        level.CoverTried = true;
+        var texture = EmbeddedImage.FromBytes(bytes, mipmaps: true, readable: true);
+        if (texture == null)
         {
             return;
         }
 
         try
         {
-            var file = System.IO.Path.Combine(level.Folder, image);
-            if (!File.Exists(file) || new FileInfo(file).Length > 16 << 20)
-            {
-                return;
-            }
-
-            var texture = EmbeddedImage.FromBytes(File.ReadAllBytes(file), mipmaps: true, readable: true);
-            if (texture == null)
-            {
-                return;
-            }
-
-            try
-            {
-                level.Cover = Square(texture);
-                level.Palette = Colors(texture, out var hue);
-                level.Hue = hue;
-            }
-            finally
-            {
-                UnityEngine.Object.Destroy(texture); // 原图只用来裁封面、取颜色，用完就扔
-            }
+            level.Cover = Square(texture);
+            level.Palette = Colors(texture, out var hue);
+            level.Hue = hue;
+            Touch(level);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        finally
         {
-            Main.Mod.Logger.Warning($"手序编辑器：读不了试听图 {image}：{ex.Message}");
+            UnityEngine.Object.Destroy(texture); // 原图只用来裁封面、取颜色，用完就扔
         }
+    }
+
+    /// <summary>记一次「用过」：挪到最前；超过上限时放掉最久没用的封面。</summary>
+    private static void Touch(LibraryLevel level)
+    {
+        if (CoverUse.First?.Value == level)
+        {
+            return;
+        }
+
+        CoverUse.Remove(level);
+        CoverUse.AddFirst(level);
+        while (CoverUse.Count > MaxCovers)
+        {
+            var old = CoverUse.Last!.Value;
+            CoverUse.RemoveLast();
+            if (old.Cover != null)
+            {
+                UnityEngine.Object.Destroy(old.Cover);
+            }
+
+            old.Cover = null;
+            old.CoverTried = false; // 再用到时重读
+        }
+    }
+
+    /// <summary>放掉所有封面贴图（编辑器销毁、关掉 Mod 时）。</summary>
+    public static void ReleaseCovers()
+    {
+        foreach (var level in CoverUse)
+        {
+            if (level.Cover != null)
+            {
+                UnityEngine.Object.Destroy(level.Cover);
+            }
+
+            level.Cover = null;
+            level.CoverTried = false;
+        }
+
+        CoverUse.Clear();
     }
 
     /// <summary>扫哪些文件夹：本地关卡文件夹（Worlds）、创意工坊下载的，以及玩家加的常用文件夹（2026-12-14 用户定）。</summary>
@@ -367,53 +451,82 @@ internal sealed class LevelLibrary
         return steamapps != null ? System.IO.Path.Combine(steamapps, "workshop", "content", SteamAppId) : string.Empty;
     }
 
+    /// <summary>
+    /// 扫关卡（后台线程）：每个根目录下的每个子文件夹是一关；根目录本身就是一个关卡文件夹（常用文件夹加的就是某一关）时直接列这一关。
+    /// 读不了的文件夹（没有权限、正在下载）跳过，不影响别的。去重按关卡文件的完整路径；只有全是数字的文件夹名（创意工坊编号）
+    /// 在本地和创意工坊里各有一份时只列一次（游戏也只列一次）。
+    /// 2026-12-14 主会话审查：原来一个根目录没权限整次扫描就失败；把关卡文件夹本身加为常用时不列；按文件夹名跨根目录去重会漏掉同名的不同关卡。
+    /// </summary>
     private static List<LibraryLevel> Scan(List<string> roots, Dictionary<string, LibraryLevel> known)
     {
         var result = new List<LibraryLevel>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
         {
-            if (!Directory.Exists(root))
+            string[] dirs;
+            try
             {
-                continue;
+                if (!Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                if (Directory.GetFiles(root, "*.adofai", SearchOption.TopDirectoryOnly).Length > 0)
+                {
+                    Add(root);
+                    continue;
+                }
+
+                dirs = Directory.GetDirectories(root);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                continue; // 这个根目录读不了：跳过，别的照常列
             }
 
-            foreach (var dir in Directory.GetDirectories(root))
+            foreach (var dir in dirs)
             {
-                if (!seen.Add(System.IO.Path.GetFileName(dir)))
+                var name = System.IO.Path.GetFileName(dir);
+                if (name.Length > 0 && name.All(char.IsDigit) && !ids.Add(name))
                 {
                     continue; // 本地和创意工坊同一个编号：游戏只列一次
                 }
 
-                try
-                {
-                    var file = LevelHeader.LevelFile(Directory.GetFiles(dir, "*.adofai", SearchOption.AllDirectories));
-                    if (file == null)
-                    {
-                        continue;
-                    }
-
-                    var modified = File.GetLastWriteTimeUtc(file);
-                    if (known.TryGetValue(file, out var old) && old.Modified == modified)
-                    {
-                        result.Add(old);
-                        continue;
-                    }
-
-                    var header = LevelHeader.Parse(File.ReadAllText(file));
-                    if (header != null)
-                    {
-                        result.Add(new LibraryLevel(file, header, modified));
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 这一个文件夹读不了（正在下载、被占用）：跳过，下次打开曲库再试
-                }
+                Add(dir);
             }
         }
 
         return result;
+
+        void Add(string dir)
+        {
+            try
+            {
+                var file = LevelHeader.LevelFile(Directory.GetFiles(dir, "*.adofai", SearchOption.AllDirectories));
+                if (file == null || !files.Add(file))
+                {
+                    return;
+                }
+
+                var modified = File.GetLastWriteTimeUtc(file);
+                if (known.TryGetValue(file, out var old) && old.Modified == modified)
+                {
+                    result.Add(old);
+                    return;
+                }
+
+                var header = LevelHeader.Parse(File.ReadAllText(file));
+                if (header != null)
+                {
+                    result.Add(new LibraryLevel(file, header, modified));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 这一个文件夹读不了（正在下载、被占用）：跳过，下次打开曲库再试
+            }
+        }
     }
 
     /// <summary>

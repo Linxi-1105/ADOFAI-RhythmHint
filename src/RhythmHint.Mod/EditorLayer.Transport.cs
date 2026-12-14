@@ -101,7 +101,7 @@ internal sealed partial class EditorLayer
                 }
             }
 
-            foreach (var i in doc.ReviewList())
+            foreach (var i in Reviews(s))
             {
                 Circle(new Vector2(X(doc.Notes[i].HintTime), r.y + 3), 3, Warn);
             }
