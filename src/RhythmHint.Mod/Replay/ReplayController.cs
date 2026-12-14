@@ -353,9 +353,10 @@ internal sealed class ReplayController : MonoBehaviour
         // 在关卡里或关卡编辑器里（编辑中也算）：只找这一关的
         if (State.Length > 0 || ReplayApi.InLevelEditor())
         {
-            var level = ReplayApi.Level().Path;
+            var (path, hash, _) = ReplayApi.Level();
             var died = State is "Fail" or "Fail2"; // 死亡画面（编辑器里试玩死后也停在 Fail2）
-            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), died, fromWindow: false);
+            // 还没保存过的新关卡（路径为空）回放库里没有它的，Saved 返回 null
+            Begin(ReplayRecorder.Last is { } last && SameLevel(last, path, hash) ? last : Saved(path), Lang.M("这一关尚无可回放的记录。"), died, fromWindow: false);
         }
         else
         {
@@ -426,7 +427,7 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         // 就在这一关里（关卡编辑器里编辑中也算：在编辑器里选中起点的砖开始试玩，不换场景）
-        if ((State.Length > 0 || ReplayApi.InLevelEditor()) && SameLevel(recording.LevelPath, ReplayApi.Level().Path))
+        if ((State.Length > 0 || ReplayApi.InLevelEditor()) && IsHere(recording))
         {
             if (!ReplayApi.AsyncInputActive())
             {
@@ -506,7 +507,7 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        if (ReplayPlayer.Active || !ReplayApi.InCustomGame() || !SameLevel(ReplayApi.Level().Path, recording.LevelPath) || !ReplayApi.LevelReady()
+        if (ReplayPlayer.Active || !ReplayApi.InCustomGame() || !IsHere(recording) || !ReplayApi.LevelReady()
             || ReplayApi.State() is not ("Start" or "Countdown" or "Checkpoint" or "PlayerControl"))
         {
             return; // 还在擦黑、换场景，或还停在原来那一关
@@ -540,7 +541,22 @@ internal sealed class ReplayController : MonoBehaviour
         }
     }
 
-    private static bool SameLevel(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// 这一局录的是不是 path、hash 这一关。都有关卡文件时比路径（不分大小写）。关卡编辑器里还没保存过的新关卡路径是空串，
+    /// 两边都没有路径时比游戏的关卡标识（LevelData.Hash，由作者、曲师、曲名算出），标识也是空的就不算同一关：
+    /// 原来只比路径，SameLevel("", "") 为真，未保存的新关卡互相串回放（2026-12-14 验收）。作者、曲师、曲名都一样的两个未保存关卡仍认作同一关。
+    /// </summary>
+    private static bool SameLevel(Core.ReplayRecording recording, string path, string hash) =>
+        recording.LevelPath.Length > 0 || path.Length > 0
+            ? string.Equals(recording.LevelPath, path, StringComparison.OrdinalIgnoreCase)
+            : hash.Length > 0 && string.Equals(recording.LevelHash, hash, StringComparison.Ordinal);
+
+    /// <summary>这一局录的就是现在所在的这一关（调用前确认在关卡里或关卡编辑器里，见 <see cref="SameLevel"/>）。</summary>
+    private static bool IsHere(Core.ReplayRecording recording)
+    {
+        var (path, hash, _) = ReplayApi.Level();
+        return SameLevel(recording, path, hash);
+    }
 
     /// <summary>回放库里这一关最近一局（level 为 null 时是所有关卡里最近一局）；读不了时记日志、当作没有。</summary>
     private static Core.ReplayRecording? Saved(string? level)

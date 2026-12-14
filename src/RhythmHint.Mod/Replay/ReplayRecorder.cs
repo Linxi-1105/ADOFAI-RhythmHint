@@ -251,6 +251,13 @@ internal static class ReplayRecorder
             return false;
         }
 
+        if (recording.LevelPath.Length == 0)
+        {
+            // 同 Finish：还没保存过的新关卡没有文件路径，存了也找不回这一关（回放库按关卡文件分组、换关时按路径载入）
+            Main.Mod.Logger.Warning("回放：这一局所在的关卡还没有保存过，不能存进回放库（先在关卡编辑器里保存关卡，之后录的局才能保存）");
+            return false;
+        }
+
         var folder = ReplayFolder;
         var path = Path.Combine(folder, ReplayLibrary.FileName(recording));
         try

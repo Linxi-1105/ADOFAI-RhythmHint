@@ -13,7 +13,13 @@ public sealed class ReplayLibraryTests : IDisposable
 
     public ReplayLibraryTests() => Directory.CreateDirectory(_folder);
 
-    public void Dispose() => Directory.Delete(_folder, true);
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, true); // 有的测试自己删掉了文件夹
+        }
+    }
 
     private static ReplayRecording Recording(string title, string level, DateTime at, string result = "died") => new()
     {
@@ -235,6 +241,18 @@ public sealed class ReplayLibraryTests : IDisposable
 
     [Fact]
     public void MissingFolderIsEmpty() => Assert.Empty(ReplayLibrary.List(Path.Combine(_folder, "none")));
+
+    [Fact]
+    public void AnEmptyLevelPathMatchesNoRun()
+    {
+        // 关卡编辑器里还没保存过的新关卡路径是空串：原来 List(…, "") 会找出别的未保存关卡存下的回放，F7 播错关卡（2026-12-14 验收）
+        Save(Recording("A", string.Empty, new DateTime(2026, 12, 9, 10, 0, 0)));
+        Save(Recording("B", "b", new DateTime(2026, 12, 9, 11, 0, 0)));
+
+        Assert.Empty(ReplayLibrary.List(_folder, levelPath: string.Empty));
+        Assert.Null(ReplayLibrary.Latest(_folder, string.Empty));
+        Assert.Equal(2, ReplayLibrary.List(_folder).Count); // 不按关卡筛时照样列出
+    }
 
     [Fact]
     public void LoadRoundTripsKeysAndHits()

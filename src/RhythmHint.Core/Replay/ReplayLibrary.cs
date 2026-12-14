@@ -112,10 +112,11 @@ public static class ReplayLibrary
     /// <summary>
     /// 最近的几局，新的在前。levelPath 给了时只列这一关的（按关卡文件路径比，不分大小写）。
     /// 读不了的文件（不是回放、更新的版本写的、正在写）跳过；文件夹不存在时是空列表。
+    /// levelPath 是空串（关卡编辑器里还没保存过的新关卡）时是空列表：没有路径就认不出是哪一关，回放库里不会有它的回放。
     /// </summary>
     public static IReadOnlyList<ReplaySummary> List(string folder, int limit = 50, string? levelPath = null)
     {
-        if (!Directory.Exists(folder))
+        if (levelPath is { Length: 0 } || !Directory.Exists(folder))
         {
             return Array.Empty<ReplaySummary>();
         }

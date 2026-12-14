@@ -735,8 +735,10 @@ internal static class ReplayApi
         var level = ADOBase.customLevel;
         var data = level.levelData;
         var path = level.levelPath ?? string.Empty;
+        // 关卡标识（LevelData.Hash）由作者、曲师、曲名算出，三样都没填时游戏每取一次都往日志写一条错误、返回 null：这时直接当作没有
+        var hash = string.IsNullOrEmpty(data.author) && string.IsNullOrEmpty(data.artist) && string.IsNullOrEmpty(data.song) ? string.Empty : data.Hash ?? string.Empty;
         // 曲名、曲师都没填时用歌曲文件名（见 LevelTitle，2026-12-14 用户：编辑器里做到一半的关卡回放没有名字）
-        return (path, data.Hash ?? string.Empty, Core.ReplayRecording.JoinTitle(data.artist, Core.LevelTitle.SongOrFiles(data.song, data.artist, data.songFilename, path)));
+        return (path, hash, Core.ReplayRecording.JoinTitle(data.artist, Core.LevelTitle.SongOrFiles(data.song, data.artist, data.songFilename, path)));
     }
 
     /// <summary>一局结束时：歌曲时间、这一关几块砖、游戏算的准确率（0–1）、最后一块砖的时间（进度条总长）。</summary>
