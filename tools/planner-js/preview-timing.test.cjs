@@ -6,7 +6,6 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const importer = require('./adofai-import.js');
-const planner = require('./note-planner.js');
 
 const repo = path.resolve(__dirname, '../..');
 const dotnet = process.env.DOTNET_HOST_PATH || 'dotnet';
@@ -51,8 +50,8 @@ function assertHits(rows, hits, scale, step, label) {
     else near(angle, hit.angle, .001, where + ' angle');
   });
 }
-// session.js notes: [tileIndex, lastTileIndex, [[lane, hold], ...]]. Offline charts have no holds, so holds are exactly 0.
-const noteRows = notes => notes.map(n => [n.tileIndex, n.lastTileIndex, n.lanes.map(l => [l.lane, l.holdSeconds])]);
+// session.js notes: [tileIndex, lastTileIndex, [[lane, hold], ...]].
+const moments = plan => plan.map(([first, last, lanes]) => [first, last, lanes.length]);
 
 function readLabChart(text) {
   const directory = path.join(repo, 'tools');
@@ -67,7 +66,7 @@ function readLabChart(text) {
   return context.parseAdofai(text);
 }
 
-test('Preview CLI and both browser entry points agree on synthetic timing, angles and full plans', { skip: !hasSdk && 'Requires .NET 10; set DOTNET_HOST_PATH or add dotnet to PATH', timeout: 180000 }, async t => {
+test('Preview CLI and both browser entry points agree on synthetic timing and angles', { skip: !hasSdk && 'Requires .NET 10; set DOTNET_HOST_PATH or add dotnet to PATH', timeout: 180000 }, async t => {
   const prefix = path.join(os.tmpdir(), 'rhythmhint-preview-parity-');
   const directory = fs.mkdtempSync(prefix);
   t.after(() => {
@@ -102,12 +101,15 @@ test('Preview CLI and both browser entry points agree on synthetic timing, angle
       const { hits } = importer.parseTiming(text);
       assertHits(session.fingering.hits, hits, 1, 1e-6, 'session hits');
       assertHits(exported.tiles, hits, 1000, .1, 'lab export tiles');
-      assert.deepEqual(session.fingering.notes, noteRows(planner.plan(hits)), 'default plan');
-      assert.deepEqual(session.references.standard, session.fingering.notes, 'standard timed groups');
-      assert.deepEqual(Object.keys(session.references).sort(), ['accentHigh', 'accentRegular', 'standard']);
-      const moments = plan => plan.map(([first, last, lanes]) => [first, last, lanes.length]);
+      // 默认排法是 C# 的时间分组（2026-12-13 合并 PR #3）。note-planner.js 只留给试验台作旧标准排法的历史对照，
+      // 不再和 Preview 逐音比；这里只核对 Preview 写出的手序按顺序覆盖 JS 读出的每一下、不漏不重。
+      const covered = session.fingering.notes.flatMap(([first, last]) =>
+        hits.filter(hit => hit.tileIndex >= first && hit.tileIndex <= last).map(hit => hit.tileIndex));
+      assert.deepEqual(covered, hits.map(hit => hit.tileIndex), 'default plan covers every hit once, in order');
+      // 不再另写「标准」参考（902ef6e）：不带强弱拍的那一份就是手序本身
+      assert.deepEqual(Object.keys(session.references).sort(), ['accentHigh', 'accentRegular']);
       for (const variant of [session.references.accentRegular, session.references.accentHigh])
-        assert.deepEqual(moments(variant), moments(session.references.standard), 'same grouping for every intensity');
+        assert.deepEqual(moments(variant), moments(session.fingering.notes), 'same grouping for every intensity');
       const lab = readLabChart(text);
       const labHits = Array.from(lab.tiles, ({ i, t, hold, ang }) => ({
         tileIndex: i, time: t, holdSeconds: hold, ...(Number.isNaN(ang) ? {} : { angle: ang }),
@@ -193,19 +195,22 @@ test('Preview CLI and both browser entry points agree on synthetic timing, angle
       assert.equal(fs.readFileSync(reference, 'utf8'), 'reference must remain intact');
     }
   });
-  await t.test('4K CLI strengths match the corresponding reference without changing other layouts', () => {
+  await t.test('4K CLI strengths pick the matching time-group plan without changing the references', () => {
     const angleData = Array.from({ length: 13 }, (_, i) => (i % 4) * 90);
     const text = JSON.stringify({ settings: { bpm: 180 }, angleData, actions: [] });
-    for (const [mode, id] of [['off', 'standard'], ['regular', 'accentRegular'], ['high', 'accentHigh']]) {
+    const lanes = plan => plan.map(n => n[2][0][0]);
+    const expected = { off: angleData.map(() => 2), regular: angleData.map(() => 2), high: angleData.map((_, i) => i % 2 ? 1 : 2) };
+    for (const [mode, id] of [['off', null], ['regular', 'accentRegular'], ['high', 'accentHigh']]) {
       const result = run(text, 'accent-' + mode, ['--accent', mode]);
       assert.equal(result.status, 0, result.stdout + result.stderr);
       const { session } = result.read();
-      const lanes = plan => plan.map(n => n[2][0][0]);
-      assert.deepEqual(lanes(session.references.standard), angleData.map(() => 2));
-      assert.deepEqual(lanes(session.references.accentRegular), angleData.map(() => 2));
-      assert.deepEqual(lanes(session.references.accentHigh), angleData.map((_, i) => i % 2 ? 1 : 2));
-      assert.deepEqual(session.fingering.notes, session.references[id]);
-      for (const variant of session.variants) assert.deepEqual(Object.keys(variant.references), ['standard']);
+      assert.deepEqual(lanes(session.fingering.notes), expected[mode], mode + ' plan');
+      assert.deepEqual(lanes(session.references.accentRegular), expected.regular);
+      assert.deepEqual(lanes(session.references.accentHigh), expected.high);
+      if (id) assert.deepEqual(session.fingering.notes, session.references[id]);
+      assert.deepEqual(Object.keys(session.references).sort(), ['accentHigh', 'accentRegular']);
+      // 强弱拍只有 4K 有，6K、8K 不带参考
+      for (const variant of session.variants) assert.deepEqual(Object.keys(variant.references), []);
     }
     const retired = run(text, 'retired', ['--alternate']);
     assert.equal(retired.status, 2);

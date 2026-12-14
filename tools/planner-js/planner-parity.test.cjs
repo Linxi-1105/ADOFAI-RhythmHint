@@ -11,7 +11,15 @@ const normalize = value => JSON.parse(JSON.stringify(value));
 const comparable = notes => notes.map(({ tileIndex, lastTileIndex, time, lanes }) => ({ tileIndex, lastTileIndex, time, lanes }));
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 180000, windowsHide: true });
-  assert.equal(result.status, 0, `${command} failed. Install Python or set PYTHON.\n${result.error || ''}\n${result.stdout}\n${result.stderr}`);
+  assert.equal(result.status, 0, `${command} failed. Install Python 3 or set PYTHON.\n${result.error || ''}\n${result.stdout}\n${result.stderr}`);
+}
+// PYTHON 优先；没设时依次试 python、python3、py，用第一个能跑 Python 3 的。Windows 只装了 Python 安装管理器时
+// python 是应用商店的占位程序（提示去商店安装、非 0 退出），只有 py 能用；macOS、Linux 常常只有 python3。
+function python() {
+  if (process.env.PYTHON) return process.env.PYTHON;
+  const works = command => spawnSync(command, ['-c', 'import sys; sys.exit(sys.version_info < (3,))'],
+    { encoding: 'utf8', timeout: 30000, windowsHide: true }).status === 0;
+  return ['python', 'python3', 'py'].find(works) ?? 'python';
 }
 function layoutContext(html, planner) {
   // Extract whole top-level functions by the next top-level closing brace. Nested
@@ -67,7 +75,7 @@ test('archived C# results (ce74f17), standalone browser planner and legacy layou
     // A portable output outside the repository must contain the same shared planner.
     const source = path.join(temporary, 'input.json'), portable = path.join(temporary, 'lab.html');
     fs.writeFileSync(source, JSON.stringify({ name: '</script> synthetic', tiles: [], beats: [] }));
-    run(process.env.PYTHON || 'python', [path.join(root, 'tools/build-layout-lab.py'), portable, 'synthetic=' + source]);
+    run(python(), [path.join(root, 'tools/build-layout-lab.py'), portable, 'synthetic=' + source]);
     const packed = fs.readFileSync(portable, 'utf8');
     assert.ok(!packed.includes('src="planner-js/note-planner.js"'));
     const shared = packed.match(/<script>\s*(\/\* Shared browser port[^]*?)<\/script>/);
