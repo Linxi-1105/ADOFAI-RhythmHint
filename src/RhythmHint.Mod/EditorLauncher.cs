@@ -173,7 +173,7 @@ internal static class EditorLauncher
     }
 
     /// <summary>让轨道和镜头动起来的关卡事件（轨道预览按时间重放）；读不出来为 null，预览就是静止的轨道。</summary>
-    private static JObject? ReadEffects(LevelState level)
+    internal static JObject? ReadEffects(LevelState level)
     {
         var data = GameReader.LevelData();
         if (data == null)

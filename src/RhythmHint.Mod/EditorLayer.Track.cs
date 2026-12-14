@@ -1,134 +1,162 @@
 using System;
 using System.Collections.Generic;
-using RhythmHint.Core;
 using UnityEngine;
 using static RhythmHint.WindowSkin;
 
 namespace RhythmHint;
 
 /// <summary>
-/// 轨道预览（示意页 v2 右栏；2026-12-14 用户：「这个手序编辑器界面目前不能实时看到谱面」「尽量把游戏的原生轨道给做进去」）：
-/// 优先画游戏自己画的这一关（<see cref="TrackCamera"/>，砖块贴图、颜色、装饰都是游戏的样子），上面再点上音符颜色、选中的砖和星球；
-/// 读不到游戏画面时退回下面这种自己画的方块。
-/// 这一关的砖按游戏排好的位置画出来（<see cref="EditSession.Floors"/>），红星球停在选中的音符那块砖上，播放时跟着播放头在两块砖之间走，
-/// 蓝星球在下一块要按的砖上；有音符的砖点上音符的颜色（单押橙、双押蓝、三押及以上紫），选中的那块描白边。镜头缓缓跟过去。
-/// 砖块的移动、旋转这类事件不重放：画的是游戏载入关卡时排好的位置。
+/// 轨道预览（示意页 v2 右栏）。2026-12-14 用户：「轨道预览做的也太垃圾了……自己写一套，不要用游戏原生的，因为游戏原生的没法倒退……
+/// 做的跟游戏越像越好……利用上所有能用的资源」。
+/// 画法见 <see cref="TrackRenderer"/>：游戏的砖块网格、材质（轨道样式、图标）和星球贴图，位置、颜色、出现消失全按时间算，往前往后拖、播放、跳转都对得上；
+/// 镜头只跟着星球（2026-11-18 用户定，谱面自带的镜头不用），选中音符时停在那块砖，播放时跟着走；滚轮缩放。
+/// 读不到游戏的砖块样子（游戏接口变了、换了关卡）时退回自己画的方块和圆形星球，照样按时间动。
+/// 渲染在 Update 里做（<see cref="TickTrack"/>，用上一次重画时记下的镜头、大小、时刻），界面上只贴图。
 /// </summary>
 internal sealed partial class EditorLayer
 {
-    private const float TrackSpacing = 38;          // 相邻两块砖在预览里隔多少像素
+    private const float TrackTilesTall = 7;     // 默认缩放下预览高几个砖距
 
-    private static readonly Color TileColor = new(0.93f, 0.89f, 0.81f);
-
-    private Vector2 _trackCamera;
+    private TrackRenderer? _track;
+    private Vector2 _trackCamera = new(float.NaN, float.NaN);
+    private float _trackZoom = 1;
     private EditSession? _trackFor;
-    private int[] _tileNote = Array.Empty<int>();   // 砖号 → 音符序号（没有音符为 -1）
-    private EditTab? _tileNoteFor;
+    private double _trackOffset;          // 音符时间减砖块进入时间（同一个时钟时为 0）
 
-    // 游戏画面（TrackCamera）：卡片这一帧画在哪、每单位世界坐标多少像素；上一次渲染的位置和时间
-    private readonly TrackCamera _trackGame = new();
-    private Rect _trackInner;
-    private float _trackScale = 1;
-    private int _trackFrame = -10;
-    private Vector2 _trackRenderedAt = new(float.NaN, float.NaN);
-    private Vector2Int _trackRenderedSize;
-    private float _trackRenderedTime = -10;
-    private bool _trackRendered;
+    // 上一次重画时记下的：下一帧在 Update 里照它渲染
+    private TrackScene? _trackScene;
+    private double _trackT;
+    private Vector2Int _trackSize;
+    private float _trackView;
+    private int _trackAsked = -10;        // 记下时的帧号：界面不画预览时不渲染
+    private double _trackDoneT = double.NaN;
+    private Vector2 _trackDoneAt;
+    private Vector2Int _trackDoneSize;
+    private float _trackDoneView;
 
     private void TrackPreview(EditSession s, Rect r)
     {
         Card(r);
         Label(new Rect(r.x + 22, r.y + 14, r.width - 44, 20), Lang.T("轨道预览"), 13, Text3);
-        var floors = s.Floors;
         var inner = new Rect(r.x + 10, r.y + 40, r.width - 20, r.height - 50);
-        if (floors.Count < 2 || s.Snapshot.Hits.Count == 0)
+        var scene = s.Track;
+        if (scene == null || s.Snapshot.Hits.Count == 0)
         {
             Label(inner, Lang.T("未读取到砖块位置。"), 13, Text3, anchor: TextAnchor.MiddleCenter);
             return;
         }
 
-        var (from, to, frac) = TrackPosition(s);
-        var at = Vector2.Lerp(floors[from], floors[to], frac);
-        if (_trackFor != s || Motion.Reduced)
+        if (_trackFor != s)
         {
             _trackFor = s;
-            _trackCamera = at;
+            _trackOffset = Offset(s, scene);
+            _trackDoneT = double.NaN;
+            _trackCamera = new Vector2(float.NaN, float.NaN);
+        }
+
+        // 预览的时刻：播放时跟着播放头，没播放时停在选中的音符，都没有时按判定线
+        var t = (_player.Playing || s.Tab.Single == null ? s.ViewTime : s.Tab.Single.HintTime) - _trackOffset;
+        TrackRenderer.Planets(scene, t, out var red, out var blue);
+        var pivot = TrackRenderer.Locate(scene.Time, t) % 2 == 0 ? red : blue;
+        if (Motion.Reduced || float.IsNaN(_trackCamera.x) || (_trackCamera - pivot).sqrMagnitude > scene.Step * scene.Step * 400)
+        {
+            _trackCamera = pivot; // 第一次、精简动效、跳得很远：直接到位
         }
         else if (Event.current.type == EventType.Repaint)
         {
             // 一帧里 OnGUI 会跑好几遍（布局、重画），只在重画时往前追，速度才和帧率无关
-            _trackCamera = Vector2.Lerp(_trackCamera, at, 1 - Mathf.Exp(-8 * Time.unscaledDeltaTime));
+            _trackCamera = Vector2.Lerp(_trackCamera, pivot, 1 - Mathf.Exp(-10 * Time.unscaledDeltaTime));
         }
 
-        var k = TrackSpacing / Mathf.Max(0.05f, s.FloorStep);
-        var c = new Vector2(inner.width / 2, inner.height / 2);
-        _trackInner = inner;
-        _trackScale = k;
-        _trackFrame = Time.frameCount;
-        var native = _trackRendered && _trackGame.Texture != null && !_trackGame.Broken;
-        Vector2 P(Vector2 w) => new(c.x + ((w.x - _trackCamera.x) * k), c.y - ((w.y - _trackCamera.y) * k));
-        bool Inside(Vector2 p) => p.x > -24 && p.x < inner.width + 24 && p.y > -24 && p.y < inner.height + 24;
-
-        var tileNote = TileNotes(s);
-        var selectedTile = s.Tab.Single?.Tile ?? -1;
-        var first = Math.Max(0, from - 60);
-        var last = Math.Min(floors.Count - 1, from + 90);
-        var size = TrackSpacing * 0.62f;
-        if (native)
+        // 滚轮缩放（0.4–3 倍）
+        var e = Event.current;
+        if (e.type == EventType.ScrollWheel && _ui.Interactive && inner.Contains(e.mousePosition))
         {
-            // 游戏自己画的这一关（见 TrackCamera），上面再画选中的那块砖、音符的颜色和星球
-            GUI.DrawTexture(inner, _trackGame.Texture, ScaleMode.StretchToFill, false, 0, Fade(Color.white), 0, 12);
+            _trackZoom = Mathf.Clamp(_trackZoom * Mathf.Exp(e.delta.y * 0.06f), 0.4f, 3f);
+            e.Use();
         }
 
+        var view = scene.Step * TrackTilesTall * _trackZoom;
+        if (e.type == EventType.Repaint)
+        {
+            var screen = GUIUtility.GUIToScreenRect(inner);
+            _trackScene = scene;
+            _trackT = t;
+            _trackSize = new Vector2Int(Mathf.RoundToInt(screen.width), Mathf.RoundToInt(screen.height));
+            _trackView = view;
+            _trackAsked = Time.frameCount;
+        }
+
+        var k = inner.height / view; // 每世界单位多少界面像素
+        var c = inner.center;
+        Vector2 P(Vector2 w) => new(c.x + ((w.x - _trackCamera.x) * k), c.y - ((w.y - _trackCamera.y) * k));
+        if (_track is { Broken: false, Texture: { } tex } && scene.Alive && !double.IsNaN(_trackDoneT))
+        {
+            // 贴图是上一帧按 _trackDoneAt 画的；镜头这一帧又挪了一点时把贴图跟着挪，不抖
+            var shift = (_trackDoneAt - _trackCamera) * k;
+            GUI.BeginGroup(inner);
+            GUI.DrawTexture(new Rect(shift.x, -shift.y, inner.width, inner.height), tex, ScaleMode.StretchToFill, false, 0, Fade(Color.white), 0, 0);
+            GUI.EndGroup();
+        }
+        else
+        {
+            Fallback(scene, inner, t, P, red, blue, k);
+        }
+
+        // 选中的音符所在的砖：一圈白边
+        if (s.Tab.Single is { } note && note.Tile >= 0 && note.Tile < scene.Count)
+        {
+            var (x, y) = scene.Motion.TileAt(note.Tile, t);
+            var at = P(new Vector2((float)x, (float)y));
+            var size = scene.Step * k * 0.9f;
+            if (inner.Contains(at))
+            {
+                Stroke(new Rect(at.x - (size / 2), at.y - (size / 2), size, size), With(Color.white, 0.85f), 2, size / 2);
+            }
+        }
+
+        Stroke(inner, With(Color.white, 0.06f), 1, 12);
+    }
+
+    /// <summary>自己画的样子（读不到游戏的砖块样子时）：砖是圆角方块，颜色、移动、出现消失照样按时间算；星球是两个圆。</summary>
+    private void Fallback(TrackScene scene, Rect inner, double t, Func<Vector2, Vector2> place, Vector2 red, Vector2 blue, float k)
+    {
+        Fill(inner, new Color(scene.Background.r, scene.Background.g, scene.Background.b, 1), 12);
         GUI.BeginGroup(inner);
         try
         {
-            if (native)
+            var size = scene.Step * k * 0.62f;
+            var origin = inner.position;
+            var from = Math.Max(0, TrackRenderer.Locate(scene.Time, t) - 80);
+            var to = Math.Min(scene.Count - 1, from + 200);
+            for (var i = to; i >= from; i--)
             {
-                NativeOverlay(s, P, Inside, from, to, at, first, last, tileNote, selectedTile);
-                return;
-            }
-
-            // 先画砖和砖之间的连接，再画砖：看起来是一条连着的路
-            for (var i = first; i < last; i++)
-            {
-                var a = P(floors[i]);
-                var b = P(floors[i + 1]);
-                if (Inside(a) || Inside(b))
-                {
-                    var m = (a + b) / 2;
-                    Fill(new Rect(m.x - (size * 0.36f), m.y - (size * 0.36f), size * 0.72f, size * 0.72f), With(TileColor, i < from ? 0.18f : 0.55f), 4);
-                }
-            }
-
-            for (var i = first; i <= last; i++)
-            {
-                var p = P(floors[i]);
-                if (!Inside(p))
+                var st = scene.Motion.State(i, t);
+                var rv = scene.Motion.Reveal(i, t);
+                var a = (float)(st.Alpha * rv.Alpha);
+                if (a <= 0.01f)
                 {
                     continue;
                 }
 
-                var past = i < from;
-                Fill(new Rect(p.x - (size / 2), p.y - (size / 2), size, size), With(TileColor, past ? 0.25f : 0.85f), 6);
-                var note = i < tileNote.Length ? tileNote[i] : -1;
-                if (note >= 0)
+                var b = scene.Base[i];
+                var p = place(new Vector2(b.x + (float)(st.Dx + rv.Dx), b.y + (float)(st.Dy + rv.Dy))) - origin;
+                if (p.x < -size || p.y < -size || p.x > inner.width + size || p.y > inner.height + size)
                 {
-                    Circle(p, 5, With(NoteColor(s.Doc.Notes[note]), past ? 0.4f : 1));
+                    continue;
                 }
 
-                if (i == selectedTile)
-                {
-                    Stroke(new Rect(p.x - (size / 2) - 3, p.y - (size / 2) - 3, size + 6, size + 6), Color.white, 2, 8);
-                }
+                var col = scene.Paint.ColorAt(i, t);
+                var side = size * (float)(Math.Abs(st.Sx) * rv.Scale);
+                Fill(new Rect(p.x - (side / 2), p.y - (side / 2), side, side), new Color(col.R, col.G, col.B, a * col.A), side * 0.2f);
             }
 
-            // 星球：红的在当前位置，蓝的在下一块要按的砖
-            var red = P(at);
-            var blue = P(floors[to]);
-            Glow(new Rect(red.x - 26, red.y - 26, 52, 52), With(Danger, 0.45f));
-            Circle(red, 9, Danger);
-            Circle(blue, 8, Blue);
+            var pr = place(red) - origin;
+            var pb = place(blue) - origin;
+            Glow(new Rect(pr.x - 26, pr.y - 26, 52, 52), With(scene.Red.Color, 0.45f));
+            Circle(pr, Mathf.Max(5, scene.Red.Size * k / 2), scene.Red.Color);
+            Glow(new Rect(pb.x - 26, pb.y - 26, 52, 52), With(scene.Blue.Color, 0.45f));
+            Circle(pb, Mathf.Max(5, scene.Blue.Size * k / 2), scene.Blue.Color);
         }
         finally
         {
@@ -136,149 +164,70 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>游戏画面上面画的：有音符的砖点上音符的颜色、选中的砖描白边、两颗星球（游戏的星球渲染时藏起来了）。</summary>
-    private void NativeOverlay(EditSession s, Func<Vector2, Vector2> place, Func<Vector2, bool> inside, int from, int to, Vector2 at, int first, int last, int[] tileNote,
-        int selectedTile)
-    {
-        var floors = s.Floors;
-        for (var i = first; i <= last; i++)
-        {
-            var p = place(floors[i]);
-            if (!inside(p))
-            {
-                continue;
-            }
-
-            var note = i < tileNote.Length ? tileNote[i] : -1;
-            if (note >= 0)
-            {
-                Circle(p, 4, With(NoteColor(s.Doc.Notes[note]), i < from ? 0.45f : 0.95f));
-            }
-
-            if (i == selectedTile)
-            {
-                Stroke(new Rect(p.x - 16, p.y - 16, 32, 32), Color.white, 2, 16);
-            }
-        }
-
-        var red = place(at);
-        var blue = place(floors[to]);
-        Glow(new Rect(red.x - 26, red.y - 26, 52, 52), With(Danger, 0.45f));
-        Circle(red, 9, Color.white);
-        Circle(red, 7, Danger);
-        Circle(blue, 8, Color.white);
-        Circle(blue, 6, Blue);
-    }
-
     /// <summary>
-    /// 每帧（Update 里）：编辑页的轨道预览这一帧画了，就让 TrackCamera 对准镜头位置渲染一帧游戏画面；
-    /// 只在镜头动了、卡片大小变了、在播放或隔了半秒时才渲染。不在编辑页、编辑器关着、加载界面盖着时拿掉相机。
+    /// 渲染轨道预览（Update 里调）：界面上一帧画了预览才画；镜头、大小、缩放、时刻都没变且没在播放时不重画（颜色在循环变的砖播放时才动）。
+    /// 不在编辑页、加载界面盖着时放掉贴图。
     /// </summary>
-    private void TickTrackCamera()
+    private void TickTrack()
     {
-        var showing = _visible && _page == Page.Edit && _session != null && !LoadingScreen.Active && Time.frameCount - _trackFrame <= 2;
-        if (!showing)
+        var showing = _visible && _page == Page.Edit && !LoadingScreen.Active && Time.frameCount - _trackAsked <= 2;
+        if (!showing || _trackScene == null || !_trackScene.Alive)
         {
-            if (_trackRendered || _trackGame.Texture != null)
+            if (!showing && _track != null)
             {
-                _trackGame.Dispose();
-                _trackRendered = false;
-                _trackRenderedAt = new Vector2(float.NaN, float.NaN);
+                _track.Dispose();
+                _track = null;
+                _trackDoneT = double.NaN;
             }
 
             return;
         }
 
-        if (_trackGame.Broken)
+        _track ??= new TrackRenderer();
+        if (_track.Broken)
         {
-            _trackRendered = false;
-            _trackGame.Dispose(); // 出过错：拿掉相机，退回自己画的预览
             return;
         }
 
-        var scale = ScreenScale;
-        var size = new Vector2Int(Mathf.RoundToInt(_trackInner.width * scale), Mathf.RoundToInt(_trackInner.height * scale));
-        var moved = float.IsNaN(_trackRenderedAt.x) || (_trackCamera - _trackRenderedAt).sqrMagnitude > 1e-6f;
-        if (!moved && size == _trackRenderedSize && !_player.Playing && Time.unscaledTime - _trackRenderedTime < 0.5f)
+        var same = _trackT == _trackDoneT && _trackCamera == _trackDoneAt && _trackSize == _trackDoneSize && Mathf.Approximately(_trackView, _trackDoneView);
+        if (same && !_player.Playing)
         {
-            _trackGame.Idle();
             return;
         }
 
-        _trackRendered = _trackGame.Render(_trackCamera, size.x, size.y, _trackInner.height / Mathf.Max(1, _trackScale));
-        _trackRenderedAt = _trackCamera;
-        _trackRenderedSize = size;
-        _trackRenderedTime = Time.unscaledTime;
+        _track.Render(_trackScene, _trackT, _trackCamera, _trackView, _trackSize.x, _trackSize.y, out _, out _);
+        _trackDoneT = _trackT;
+        _trackDoneAt = _trackCamera;
+        _trackDoneSize = _trackSize;
+        _trackDoneView = _trackView;
     }
 
-    /// <summary>现在在哪两块要按的砖之间、走了多少（播放时按播放头，不播放时按选中的音符，都没有时按判定线）。</summary>
-    private (int From, int To, float Frac) TrackPosition(EditSession s)
+    /// <summary>音符时间和砖块进入时间差多少（取所有要按的砖的中位数；两边是同一个时钟时为 0）。</summary>
+    private static double Offset(EditSession s, TrackScene scene)
     {
-        var hits = s.Snapshot.Hits;
-        var t = _player.Playing || s.Tab.Single == null ? s.ViewTime : s.Tab.Single.HintTime;
-        var lo = 0;
-        var hi = hits.Count - 1;
-        if (t <= hits[0].Time)
+        var d = new List<double>();
+        foreach (var h in s.Snapshot.Hits)
         {
-            return (hits[0].TileIndex, hits[0].TileIndex, 0);
-        }
-
-        while (lo < hi)
-        {
-            var mid = (lo + hi + 1) / 2;
-            if (hits[mid].Time <= t)
+            if (h.TileIndex >= 0 && h.TileIndex < scene.Count)
             {
-                lo = mid;
-            }
-            else
-            {
-                hi = mid - 1;
+                d.Add(h.Time - scene.Time[h.TileIndex]);
             }
         }
 
-        if (lo >= hits.Count - 1)
+        if (d.Count == 0)
         {
-            return (hits[lo].TileIndex, hits[lo].TileIndex, 0);
+            return 0;
         }
 
-        var span = hits[lo + 1].Time - hits[lo].Time;
-        var frac = span > 0 ? (float)((t - hits[lo].Time) / span) : 0;
-        var count = s.Floors.Count;
-        return (Math.Min(hits[lo].TileIndex, count - 1), Math.Min(hits[lo + 1].TileIndex, count - 1), Mathf.Clamp01(frac));
+        d.Sort();
+        return d[d.Count / 2];
     }
 
-    /// <summary>砖号 → 音符序号（换键数后音符分组不同，按当前这份重算）。</summary>
-    private int[] TileNotes(EditSession s)
-    {
-        if (_tileNoteFor == s.Tab && _tileNote.Length == s.Floors.Count)
-        {
-            return _tileNote;
-        }
-
-        _tileNoteFor = s.Tab;
-        _tileNote = new int[s.Floors.Count];
-        for (var i = 0; i < _tileNote.Length; i++)
-        {
-            _tileNote[i] = -1;
-        }
-
-        var notes = s.Doc.Notes;
-        for (var i = 0; i < notes.Count; i++)
-        {
-            if (notes[i].Tile >= 0 && notes[i].Tile < _tileNote.Length)
-            {
-                _tileNote[notes[i].Tile] = i;
-            }
-        }
-
-        return _tileNote;
-    }
-
-    /// <summary>右栏各块的高度：选中的音符固定，轨道预览占剩下的大部分，对照按行数，快捷键放得下才放。</summary>
+    /// <summary>右栏各块的高度：选中的音符固定，轨道预览占剩下的大部分，对照按行数。</summary>
     private static (float Track, float Refs) InspectorHeights(float room, int refRows)
     {
         var refs = Mathf.Min(58 + (Mathf.Max(1, refRows) * 48), 250);
-        var track = Mathf.Clamp(room - refs - 16, 0, 300);
+        var track = Mathf.Clamp(room - refs - 16, 0, 420);
         return (track >= 160 ? track : 0, refs);
     }
 }

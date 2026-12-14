@@ -159,7 +159,7 @@ internal sealed class EditSession
     private readonly FingeringSource _source;
     private readonly IReadOnlyList<FingeringCandidate> _files;
 
-    private EditSession(LevelSnapshot snapshot, LevelPlans plans, FingeringSource source, string? preferFile, string levelPath, double musicOffset)
+    private EditSession(LevelSnapshot snapshot, LevelPlans plans, FingeringSource source, string? preferFile, string levelPath, double musicOffset, TrackScene? track)
     {
         Snapshot = snapshot;
         _plans = plans;
@@ -170,50 +170,11 @@ internal sealed class EditSession
         MusicOffset = musicOffset;
         Chart = CustomFingering.ChartPrint(snapshot.Hits);
         End = snapshot.Hits.Count > 0 ? snapshot.Hits[snapshot.Hits.Count - 1].Time : 0;
-        Floors = ReadFloors();
-        FloorStep = Step(Floors);
+        Track = track;
     }
 
-    /// <summary>这一关每块砖的位置（建会话时游戏已载入这一关；轨道预览用）。读不到时为空。</summary>
-    public IReadOnlyList<Vector2> Floors { get; }
-
-    /// <summary>相邻两块砖一般隔多远（世界单位，取前 200 块的中位数）：轨道预览按它定缩放。</summary>
-    public float FloorStep { get; }
-
-    private static List<Vector2> ReadFloors()
-    {
-        try
-        {
-            return GameReader.FloorPositions();
-        }
-        catch (Exception ex) when (ex is NullReferenceException or MissingMemberException or TypeLoadException)
-        {
-            // 游戏接口变了：只是没有轨道预览，编辑照常
-            Main.Mod.Logger.Warning($"手序编辑器：读不到砖块位置，轨道预览不可用：{ex.Message}");
-            return new List<Vector2>();
-        }
-    }
-
-    private static float Step(IReadOnlyList<Vector2> floors)
-    {
-        var d = new List<float>();
-        for (var i = 1; i < floors.Count && i <= 200; i++)
-        {
-            var step = (floors[i] - floors[i - 1]).magnitude;
-            if (step > 0.01f)
-            {
-                d.Add(step);
-            }
-        }
-
-        if (d.Count == 0)
-        {
-            return 1.5f;
-        }
-
-        d.Sort();
-        return d[d.Count / 2];
-    }
+    /// <summary>轨道预览用的这一关（建会话时游戏已载入这一关，从场景里读一次）；读不到为 null。</summary>
+    public TrackScene? Track { get; }
 
     public LevelSnapshot Snapshot { get; }
 
@@ -326,7 +287,7 @@ internal sealed class EditSession
         var settings = Main.Settings;
         var plans = new LevelPlans(snapshot.Hits, settings.ToFingering(levelBeat: snapshot.LevelBeat), GameReader.ReadPath(level, snapshot.Hits));
         // 建好后由调用方 Switch 到这一关显示的键数（Switch 的返回值里有要不要接上进度）
-        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info));
+        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info), TrackScene.Read(level));
     }
 
     /// <summary>换到 keys 键的那一份（没建过就现建，并按进度存档接上上次没保存的修改）。返回这次要不要问玩家接不接上进度。</summary>

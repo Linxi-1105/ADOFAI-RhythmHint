@@ -8,7 +8,7 @@ namespace RhythmHint.Core;
 /// <summary>
 /// 关卡里让轨道动起来的事件和相关设置，交给手序编辑器的轨道预览按时间重放
 /// （2026-11-18 用户：轨道预览没有动画，效果更差，要复刻游戏的轨道和动画）。
-/// 用户定的范围：砖块移动（MoveTrack、PositionTrack）、出现消失动画（AnimateTrack）；不含颜色和轨道样式；
+/// 用户定的范围：砖块移动（MoveTrack、PositionTrack）、出现消失动画（AnimateTrack）；游戏内编辑器另外重放轨道变色（RecolorTrack，见 TrackPaint；网页版不读）；
 /// 镜头不用谱面自带的（MoveCamera，用户后来说不要），预览里只跟着星球。
 /// 重复事件（RepeatEvents）和条件事件（SetConditionalEvents）按标签决定带标签的轨道事件触发几次、什么时候触发，
 /// 只留和带标签的轨道事件在同一块砖上的那些（游戏里只认同一块砖上的，装饰物、镜头用的不要）；怎么重放在编辑器的 trackfx.js。
@@ -16,7 +16,7 @@ namespace RhythmHint.Core;
 /// </summary>
 public static class TrackEffects
 {
-    private static readonly string[] EventTypes = { "MoveTrack", "PositionTrack", "AnimateTrack" };
+    private static readonly string[] EventTypes = { "MoveTrack", "PositionTrack", "AnimateTrack", "RecolorTrack" };
 
     private static readonly string[] Modifiers = { "RepeatEvents", "SetConditionalEvents" };
 
@@ -28,6 +28,7 @@ public static class TrackEffects
         "tag", "repeatType", "repetitions", "floorCount", "interval", "executeOnCurrentFloor",
         "perfectTag", "hitTag", "earlyPerfectTag", "latePerfectTag", "barelyTag", "veryEarlyTag", "veryLateTag", "missTag",
         "tooEarlyTag", "tooLateTag", "lossTag", "onCheckpointTag",
+        "trackColorType", "trackColor", "secondaryTrackColor", "trackColorAnimDuration", "trackColorPulse", "trackPulseLength", "trackStyle",
     };
 
     private static readonly string[] SettingKeys = { "trackAnimation", "beatsAhead", "trackDisappearAnimation", "beatsBehind" };

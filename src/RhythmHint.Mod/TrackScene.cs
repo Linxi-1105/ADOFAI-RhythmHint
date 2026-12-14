@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using RhythmHint.Core;
+using UnityEngine;
+
+namespace RhythmHint;
+
+/// <summary>
+/// 轨道预览要用的这一关的底数据（2026-12-14 用户：轨道预览自己写一套、照游戏画、能往回拖，用上游戏里所有能用的资源）。
+/// 建编辑会话时从游戏场景里读一次，之后只按时间算（<see cref="TrackMotion"/> 移动、出现消失，<see cref="TrackPaint"/> 颜色），不改游戏、不读游戏的当前状态：
+/// <list type="bullet">
+/// <item>每块砖的初始位置、进入时间、转过的角度、旋转方向（scrFloor.startPos、entryTime、angleLength、isCCW）。</item>
+/// <item>砖块的样子直接用游戏的：网格是游戏按进出角度生成的那份（FloorMesh 的缓存），材质是这块砖自己的材质实例
+///   （轨道样式、图标、纹理偏移都在上面），画的时候只用属性块盖掉颜色、透明度、闪光。老关卡的贴图砖用它的贴图。</item>
+/// <item>颜色的初始设置读每块砖的 ffxChangeTrack（建关卡时定下，运行中不改）。</item>
+/// <item>星球用游戏的星球贴图和颜色（scrController 的红、蓝星球）。</item>
+/// </list>
+/// 游戏对象被销毁（换了关卡）时 <see cref="Alive"/> 为假，预览退回自己画的样式。
+/// </summary>
+internal sealed class TrackScene
+{
+    private TrackScene(int count)
+    {
+        Count = count;
+        Base = new Vector2[count];
+        Time = new double[count];
+        AngleLength = new float[count];
+        Ccw = new bool[count];
+        Meshes = new Mesh?[count];
+        Materials = new Material?[count];
+        Textures = new Texture?[count];
+    }
+
+    public int Count { get; }
+
+    /// <summary>每块砖的初始位置（世界坐标，含 PositionTrack 的挪动）。</summary>
+    public Vector2[] Base { get; }
+
+    /// <summary>星球到这块砖的时刻（秒，和音符同一个时钟）。</summary>
+    public double[] Time { get; }
+
+    /// <summary>星球在这块砖上转过的角度（弧度）。</summary>
+    public float[] AngleLength { get; }
+
+    /// <summary>这块砖上逆时针转（旋转方向反过来了）。</summary>
+    public bool[] Ccw { get; }
+
+    /// <summary>游戏为这块砖生成的网格；没有（读不到）为 null。</summary>
+    public Mesh?[] Meshes { get; }
+
+    /// <summary>这块砖自己的材质（游戏的对象，不归这里管）。</summary>
+    public Material?[] Materials { get; }
+
+    /// <summary>贴图砖（老关卡）的贴图；网格砖为 null。</summary>
+    public Texture?[] Textures { get; }
+
+    public TrackMotion Motion { get; private set; } = null!;
+
+    public TrackPaint Paint { get; private set; } = null!;
+
+    /// <summary>相邻两块砖一般隔多远（世界单位，前 200 块的中位数）：星球绕转的半径、预览的默认缩放按它。</summary>
+    public float Step { get; private set; } = 1.5f;
+
+    /// <summary>游戏画面的底色（主摄像机的背景色）。</summary>
+    public Color Background { get; private set; } = new(0.1f, 0.1f, 0.12f, 1);
+
+    public Planet Red { get; private set; }
+
+    public Planet Blue { get; private set; }
+
+    /// <summary>游戏对象还在（没换关卡）：材质、网格都能用。</summary>
+    public bool Alive => _probe != null;
+
+    private Material? _probe;
+
+    /// <summary>星球的样子：贴图、材质、颜色、世界尺寸；读不到时 Sprite 为 null（画成圆）。</summary>
+    internal readonly record struct Planet(Sprite? Sprite, Material? Material, Color Color, float Size, Sprite? Glow, Color GlowColor, float GlowSize);
+
+    /// <summary>从游戏场景读；读不到（游戏接口变了、没有砖）为 null，预览退回自己画的样式。</summary>
+    public static TrackScene? Read(LevelState level)
+    {
+        var floors = level.Floors;
+        if (floors == null || floors.Count < 2)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Build(floors, EditorLauncher.ReadEffects(level), GameReader.Crotchet(level));
+        }
+        catch (Exception ex) when (ex is NullReferenceException or MissingMemberException or TypeLoadException or InvalidCastException)
+        {
+            // 游戏接口变了：只是轨道预览退回自己画的样式，编辑照常
+            Main.Mod.Logger.Warning($"手序编辑器：读不到轨道的样子，轨道预览改用简化画法：{ex.Message}");
+            return null;
+        }
+    }
+
+    private static TrackScene Build(List<scrFloor> floors, JObject? fx, double crotchet)
+    {
+        var scene = new TrackScene(floors.Count);
+        var path = new TrackTile[floors.Count];
+        var paints = new FloorPaint[floors.Count];
+        var meshes = 0;
+        for (var i = 0; i < floors.Count; i++)
+        {
+            var f = floors[i];
+            if (f == null)
+            {
+                var prev = i > 0 ? path[i - 1] : new TrackTile(i, 0, 0, 0);
+                path[i] = prev with { Tile = i };
+                scene.Base[i] = new Vector2((float)prev.X, (float)prev.Y);
+                scene.Time[i] = prev.Time;
+                paints[i] = i > 0 ? paints[i - 1] : new FloorPaint(TrackColorKind.Single, Rgba.White, Rgba.White, 2, TrackPulseKind.None, 10, 0, 0);
+                continue;
+            }
+
+            scene.Base[i] = new Vector2(f.startPos.x, f.startPos.y);
+            scene.Time[i] = f.entryTime;
+            scene.AngleLength[i] = (float)f.angleLength;
+            scene.Ccw[i] = f.isCCW;
+            path[i] = new TrackTile(i, f.startPos.x, f.startPos.y, f.entryTime);
+            paints[i] = PaintOf(f);
+            meshes += Look(scene, f, i) ? 1 : 0;
+        }
+
+        scene.Motion = new TrackMotion(path, fx, _ => crotchet);
+        var times = scene.Time;
+        scene.Paint = new TrackPaint(paints, times, fx, scene.Motion.SpbAt, TrackMotion.Ease);
+        scene.Step = MedianStep(scene.Base);
+        var camera = Camera.main;
+        if (camera != null)
+        {
+            scene.Background = camera.backgroundColor with { a = 1 };
+        }
+
+        ReadPlanets(scene);
+        Main.Mod.Logger.Log($"手序编辑器：轨道预览读入 {floors.Count} 块砖（游戏网格 {meshes} 块），{(fx?["actions"] as JArray)?.Count ?? 0} 个轨道事件");
+        return scene;
+    }
+
+    /// <summary>这块砖的样子：网格砖取游戏生成的网格和这块砖的材质，贴图砖取贴图和材质。</summary>
+    private static bool Look(TrackScene scene, scrFloor f, int i)
+    {
+        switch (f.floorRenderer)
+        {
+            case FloorMeshRenderer mesh when mesh.material != null:
+                var filter = mesh.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null)
+                {
+                    return false;
+                }
+
+                scene.Meshes[i] = filter.sharedMesh;
+                scene.Materials[i] = mesh.material;
+                scene._probe ??= mesh.material;
+                return true;
+            case FloorSpriteRenderer sprite when sprite.renderer is SpriteRenderer sr && sr.sprite != null:
+                scene.Meshes[i] = SpriteMesh(sr.sprite);
+                scene.Materials[i] = sr.sharedMaterial;
+                scene.Textures[i] = sr.sprite.texture;
+                scene._probe ??= sr.sharedMaterial;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static readonly Dictionary<Sprite, Mesh> SpriteMeshes = new();
+
+    /// <summary>贴图做成网格（同一张贴图共用一份）：顶点、UV、三角形照贴图本身的（裁掉透明边的那种也对）。</summary>
+    internal static Mesh SpriteMesh(Sprite sprite)
+    {
+        if (SpriteMeshes.TryGetValue(sprite, out var mesh) && mesh != null)
+        {
+            return mesh;
+        }
+
+        var v = sprite.vertices;
+        var verts = new Vector3[v.Length];
+        for (var k = 0; k < v.Length; k++)
+        {
+            verts[k] = v[k];
+        }
+
+        var tris = sprite.triangles;
+        var indices = new int[tris.Length];
+        for (var k = 0; k < tris.Length; k++)
+        {
+            indices[k] = tris[k];
+        }
+
+        mesh = new Mesh { vertices = verts, uv = sprite.uv, triangles = indices, hideFlags = HideFlags.DontSave };
+        SpriteMeshes[sprite] = mesh;
+        return mesh;
+    }
+
+    /// <summary>颜色的初始设置：读这块砖的 ffxChangeTrack（建关卡时定下的关卡设置和 ColorTrack，运行中不改）。</summary>
+    private static FloorPaint PaintOf(scrFloor f)
+    {
+        var style = (int)f.initialTrackStyle;
+        var c = f.changeTrack;
+        if (c == null)
+        {
+            var now = Rgba.White;
+            if (f.floorRenderer != null)
+            {
+                var col = f.floorRenderer.cachedColor;
+                now = new Rgba(col.r, col.g, col.b, col.a);
+            }
+
+            return new FloorPaint(TrackColorKind.Single, now, now, 2, TrackPulseKind.None, 10, 0, style);
+        }
+
+        // 色1、色2 是全透明（没设）时游戏用砖当时的颜色
+        var fallback = f.floorRenderer != null ? f.floorRenderer.cachedColor : Color.white;
+        var c1 = c.color1 == Color.clear ? fallback : c.color1;
+        var c2 = c.color2 == Color.clear ? fallback : c.color2;
+        return new FloorPaint(
+            (TrackColorKind)(int)c.colorType,
+            new Rgba(c1.r, c1.g, c1.b, c1.a),
+            new Rgba(c2.r, c2.g, c2.b, c2.a),
+            c.colorAnimDuration,
+            (TrackPulseKind)(int)c.pulseType,
+            c.pulseLength,
+            Math.Max(0, c.startOfColorChange),
+            style);
+    }
+
+    private static void ReadPlanets(TrackScene scene)
+    {
+        var controller = scrController.instance;
+        scene.Red = PlanetOf(controller != null ? controller.planetRed : null, new Color(1, 0.3f, 0.3f));
+        scene.Blue = PlanetOf(controller != null ? controller.planetBlue : null, new Color(0.3f, 0.55f, 1));
+    }
+
+    private static Planet PlanetOf(scrPlanet? planet, Color fallback)
+    {
+        var look = planet != null ? planet.planetRenderer : null;
+        var body = look != null ? look.sprite : null;  // 星球本体是 PlanetSprite，真正画的是它的 SpriteRenderer
+        var sr = body != null ? body.meshRenderer : null;
+        if (sr == null || sr.sprite == null)
+        {
+            return new Planet(null, null, fallback, 0.5f, null, fallback, 1.6f);
+        }
+
+        var size = sr.sprite.bounds.size.x * Mathf.Abs(sr.transform.lossyScale.x);
+        var glow = look!.glow;
+        var glowSize = glow != null && glow.sprite != null ? glow.sprite.bounds.size.x * Mathf.Abs(glow.transform.lossyScale.x) : size * 3;
+        return new Planet(sr.sprite, sr.sharedMaterial, sr.color with { a = 1 }, size > 0.01f ? size : 0.5f,
+            glow != null ? glow.sprite : null, glow != null ? glow.color : fallback, glowSize);
+    }
+
+    private static float MedianStep(Vector2[] floors)
+    {
+        var d = new List<float>();
+        for (var i = 1; i < floors.Length && i <= 200; i++)
+        {
+            var step = (floors[i] - floors[i - 1]).magnitude;
+            if (step > 0.01f)
+            {
+                d.Add(step);
+            }
+        }
+
+        if (d.Count == 0)
+        {
+            return 1.5f;
+        }
+
+        d.Sort();
+        return d[d.Count / 2];
+    }
+}

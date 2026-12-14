@@ -105,35 +105,6 @@ internal static class GameReader
     /// 读出来一块要按的砖都没有、之后也不再变，编辑器自动播放就一直不显示。
     /// 其余场景用 ADOBase.lm，取不到再用 customLevel.levelMaker。都用 Unity 的 == 判断对象是否已销毁（?. 判断不了）。
     /// </summary>
-    /// <summary>
-    /// 当前关卡每块砖的位置（世界坐标，游戏排好的；下标是砖号）。手序编辑器画轨道预览用（2026-12-14 用户：编辑器里看不到谱面）。
-    /// 读不到时为空；已销毁的砖记成前一块的位置。
-    /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static List<UnityEngine.Vector2> FloorPositions()
-    {
-        var floors = FloorList(out _);
-        var result = new List<UnityEngine.Vector2>(floors?.Count ?? 0);
-        if (floors == null)
-        {
-            return result;
-        }
-
-        foreach (var floor in floors)
-        {
-            if (floor == null)
-            {
-                result.Add(result.Count > 0 ? result[result.Count - 1] : UnityEngine.Vector2.zero);
-                continue;
-            }
-
-            var p = floor.transform.position;
-            result.Add(new UnityEngine.Vector2(p.x, p.y));
-        }
-
-        return result;
-    }
-
     private static List<scrFloor>? FloorList(out Message source)
     {
         var game = ADOBase.customLevel;
