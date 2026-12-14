@@ -10,7 +10,7 @@ namespace RhythmHint;
 /// 横条（配比横条略大一圈的同形接收器，键名写在下面），圆形（和顶部太鼓条一样的球，配判定圈），
 /// 箭头（配空心箭头接收器，方向见 <see cref="ArrowShape"/>）。
 /// </summary>
-internal static class LaneView
+internal static partial class LaneView
 {
     private const float BaseSpeed = 1100f;
     private const float FlashSeconds = 0.18f;

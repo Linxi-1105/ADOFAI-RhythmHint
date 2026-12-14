@@ -266,7 +266,6 @@ internal sealed partial class EditorLayer
         const float cw = 640;
         const float ch = 280;
         var card = new Rect((_width - cw) / 2, _height - ch - 70, cw, ch);
-        Shadow(card, 30, 0.7f, 12);
         Fill(card, new Color(0.065f, 0.07f, 0.082f, 0.96f), 24);
         Stroke(card, With(Color.white, 0.08f), 1, 24);
         string title;

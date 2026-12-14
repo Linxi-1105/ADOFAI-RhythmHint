@@ -695,7 +695,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
             GUIUtility.ScaleAroundPivot(new Vector2(Mathf.Lerp(0.6f, 1, open), 1), r.center);
         }
 
-        Shadow(r, 16, 0.5f, 6);
         Fill(r, new Color(0.07f, 0.08f, 0.09f, 0.96f), 23);
         Stroke(r, With(color, 0.55f), 1, 23);
         Icon(new Vector2(r.x + 26, r.center.y), 16, _toastOk ? "check" : "alert", color);
@@ -738,7 +737,6 @@ internal sealed partial class EditorLayer : MonoBehaviour
             GUIUtility.ScaleAroundPivot(Vector2.one * Mathf.Lerp(0.94f, 1, p), r.center);
         }
 
-        Shadow(r, 30, 0.7f, 12);
         Fill(r, new Color(0.075f, 0.08f, 0.095f, 1f), 20);
         Stroke(r, With(Color.white, 0.08f), 1, 20);
         Label(new Rect(r.x + 32, r.y + 30, w - 64, 30), modal.Title, 18, Text, Face.Display);

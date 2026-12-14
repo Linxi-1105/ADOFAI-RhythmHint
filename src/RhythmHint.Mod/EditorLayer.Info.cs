@@ -52,7 +52,6 @@ internal sealed partial class EditorLayer
         var x = whole.width - (DrawerWidth * (Motion.Reduced ? 1 : shown));
         var r = new Rect(x, 0, DrawerWidth, whole.height);
         Alpha = saved * (Motion.Reduced ? shown : 1);
-        Shadow(r, 30, 0.6f);
         Fill(r, new Color(0.07f, 0.075f, 0.088f, 1f));
         Fill(new Rect(r.x, r.y, 1, r.height), With(Color.white, 0.07f));
         var interactive = _ui.Interactive;

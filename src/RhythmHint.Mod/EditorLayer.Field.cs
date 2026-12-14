@@ -8,15 +8,16 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 编辑页的音符区（示意页 v2：音符区是主角，占满左边大半屏）：时间往上走，判定线在下面，判定线对着 <see cref="EditSession.ViewTime"/>。
-/// 从左到右：小节号和时间、当前手序（最宽最亮）、和前一个音符的间隔、各对照（窄、压暗，只有和当前不同的地方亮起来）。
+/// 编辑页的音符区（示意页 v2：音符区是主角）：时间往上走，判定线在下面，判定线对着 <see cref="EditSession.ViewTime"/>。
+/// 从左到右：判定线这里的时间、当前手序（最宽最亮）、和前一个音符的间隔、各对照（窄、压暗，只有和当前不同的地方亮起来）。
+/// 音符和判定线上的接收器用下落面板原本的样式（<see cref="LaneView"/> 的编辑器入口，横条、圆形、箭头跟着设置；2026-12-14 用户：不要单独去做）。
+/// 越过判定线的音符不再画（原来压在按键框上、判定线下面还露半截）。整块按内容宽度排，由编辑页居中（见 EditPage）。
 /// 点音符选中（Shift 连选、Ctrl 加选），在空白处拖动框选一段时间，把音符的某个键拖到别的轨道就是改那个键；滚轮前后滚，Ctrl + 滚轮缩放。
 /// </summary>
 internal sealed partial class EditorLayer
 {
-    private const float RulerWidth = 76;
-    private const float HeadHeight = 34;
-    private const float JudgeFromBottom = 70;
+    private const float RulerWidth = 96;
+    private const float HeadHeight = 50;
 
     /// <summary>音符区判定线以下、以上各能看到多少秒（键盘换选中时判断要不要滚）。</summary>
     private (double Below, double Above) _fieldSpan = (0.4, 2);
@@ -30,24 +31,31 @@ internal sealed partial class EditorLayer
     private double _boxEnd;
     private Vector2 _pressAt;
 
+    private float _fieldAt = -10;                       // 换键数的时间（音符区重新淡入）
+    private readonly float[] _laneFlash = new float[8]; // 每条轨道最近一次改到这条轨道的时间（接收器闪一下）
+    private readonly Dictionary<string, float> _refSince = new(); // 每列对照开始显示的时间（新显示的一列淡入）
+    private readonly List<string> _refGone = new();
+
     private readonly struct FieldLayout
     {
         public FieldLayout(Rect area, int keys, int refCount, float pps, double view)
         {
             Area = area;
             Keys = keys;
-            JudgeY = area.height - JudgeFromBottom;
-            LaneW = keys switch { 4 => 84f, 6 => 64f, _ => 52f };
+            LaneW = LaneWidth(keys);
+            JudgeY = area.height - Mathf.Max(58, LaneView.EditorReceptorBelow(Main.Settings, LaneW) + 16);
             LanesX = RulerWidth;
-            GapX = LanesX + (LaneW * keys) + 12;
-            RefLaneW = keys switch { 4 => 24f, 6 => 17f, _ => 13f };
-            RefsX = GapX + 92;
-            RefGap = 22;
+            GapX = LanesX + (LaneW * keys) + 18;
+            RefLaneW = RefLaneWidth(keys);
+            RefsX = GapX + GapColumn;
+            RefGap = 26;
             var room = area.width - RefsX;
             RefCount = Math.Max(0, Math.Min(refCount, (int)((room + RefGap) / ((RefLaneW * keys) + RefGap))));
             Pps = pps;
             View = view;
         }
+
+        public const float GapColumn = 96;
 
         public Rect Area { get; }
 
@@ -75,16 +83,29 @@ internal sealed partial class EditorLayer
 
         public double View { get; }
 
+        /// <summary>内容的右边（最后一列对照，没有对照时是间隔列）。</summary>
+        public float Right => RefCount > 0 ? RefX(RefCount - 1) + (RefLaneW * Keys) : GapX + GapColumn;
+
         public float RefX(int i) => RefsX + (i * ((RefLaneW * Keys) + RefGap));
 
         public float Y(double t) => JudgeY - (float)((t - View) * Pps);
 
         public double TimeAt(float y) => View + ((JudgeY - y) / Pps);
 
+        public float LaneX(float lane) => LanesX + (lane * LaneW);
+
         public Rect LaneBox(float lane, float y) => new(LanesX + (lane * LaneW) + 6, y - 8, LaneW - 12, 16);
 
         /// <summary>x 落在当前手序的哪条轨道；不在轨道上为 -1。</summary>
         public int LaneAt(float x) => x < LanesX || x >= LanesX + LanesW ? -1 : (int)((x - LanesX) / LaneW);
+
+        public static float LaneWidth(int keys) => keys switch { 4 => 84f, 6 => 64f, _ => 52f };
+
+        public static float RefLaneWidth(int keys) => keys switch { 4 => 26f, 6 => 18f, _ => 14f };
+
+        /// <summary>放下 refCount 列对照时整块要多宽（编辑页按它居中）。</summary>
+        public static float Width(int keys, int refCount) =>
+            RulerWidth + (LaneWidth(keys) * keys) + 18 + GapColumn + (refCount * ((RefLaneWidth(keys) * keys) + 26)) + 8;
     }
 
     /// <param name="reveal">打开编辑页时音符区从判定线往上展开到哪（0–1）。</param>
@@ -98,43 +119,50 @@ internal sealed partial class EditorLayer
         var doc = s.Doc;
         var tab = s.Tab;
         var refs = doc.References.Keys.Where(k => !s.HiddenRefs.Contains(k)).ToList();
+        TrackRefs(refs);
 
         // 展开：外层组只露出判定线往上的一截，里层组把坐标挪回整块音符区
         var top = area.y + (area.height * (1 - reveal));
         GUI.BeginGroup(new Rect(area.x, top, area.width, area.yMax - top));
         GUI.BeginGroup(new Rect(0, area.y - top, area.width, area.height));
         var savedAlpha = Alpha;
-        Alpha = savedAlpha * Mathf.Clamp01(reveal * 1.6f);
+        var savedPainter = Painter.Alpha;
+        Alpha = savedAlpha * Mathf.Clamp01(reveal * 1.6f) * Mathf.Lerp(0.25f, 1, Build(_fieldAt, 0, 0.4f));
+        Painter.Alpha = Alpha; // 面板样式的音符、接收器走 Painter 的透明度
         var savedClip = _ui.Clip;
         _ui.Clip = new Rect(0, 0, area.width, area.height);
         try
         {
             var l = new FieldLayout(area, doc.Keys, refs.Count, s.PixelsPerSecond, s.ViewTime);
             _fieldSpan = ((area.height - l.JudgeY) / l.Pps, (l.JudgeY - HeadHeight) / l.Pps);
-            var t0 = l.TimeAt(area.height + 20);
+            var t0 = l.TimeAt(l.JudgeY + 40);
             var t1 = l.TimeAt(HeadHeight - 20);
 
-            // 轨道底
+            // 轨道底、对照列底（只铺到内容的宽度）
             Fill(new Rect(l.LanesX - 4, 0, l.LanesW + 8, area.height), With(Color.black, 0.28f), 14);
             for (var lane = 1; lane < l.Keys; lane++)
             {
-                Fill(new Rect(l.LanesX + (lane * l.LaneW), HeadHeight, 1, l.JudgeY - HeadHeight), With(Color.white, l.Keys > 4 && lane * 2 == l.Keys ? 0.1f : 0.035f));
+                Fill(new Rect(l.LaneX(lane), HeadHeight, 1, l.JudgeY - HeadHeight), With(Color.white, l.Keys > 4 && lane * 2 == l.Keys ? 0.1f : 0.035f));
             }
 
             for (var i = 0; i < l.RefCount; i++)
             {
-                Fill(new Rect(l.RefX(i) - 3, 0, (l.RefLaneW * l.Keys) + 6, area.height), With(Color.black, 0.18f), 10);
+                Fill(new Rect(l.RefX(i) - 4, 0, (l.RefLaneW * l.Keys) + 8, area.height), With(Color.black, 0.18f * RefAlpha(refs[i])), 10);
             }
 
+            // 音符只画到判定线（越过判定线半个音符就不画，不压在接收器下面的键名上）
+            var half = LaneView.EditorNoteBounds(Main.Settings, 0, l.LaneW, 0).height / 2;
+            GUI.BeginGroup(new Rect(0, 0, area.width, l.JudgeY + half + 2));
             BeatLines(s, l, t0, t1);
             Watermark(s, l);
             Notes(s, l, refs, t0, t1);
+            GUI.EndGroup();
             Judge(s, l);
             if (_boxing)
             {
                 var y0 = l.Y(Math.Max(_boxStart, _boxEnd));
                 var y1 = l.Y(Math.Min(_boxStart, _boxEnd));
-                var box = new Rect(l.LanesX - 4, y0, (l.RefCount > 0 ? l.RefX(l.RefCount - 1) + (l.RefLaneW * l.Keys) : l.GapX + 80) - l.LanesX + 8, y1 - y0);
+                var box = new Rect(l.LanesX - 4, y0, l.Right - l.LanesX + 8, y1 - y0);
                 Fill(box, With(Accent, 0.08f), 6);
                 Stroke(box, With(Accent, 0.45f), 1, 6);
             }
@@ -146,6 +174,7 @@ internal sealed partial class EditorLayer
         {
             _ui.Clip = savedClip;
             Alpha = savedAlpha;
+            Painter.Alpha = savedPainter;
             GUI.EndGroup();
             GUI.EndGroup();
         }
@@ -157,12 +186,11 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>节拍线：小节线亮一点，左边写小节号。</summary>
+    /// <summary>节拍线：小节线亮一点，小节号写在轨道里、小节线左端上方（原来写在轨道外面）。</summary>
     private static void BeatLines(EditSession s, in FieldLayout l, double t0, double t1)
     {
         var beats = s.Snapshot.Beats;
         var numbers = s.MeasureNumbers;
-        var right = l.RefCount > 0 ? l.RefX(l.RefCount - 1) + (l.RefLaneW * l.Keys) : l.GapX + 80;
         for (var i = Math.Max(0, EditTimeline.LastAtOrBefore(beats, t0)); i < beats.Count && beats[i].Time <= t1; i++)
         {
             var y = l.Y(beats[i].Time);
@@ -173,8 +201,11 @@ internal sealed partial class EditorLayer
 
             if (beats[i].IsMeasure)
             {
-                Fill(new Rect(l.LanesX, y, right - l.LanesX, 1), With(Color.white, 0.1f));
-                Label(new Rect(0, y - 9, RulerWidth - 14, 18), numbers[i].ToString(), 12, Text3, Face.Mono, anchor: TextAnchor.MiddleRight);
+                Fill(new Rect(l.LanesX, y, l.Right - l.LanesX, 1), With(Color.white, 0.1f));
+                if (y > HeadHeight + 18)
+                {
+                    Label(new Rect(l.LanesX + 6, y - 17, 60, 16), numbers[i].ToString(), 11, With(Text3, 0.85f), Face.Mono);
+                }
             }
             else
             {
@@ -183,7 +214,7 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>判定线这里是第几小节：大号淡色数字垫在轨道后面（示意页 v2 的「83」）。</summary>
+    /// <summary>判定线这里是第几小节：大号淡色数字垫在轨道里、判定线上方（示意页 v2 的「83」），整个落在轨道里不被裁。</summary>
     private static void Watermark(EditSession s, in FieldLayout l)
     {
         var i = EditTimeline.LastAtOrBefore(s.Snapshot.Beats, l.View + 0.0001);
@@ -192,7 +223,8 @@ internal sealed partial class EditorLayer
             return;
         }
 
-        Label(new Rect(l.LanesX + 8, l.JudgeY - 150, l.LanesW, 70), s.MeasureNumbers[i].ToString(), 52, With(Color.white, 0.05f), Face.Display);
+        Label(new Rect(l.LanesX + 12, l.JudgeY - 132, l.LanesW - 24, 96), s.MeasureNumbers[i].ToString(), 52, With(Color.white, 0.05f), Face.Display,
+            anchor: TextAnchor.LowerLeft);
     }
 
     private void Notes(EditSession s, in FieldLayout l, List<string> refs, double t0, double t1)
@@ -200,39 +232,40 @@ internal sealed partial class EditorLayer
         var doc = s.Doc;
         var tab = s.Tab;
         var notes = doc.Notes;
+        var settings = Main.Settings;
         var mouse = Event.current.mousePosition;
         var hoverNote = _ui.Interactive && _ui.Clip.Contains(mouse) ? NoteAt(s, l, mouse, refs.Count) : (-1, -1);
         var lastGapY = float.MaxValue;
         var beats = s.Snapshot.Beats;
+        var alpha = Painter.Alpha;
         for (var i = s.FirstAtOrAfter(t0 - 4); i < notes.Count && notes[i].HintTime <= t1; i++)
         {
             var n = notes[i];
             var y = l.Y(n.HintTime);
+            if (y < HeadHeight - 40 || y > l.JudgeY + 40)
+            {
+                // 长按尾巴可能从下面伸上来：只画尾巴
+                if (y > l.JudgeY + 40 && n.Lanes.Any(p => p.Hold > 0))
+                {
+                    HoldTails(l, n, y);
+                }
+
+                continue;
+            }
+
             var selected = tab.Selected.Contains(i);
             var color = NoteColor(n);
 
-            // 长按尾巴（往上画到松开的时间）
-            for (var j = 0; j < n.Lanes.Count; j++)
+            // 选中：这一行在轨道里垫一道这个音符颜色的渐变（原来在轨道左边画一个空的深色块）
+            if (selected)
             {
-                var press = n.Lanes[j];
-                if (press.Hold > 0)
-                {
-                    var box = l.LaneBox(LaneOf(n, j, press.Lane), y);
-                    var top = l.Y(n.HintTime + press.Hold);
-                    Fill(new Rect(box.center.x - (box.width * 0.18f), top, box.width * 0.36f, y - top), With(color, selected ? 0.6f : 0.4f), 4);
-                }
-            }
-
-            if (y < HeadHeight - 12 || y > l.Area.height + 12)
-            {
-                continue;
+                Gradient(new Rect(l.LanesX - 4, y - 18, l.LanesW + 8, 36), With(color, 0.16f), With(color, 0.02f), 8);
             }
 
             // 待检查：黄色虚线框住这一行；改过的：左边一道绿
             if (n.NeedsReview)
             {
-                var row = new Rect(l.LanesX - 2, y - 13, l.LanesW + 4, 26);
-                Dashed(row, With(Warn, 0.85f));
+                Dashed(new Rect(l.LanesX - 2, y - 15, l.LanesW + 4, 30), With(Warn, 0.85f));
             }
 
             if (n.Changed)
@@ -240,49 +273,51 @@ internal sealed partial class EditorLayer
                 Fill(new Rect(l.LanesX - 14, y - 7, 4, 14), With(Ok, 0.9f), 2);
             }
 
-            if (selected)
-            {
-                Fill(new Rect(0, y - 14, l.LanesX - 18, 28), With(Color.white, 0.04f), 6);
-            }
-
-            // 键（多押之间连一道细线）
+            // 多押之间连一道细线
             if (n.Lanes.Count > 1)
             {
-                var a = l.LaneBox(LaneOf(n, 0, n.Lanes[0].Lane), y);
-                var b = l.LaneBox(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane), y);
-                Fill(new Rect(a.center.x, y - 1, b.center.x - a.center.x, 2), With(color, 0.35f));
+                var a = l.LaneX(LaneOf(n, 0, n.Lanes[0].Lane)) + (l.LaneW / 2);
+                var b = l.LaneX(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane)) + (l.LaneW / 2);
+                Fill(new Rect(a, y - 1, b - a, 2), With(color, 0.35f));
             }
 
             var ripple = selected ? RippleFor(i) : null;
             for (var j = 0; j < n.Lanes.Count; j++)
             {
                 var press = n.Lanes[j];
-                var box = l.LaneBox(LaneOf(n, j, press.Lane), y);
-                if (ripple is { } rp)
-                {
-                    Stroke(new Rect(box.x - 3 - rp.Grow, box.y - 3 - rp.Grow, box.width + 6 + (rp.Grow * 2), box.height + 6 + (rp.Grow * 2)), With(Color.white, rp.Alpha), 1.5f,
-                        7 + rp.Grow);
-                }
-
+                var lane = LaneOf(n, j, press.Lane);
+                var x = l.LaneX(lane);
+                var bounds = LaneView.EditorNoteBounds(settings, x, l.LaneW, y);
+                var radius = LaneView.EditorNoteRadius(settings, bounds);
                 var dragging = _dragNote == i && _dragFrom == press.Lane && _dragTo >= 0 && _dragTo != _dragFrom;
                 var hover = hoverNote.Item1 == i && hoverNote.Item2 == press.Lane;
+                var tail = press.Hold > 0 ? y - l.Y(n.HintTime + press.Hold) : 0;
                 if (selected)
                 {
-                    Glow(new Rect(box.x - 12, box.y - 10, box.width + 24, box.height + 20), With(color, 0.45f));
+                    Glow(new Rect(bounds.x - 14, bounds.y - 12, bounds.width + 28, bounds.height + 24), With(color, 0.45f));
                 }
 
-                Fill(box, dragging ? With(color, 0.35f) : hover ? Color.Lerp(color, Color.white, 0.25f) : color, 5);
-                Fill(new Rect(box.x + 3, box.y + 2, box.width - 6, 2), With(Color.white, 0.3f), 1);
+                Painter.Alpha = alpha * (dragging ? 0.35f : 1);
+                LaneView.EditorNote(settings, x, l.LaneW, y, press.Lane, l.Keys, hover ? Color.Lerp(color, Color.white, 0.25f) : color, tail);
+                Painter.Alpha = alpha;
                 if (selected)
                 {
-                    Stroke(new Rect(box.x - 3, box.y - 3, box.width + 6, box.height + 6), Color.white, 2, 7);
+                    Stroke(Grow(bounds, 4), Color.white, 2, radius + 4);
+                }
+
+                if (ripple is { } rp)
+                {
+                    Stroke(Grow(bounds, 4 + rp.Grow), With(Color.white, rp.Alpha), 1.5f, radius + 4 + rp.Grow);
                 }
 
                 if (dragging)
                 {
-                    var ghost = l.LaneBox(_dragTo, y);
-                    Fill(ghost, With(color, 0.85f), 5);
-                    Stroke(new Rect(ghost.x - 3, ghost.y - 3, ghost.width + 6, ghost.height + 6), With(Color.white, 0.8f), 2, 7);
+                    var gx = l.LaneX(_dragTo);
+                    Painter.Alpha = alpha * 0.85f;
+                    LaneView.EditorNote(settings, gx, l.LaneW, y, _dragTo, l.Keys, color, tail);
+                    Painter.Alpha = alpha;
+                    var ghost = LaneView.EditorNoteBounds(settings, gx, l.LaneW, y);
+                    Stroke(Grow(ghost, 4), With(Color.white, 0.8f), 2, LaneView.EditorNoteRadius(settings, ghost) + 4);
                 }
             }
 
@@ -292,16 +327,17 @@ internal sealed partial class EditorLayer
                 var gap = n.HintTime - notes[i - 1].HintTime;
                 var ms = Mathf.RoundToInt((float)(gap * 1000));
                 var fraction = EditTimeline.Fraction(gap, EditTimeline.BeatLength(beats, n.HintTime));
-                Label(new Rect(l.GapX, y - 9, 40, 18), ms.ToString(), 12, Text3, Face.Mono);
+                Label(new Rect(l.GapX, y - 9, 44, 18), ms.ToString(), 12, Text3, Face.Mono);
                 if (fraction.Length > 0)
                 {
-                    Label(new Rect(l.GapX + 40, y - 9, 48, 18), fraction, 12, With(Text3, 0.7f), Face.Mono);
+                    Label(new Rect(l.GapX + 44, y - 9, 50, 18), fraction, 12, With(Text3, 0.7f), Face.Mono);
                 }
 
                 lastGapY = y;
             }
 
             // 对照：和当前一样的压暗，不一样的亮起来、底下垫一道
+            var a0 = Alpha;
             for (var k = 0; k < l.RefCount; k++)
             {
                 var r = doc.ReferenceLanes(n, refs[k]);
@@ -310,11 +346,13 @@ internal sealed partial class EditorLayer
                     continue;
                 }
 
+                Alpha = a0 * RefAlpha(refs[k]);
+
                 var x = l.RefX(k);
                 var same = EditTab.SameLanes(r, n.Lanes);
                 if (!same)
                 {
-                    Fill(new Rect(x - 3, y - 9, (l.RefLaneW * l.Keys) + 6, 18), With(Color.white, 0.05f), 4);
+                    Fill(new Rect(x - 4, y - 9, (l.RefLaneW * l.Keys) + 8, 18), With(Color.white, 0.05f), 4);
                 }
 
                 foreach (var press in r)
@@ -322,8 +360,55 @@ internal sealed partial class EditorLayer
                     Fill(new Rect(x + (press.Lane * l.RefLaneW) + 2, y - 4, l.RefLaneW - 4, 8), With(color, same ? 0.25f : 0.95f), 3);
                 }
             }
+
+            Alpha = a0;
         }
     }
+
+    /// <summary>记下每列对照什么时候开始显示（新勾上的一列淡入；取消的清掉，下次勾上再淡入）。</summary>
+    private void TrackRefs(List<string> refs)
+    {
+        foreach (var k in refs)
+        {
+            if (!_refSince.ContainsKey(k))
+            {
+                _refSince[k] = Now;
+            }
+        }
+
+        _refGone.Clear();
+        foreach (var k in _refSince.Keys)
+        {
+            if (!refs.Contains(k))
+            {
+                _refGone.Add(k);
+            }
+        }
+
+        foreach (var k in _refGone)
+        {
+            _refSince.Remove(k);
+        }
+    }
+
+    private float RefAlpha(string key) => _refSince.TryGetValue(key, out var at) ? Build(at, 0, 0.35f) : 1;
+
+    /// <summary>音符在下面（已越过判定线）、长按还没完：只画伸上来的尾巴。</summary>
+    private void HoldTails(in FieldLayout l, EditNote n, float y)
+    {
+        var color = NoteColor(n);
+        foreach (var press in n.Lanes)
+        {
+            if (press.Hold > 0)
+            {
+                var x = l.LaneX(press.Lane) + (l.LaneW / 2);
+                var topY = l.Y(n.HintTime + press.Hold);
+                Fill(new Rect(x - (l.LaneW * 0.15f), topY, l.LaneW * 0.3f, y - topY), With(color, 0.45f), 4);
+            }
+        }
+    }
+
+    private static Rect Grow(Rect r, float by) => new(r.x - by, r.y - by, r.width + (by * 2), r.height + (by * 2));
 
     /// <summary>虚线框（待检查）：四条边分段画。</summary>
     private static void Dashed(Rect r, Color c)
@@ -345,69 +430,81 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>判定线、判定线这里的时间、判定线下面的键名（点它等于按这条轨道的键）。</summary>
+    /// <summary>
+    /// 判定线和接收器（下落面板的样子，点接收器等于按这条轨道的键）、判定线这里的时间。
+    /// 选中音符按的轨道，接收器染上音符的颜色；刚改到某条轨道时接收器闪一下。
+    /// </summary>
     private void Judge(EditSession s, in FieldLayout l)
     {
-        var tab = s.Tab;
-        var right = l.RefCount > 0 ? l.RefX(l.RefCount - 1) + (l.RefLaneW * l.Keys) : l.GapX + 80;
-        Fill(new Rect(l.LanesX - 4, l.JudgeY + 1, l.Area.width - l.LanesX, l.Area.height - l.JudgeY), With(Base, 0.55f));
-        Glow(new Rect(l.LanesX - 30, l.JudgeY - 14, l.LanesW + 60, 28), With(Ok, 0.25f));
-        Fill(new Rect(l.LanesX - 4, l.JudgeY - 1, l.LanesW + 8, 2), With(Ok, 0.9f));
-        Fill(new Rect(l.LanesX + l.LanesW + 4, l.JudgeY, right - l.LanesX - l.LanesW, 1), With(Color.white, 0.1f));
-        Label(new Rect(0, l.JudgeY - 10, RulerWidth - 8, 20), EditTimeline.Clock(s.ViewTime).Substring(0, 8), 12, With(Ok, 0.9f), Face.Mono, true,
+        var settings = Main.Settings;
+        var unit = LaneView.EditorUnit(l.LaneW);
+        Glow(new Rect(l.LanesX - 30, l.JudgeY - 16, l.LanesW + 60, 32), With(Ok, 0.16f));
+        LaneView.EditorJudgeLine(l.LanesX, l.LanesW, l.JudgeY, unit);
+        Fill(new Rect(l.LanesX + l.LanesW + 4, l.JudgeY, l.Right - l.LanesX - l.LanesW, 1), With(Color.white, 0.1f));
+        Label(new Rect(0, l.JudgeY - 10, RulerWidth - 20, 20), EditTimeline.Clock(s.ViewTime).Substring(0, 8), 12, With(Ok, 0.9f), Face.Mono, true,
             TextAnchor.MiddleRight);
 
-        var single = tab.Single;
+        var single = s.Tab.Single;
         if (single != null)
         {
             Ripple(single.Id);
         }
 
+        var below = LaneView.EditorReceptorBelow(settings, l.LaneW);
         for (var lane = 0; lane < l.Keys; lane++)
         {
-            var r = new Rect(l.LanesX + (lane * l.LaneW) + 6, l.JudgeY + 14, l.LaneW - 12, 40);
+            var x = l.LaneX(lane);
+            var hit = new Rect(x + 2, l.JudgeY + 10, l.LaneW - 4, below - 6); // 判定线以上留给点音符
+            var hover = _ui.Hover("lane" + lane, hit);
             var on = single != null && single.Lanes.Any(p => p.Lane == lane);
-            var hover = _ui.Hover("lane" + lane, r);
-            Fill(r, on ? With(NoteColor(single!), 0.9f) : With(Color.white, 0.05f + (0.05f * hover)), 9);
+            var flash = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
             var label = lane < s.Doc.KeyLabels.Count ? KeyBindings.Display(s.Doc.KeyLabels[lane]) : (lane + 1).ToString();
-            Label(r, Ellipsize(label, 14, r.width - 6, Face.Mono, true), 14, on ? Ink : Text2, Face.Mono, true, TextAnchor.MiddleCenter);
-            if (_ui.Click(r))
+            LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, hover > 0.5f, on ? NoteColor(single!) : null, flash, label);
+            if (_ui.Click(hit))
             {
                 LaneKey(s, lane);
             }
         }
     }
 
-    /// <summary>每一列的标题（盖在音符上面，下面一段渐隐）：当前手序和作者、间隔、对照名和不同的数量（点标题把对照套用到选中的音符）。</summary>
+    /// <summary>
+    /// 每一列的标题（盖在音符上面，下面一段渐隐，只铺到内容的宽度）：当前手序和作者、间隔、对照。
+    /// 对照标题两行：名字、和当前不同的地方有几处（原来数字紧跟在名字后面，看不出意思）；有选中的音符时点标题把这一列套用到选中的音符。
+    /// </summary>
     private void Heads(EditSession s, EditTab tab, in FieldLayout l, List<string> refs)
     {
+        var width = l.Right + 8;
         for (var i = 0; i < 6; i++)
         {
-            Fill(new Rect(0, HeadHeight + (i * 4), l.Area.width, 4), With(Base, 0.5f - (i * 0.08f)));
+            Fill(new Rect(0, HeadHeight + (i * 4), width, 4), With(Base, 0.5f - (i * 0.08f)));
         }
 
-        Fill(new Rect(0, 0, l.Area.width, HeadHeight), With(Base, 0.72f));
-        var author = s.Doc.Author.Length > 0 ? s.Doc.Author : Lang.T("未署名");
-        Label(new Rect(l.LanesX, 6, 120, 22), Lang.T("当前手序"), 14, Text, bold: true);
-        Label(new Rect(l.LanesX + Measure(Lang.T("当前手序"), 14, Face.Body, true).x + 10, 6, l.LanesW, 22),
-            Ellipsize(author + " " + s.Doc.Keys + "K", 12, l.LanesW - 90), 12, Text3);
-        Label(new Rect(l.GapX, 6, 80, 22), Lang.T("间隔"), 12, Text3);
+        Fill(new Rect(0, 0, width, HeadHeight), With(Base, 0.72f));
+        var author = s.Doc.Author.Length > 0 ? CustomFingering.PlainText(s.Doc.Author) : Lang.T("未署名");
+        var current = Lang.T("当前手序");
+        Label(new Rect(l.LanesX, 6, l.LanesW, 22), current, 14, Text, bold: true);
+        Label(new Rect(l.LanesX, 26, l.LanesW, 18), Ellipsize(author + "  " + s.Doc.Keys + "K", 12, l.LanesW), 12, Text3);
+        Label(new Rect(l.GapX, 6, FieldLayout.GapColumn, 22), Lang.T("间隔"), 12, Text3);
         for (var k = 0; k < l.RefCount; k++)
         {
             var x = l.RefX(k);
             var w = l.RefLaneW * l.Keys;
-            var head = new Rect(x - 4, 2, w + 8, 30);
-            var hover = tab.Selected.Count > 0 ? _ui.Hover("rh" + refs[k], head) : 0;
+            var head = new Rect(x - 4, 3, w + 8, HeadHeight - 6);
+            var can = tab.Selected.Count > 0;
+            var hover = can ? _ui.Hover("rh" + refs[k], head) : 0;
             if (hover > 0.01f)
             {
-                Fill(head, With(Color.white, 0.06f * hover), 6);
+                Fill(head, With(Color.white, 0.06f * hover), 7);
             }
 
+            var a0 = Alpha;
+            Alpha = a0 * RefAlpha(refs[k]);
             var diff = tab.RefDiff(refs[k]);
-            var name = Ellipsize(EditSession.RefName(refs[k]), 12, w - 22);
-            Label(new Rect(x, 6, w, 22), name, 12, Mix(Text3, Text, hover));
-            Label(new Rect(x, 6, w, 22), diff.ToString(), 12, diff > 0 ? Gold : Text3, Face.Mono, true, TextAnchor.MiddleRight);
-            if (tab.Selected.Count > 0 && _ui.Click(head))
+            Label(new Rect(x, 6, w, 20), Ellipsize(EditSession.RefName(refs[k]), 12, w), 12, Mix(Text2, Text, hover));
+            var note = diff > 0 ? Lang.T("{0} 处不同", diff) : Lang.T("与当前一致");
+            Label(new Rect(x, 25, w, 18), Ellipsize(note, 11, w), 11, diff > 0 ? Gold : Text3);
+            Alpha = a0;
+            if (can && _ui.Click(head))
             {
                 ApplyReference(s, refs[k], whole: false);
             }
@@ -417,7 +514,7 @@ internal sealed partial class EditorLayer
     /// <summary>鼠标下的音符和键：在当前手序里按轨道和时间认（音符上下 9 像素内）；在对照列和间隔列里只按时间认，键为 -1。</summary>
     private static (int Note, int Lane) NoteAt(EditSession s, in FieldLayout l, Vector2 p, int refCount)
     {
-        var right = refCount > 0 ? l.RefX(Math.Min(refCount, l.RefCount) - 1) + (l.RefLaneW * l.Keys) : l.GapX + 80;
+        var right = l.Right;
         if (p.y < HeadHeight || p.y > l.JudgeY + 10 || p.x < l.LanesX - 18 || p.x > right)
         {
             return (-1, -1);

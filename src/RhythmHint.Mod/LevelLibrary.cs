@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -55,6 +56,12 @@ internal sealed class LibraryLevel
 }
 
 /// <summary>
+/// 一关的估算难度（TUF 档位 1–60，0 为未估算）、时长（秒，0 为不知道）和按键数（0 为不知道）。
+/// 曲库里只读关卡文件头，算不出这些：从回放（录制时记下的估算难度和歌曲长度）和在游戏里载入过时记下的（见 <see cref="LevelLibrary.Remember"/>）来。
+/// </summary>
+internal readonly record struct LevelStats(int Tier, double Seconds, int Hits);
+
+/// <summary>
 /// 曲库：自制关卡在哪里（同游戏自制关卡选关界面，scnCLS.GetLibraryItemDirs）——文档\A Dance of Fire and Ice\Worlds 下的每个文件夹，
 /// 以及 Steam 创意工坊订阅的关卡（游戏目录旁的 steamapps\workshop\content\977950）。每个文件夹里用哪个 .adofai 同游戏（LevelHeader.LevelFile）。
 /// 在后台线程读（关卡文件可能几十 MB），读过的按路径和修改时间记住，再打开曲库只读改过的。
@@ -64,8 +71,16 @@ internal sealed class LevelLibrary
     /// <summary>A Dance of Fire and Ice 的 Steam 应用编号（创意工坊文件夹名）。</summary>
     private const string SteamAppId = "977950";
 
+    /// <summary>记下的关卡数据（估算难度、时长、按键数）存在哪：编辑进度文件夹里，一行一关。</summary>
+    private static string StatsFile => System.IO.Path.Combine(EditSession.ProgressFolder, "level-stats.tsv");
+
     private readonly Dictionary<string, LibraryLevel> _known = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LevelStats> _remembered = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, LevelStats> _stats = new(StringComparer.OrdinalIgnoreCase);
     private Task<List<LibraryLevel>>? _scan;
+    private Task<Dictionary<string, LevelStats>>? _statsLoad;
+    private bool _statsReady;        // 这一次读的结果已经换上
+    private bool _statsPending;      // 读完之前记下了新的：读完合并后再写文件（先写会盖掉文件里别的关卡）
 
     public IReadOnlyList<LibraryLevel> Levels { get; private set; } = Array.Empty<LibraryLevel>();
 
@@ -85,11 +100,21 @@ internal sealed class LevelLibrary
         var roots = Roots();
         var known = new Dictionary<string, LibraryLevel>(_known, StringComparer.OrdinalIgnoreCase);
         _scan = Task.Run(() => Scan(roots, known));
+        if (_statsLoad == null || _statsReady)
+        {
+            // 每次打开曲库重读一遍：刚打完的一局有了新回放
+            // 回放一局一个文件，读概要要逐个打开：和扫关卡一样放后台线程
+            var replays = ReplayRecorder.ReplayFolder;
+            var file = StatsFile;
+            _statsReady = false;
+            _statsLoad = Task.Run(() => LoadStats(replays, file));
+        }
     }
 
     /// <summary>每帧调用：后台扫完了就换上新列表。返回列表这一帧变了没有。</summary>
     public bool Poll()
     {
+        PollStats(); // 难度、时长每帧现查（StatsOf），换上了也不用重排列表
         if (_scan == null || !_scan.IsCompleted)
         {
             return false;
@@ -122,6 +147,155 @@ internal sealed class LevelLibrary
 
     /// <summary>按路径找（最近编辑里记的路径）。</summary>
     public LibraryLevel? Find(string path) => _known.TryGetValue(path, out var level) ? level : null;
+
+    /// <summary>这一关的估算难度、时长、按键数（没有记录时三项都是 0）。</summary>
+    public LevelStats StatsOf(string path) => _stats.TryGetValue(path, out var stats) ? stats : default;
+
+    /// <summary>
+    /// 记下现在所在关卡的数据（编辑器打开时在关卡里、或从曲库载入了这一关）：下次在曲库里不在这一关时也能显示估算难度、时长和按键数。
+    /// 和记过的一样时不写文件；写不进去（权限、磁盘满）只记日志，曲库照常用内存里的。
+    /// </summary>
+    public void Remember(string path, LevelStats stats)
+    {
+        if (path.Length == 0 || (stats.Tier <= 0 && stats.Seconds <= 0 && stats.Hits <= 0))
+        {
+            return;
+        }
+
+        if (_remembered.TryGetValue(path, out var old) && old == stats)
+        {
+            return;
+        }
+
+        _remembered[path] = stats;
+        _stats[path] = stats;
+        if (_statsReady)
+        {
+            WriteStats();
+        }
+        else
+        {
+            _statsPending = true;
+        }
+    }
+
+    /// <summary>把记下的关卡数据写进文件（先写临时文件再换上）。</summary>
+    private void WriteStats()
+    {
+        _statsPending = false;
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(StatsFile)!);
+            var lines = _remembered.Select(kv => string.Join("\t",
+                kv.Value.Tier.ToString(CultureInfo.InvariantCulture),
+                kv.Value.Seconds.ToString("0.###", CultureInfo.InvariantCulture),
+                kv.Value.Hits.ToString(CultureInfo.InvariantCulture),
+                kv.Key));
+            var temp = StatsFile + ".tmp";
+            File.WriteAllLines(temp, lines);
+            if (File.Exists(StatsFile))
+            {
+                File.Replace(temp, StatsFile, null);
+            }
+            else
+            {
+                File.Move(temp, StatsFile);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Main.Mod.Logger.Warning($"手序编辑器：记不下关卡数据：{ex.Message}");
+        }
+    }
+
+    /// <summary>后台读完了记下的关卡数据和回放就换上。</summary>
+    private void PollStats()
+    {
+        if (_statsReady || _statsLoad == null || !_statsLoad.IsCompleted)
+        {
+            return;
+        }
+
+        var task = _statsLoad;
+        _statsReady = true;
+        if (task.IsFaulted)
+        {
+            // 读不出来时不写文件（免得用不全的内容盖掉原来的）
+            Main.Mod.Logger.Warning($"手序编辑器：读关卡数据失败：{task.Exception?.GetBaseException().Message}");
+            _stats = new Dictionary<string, LevelStats>(_remembered, StringComparer.OrdinalIgnoreCase);
+            _statsPending = false;
+            return;
+        }
+
+        _stats = task.Result;
+        foreach (var kv in _remembered)
+        {
+            _stats[kv.Key] = kv.Value; // 这次运行里刚记下的比文件里的新
+        }
+
+        foreach (var kv in task.Result)
+        {
+            if (!_remembered.ContainsKey(kv.Key))
+            {
+                _remembered[kv.Key] = kv.Value; // net48 的 Dictionary 没有 TryAdd
+            }
+        }
+
+        if (_statsPending)
+        {
+            WriteStats();
+        }
+
+    }
+
+    /// <summary>
+    /// 后台线程：先用回放（每关最近一局记下的估算难度和歌曲长度），再用记下的文件（游戏里载入过时算的，更准）盖上去。
+    /// 读不了的文件、认不出的行跳过。
+    /// </summary>
+    private static Dictionary<string, LevelStats> LoadStats(string replayFolder, string statsFile)
+    {
+        var stats = new Dictionary<string, LevelStats>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var run in ReplayLibrary.List(replayFolder, 1000)) // 新的在前：每关只取最近一局
+            {
+                if (run.LevelPath.Length > 0 && !stats.ContainsKey(run.LevelPath) && (run.Tier > 0 || run.SongLength > 0))
+                {
+                    stats[run.LevelPath] = new LevelStats(run.Tier, run.SongLength, 0);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 回放文件夹读不了：只用记下的
+        }
+
+        try
+        {
+            if (File.Exists(statsFile))
+            {
+                foreach (var line in File.ReadAllLines(statsFile))
+                {
+                    var parts = line.Split('\t');
+                    if (parts.Length == 4
+                        && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var tier)
+                        && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+                        && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hits)
+                        && parts[3].Length > 0)
+                    {
+                        var old = stats.TryGetValue(parts[3], out var o) ? o : default;
+                        stats[parts[3]] = new LevelStats(tier > 0 ? tier : old.Tier, seconds > 0 ? seconds : old.Seconds, hits);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 记下的文件读不了：只用回放
+        }
+
+        return stats;
+    }
 
     /// <summary>读这一关的试听图（主线程；只试一次）。读不出、没有试听图时按曲名给一个颜色。</summary>
     public static void LoadCover(LibraryLevel level)

@@ -10,17 +10,25 @@ using static RhythmHint.WindowSkin;
 namespace RhythmHint;
 
 /// <summary>
-/// 曲库（示意页 v2 第 1 页，用户：「尤其是这个页面」）：一屏只有一个主角——选中的这一关。左边滚轮式列表（选中的一行放大、亮起，越远越淡），
-/// 右边大封面（关卡试听图裁成的正方形；没有时用这一关的颜色画出轨道）、大标题、几个数字、本关手序卡片和唯一的主按钮「开始编辑」。
-/// 右半边铺着这一关的模糊试听图（朦胧的背景，2026-12-14 用户：要像示意页那样），换关卡时上一张淡出、这一张淡入。
+/// 曲库（照示意页 v2 第 1 页还原，2026-12-14 用户：「尽量做得更还原一些」）：一屏只有一个主角——选中的这一关。
+/// 背景是这一关模糊的试听图铺满整个窗口，左边压暗、往右透出颜色，左右连成一片；左边滚轮式列表（选中的一行放大，用这一关的颜色渐变打底，
+/// 左边一道亮条，越远越淡越靠右，上下两端渐隐），每行左边是 TUF 估算难度图标；右边主角区见 EditorLayer.LibraryHero.cs。
 /// 两个分页：最近编辑（现在所在的关卡排第一）、自制关卡（文档里的 Worlds 和创意工坊订阅的）。
-/// 动效（EditorLayer.Motion.cs）：打开、回到曲库时顶栏、列表、主角区分批搭起来；换一关时上一关往左淡出，新的一关从右边进来，
-/// 封面由大到正常，标题从左往右擦出来，数字往上数，卡片一张张滑进来。
+/// 不画投影（2026-12-14 用户：不要加阴影）。
 /// </summary>
 internal sealed partial class EditorLayer
 {
     private const string SearchField = "rh-ed-search";
-    private const float RowStep = 84;
+
+    /// <summary>列表一行的高度（选中的一行 128）和行距（示意页 .wi：84、92）。</summary>
+    private const float RowHeight = 84;
+
+    private const float RowStep = 92;
+
+    /// <summary>顶栏高度和左右留白（示意页 .top2：96、56）。</summary>
+    private const float TopBar = 96;
+
+    private const float SidePad = 56;
 
     private IReadOnlyList<RecentLevel> _recent = Array.Empty<RecentLevel>();
     private readonly List<LibEntry> _entries = new();
@@ -47,18 +55,22 @@ internal sealed partial class EditorLayer
     private Rect? _flySource;
     private LibEntry? _loadingEntry;
 
-    // 现在所在的关卡（每帧只读一次）
+    // 现在所在的关卡（每帧只读一次）和它的谱面指纹（手序卡片看「谱面一致」用，换关时才算）
     private int _currentFrame = -1;
     private LibEntry? _currentEntry;
+    private string _currentChart = string.Empty;
 
-    /// <summary>列表里的一关：关卡文件（官方关卡是编号）、显示的名字、曲库里读到的信息（最近编辑里不在曲库的为 null）。</summary>
+    /// <summary>列表里的一关：关卡文件（官方关卡是编号）、显示的名字（去掉了富文本标签）、曲库里读到的信息（最近编辑里不在曲库的为 null）。</summary>
     private sealed class LibEntry
     {
         public LibEntry(string path, string song, string artist, LibraryLevel? level, bool current)
         {
+            // 关卡标题常带 Unity 富文本（<size=65>、<color>），显示时去掉（2026-12-14 用户截图：「deleted</size>」原样显示）
+            var plain = CustomFingering.PlainText(song);
             Path = path;
-            Song = song.Length > 0 ? song : System.IO.Path.GetFileNameWithoutExtension(path);
-            Artist = artist;
+            Song = plain.Length > 0 ? plain : System.IO.Path.GetFileNameWithoutExtension(path);
+            Artist = CustomFingering.PlainText(artist);
+            Charter = CustomFingering.PlainText(level?.Header.Charter ?? string.Empty);
             Level = level;
             Current = current;
             SongKey = CustomFingering.SongKey(song, artist);
@@ -71,6 +83,8 @@ internal sealed partial class EditorLayer
 
         public string Artist { get; }
 
+        public string Charter { get; }
+
         public LibraryLevel? Level { get; }
 
         public bool Current { get; }
@@ -78,8 +92,6 @@ internal sealed partial class EditorLayer
         public string SongKey { get; }
 
         private Color NameHue { get; }
-
-        public string Charter => Level?.Header.Charter ?? string.Empty;
 
         /// <summary>这一关的颜色：试听图的平均色，没有试听图时按名字定的。</summary>
         public Color Hue => Level != null && Level.Blur != null ? Level.Hue : NameHue;
@@ -126,6 +138,7 @@ internal sealed partial class EditorLayer
     private void BuildEntries()
     {
         var current = CurrentLevelEntry();
+
         // 每帧都要比（不拼字符串，免得每帧产生垃圾）
         var key = (_libTab, _libQuery, _library.Levels.Count, _recent.Count, current?.Path ?? string.Empty);
         if (key == _entriesKey)
@@ -173,7 +186,10 @@ internal sealed partial class EditorLayer
         static bool Has(string text, string q) => text.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    /// <summary>现在所在的关卡（打开编辑器时在关卡里）：排在最近编辑第一个。每帧只读一次。</summary>
+    /// <summary>
+    /// 现在所在的关卡（打开编辑器时在关卡里）：排在最近编辑第一个。每帧只读一次。
+    /// 顺便记下这一关的估算难度、时长和按键数（<see cref="LevelLibrary.Remember"/>），以后不在这一关时曲库也能显示。
+    /// </summary>
     private LibEntry? CurrentLevelEntry()
     {
         if (_currentFrame == Time.frameCount)
@@ -190,6 +206,13 @@ internal sealed partial class EditorLayer
         }
 
         var path = LevelPathNow();
+        if (path.Length > 0)
+        {
+            var hits = snapshot.Hits;
+            var tier = Main.Overlay!.Frame.DifficultyTier > 0 ? Main.Overlay.Frame.DifficultyTier : snapshot.Tier;
+            _library.Remember(path, new LevelStats(tier, hits.Count > 0 ? Math.Round(hits[hits.Count - 1].Time, 1) : 0, hits.Count));
+        }
+
         // 同一关沿用上一帧的（曲库扫描完之前读不到封面，扫到了再换）
         if (_currentEntry != null && SamePath(_currentEntry.Path, path) && (_currentEntry.Level != null || _library.Scanning))
         {
@@ -197,7 +220,20 @@ internal sealed partial class EditorLayer
         }
 
         _currentEntry = path.Length == 0 ? null : new LibEntry(path, snapshot.Info.Song, snapshot.Info.Artist, _library.Find(path), true);
+        _currentChart = _currentEntry != null ? CustomFingering.ChartPrint(snapshot.Hits) : string.Empty;
         return _currentEntry;
+    }
+
+    /// <summary>这一关的估算难度档位：跟着「估算难度」开关（关着为 0）；在这一关里用正在显示的估算，否则用记下的（同回放库）。</summary>
+    private int TierOf(LibEntry entry)
+    {
+        if (!Main.Settings.ShowDifficulty)
+        {
+            return 0;
+        }
+
+        var frame = Main.Overlay?.Frame.DifficultyTier ?? 0;
+        return entry.Current && frame > 0 ? frame : _library.StatsOf(entry.Path).Tier;
     }
 
     private void LibraryKeys()
@@ -267,6 +303,7 @@ internal sealed partial class EditorLayer
             _heroAt = Now;
         }
 
+        // 背景：模糊的试听图铺满整个窗口，换关卡时交叉淡化；压暗的渐变左右连成一片（示意页 .bgart + .bgshade）
         var swap = OutQuart(Phase(_heroAt, 0, 0.5f));
         Fill(whole, Base);
         if (_heroPrev != null && swap < 1)
@@ -274,18 +311,18 @@ internal sealed partial class EditorLayer
             Backdrop(whole, _heroPrev.Level, _heroPrev.Hue, 1 - swap);
         }
 
-        var hue = entry?.Hue ?? Accent;
+        var hue = entry?.Hue ?? Ok;
         Backdrop(whole, entry?.Level, hue, _heroPrev == null ? Build(_pageAt, 0.05f, 0.8f) : swap);
         BackdropShade(whole);
-        Glow(new Rect(whole.width * 0.55f, -whole.height * 0.35f, whole.width * 0.6f, whole.height * 0.8f), With(EaseColor("ed:lhue", hue), 0.16f));
 
-        var listW = Mathf.Min(560, whole.width * 0.32f);
-        LibraryHeader(new Rect(60, 34, whole.width - 120, 52));
-        WheelList(new Rect(60, 120, listW, whole.height - 200));
-        var heroRect = new Rect(60 + listW + 70, 150, whole.width - (60 + listW + 70) - 60, whole.height - 220);
+        var listW = Mathf.Min(560, whole.width * 0.3f);
+        LibraryHeader(new Rect(SidePad, 0, whole.width - (SidePad * 2), TopBar));
+        WheelList(new Rect(0, TopBar, SidePad + listW + 48, whole.height - TopBar), listW);
+        var heroX = SidePad + listW + 104;
+        var heroRect = new Rect(heroX, TopBar, whole.width - heroX - 64, whole.height - TopBar);
         if (entry == null)
         {
-            EmptyLibrary(heroRect);
+            EmptyLibrary(new Rect(heroRect.x, heroRect.y + 54, heroRect.width, heroRect.height - 54));
         }
         else
         {
@@ -303,9 +340,10 @@ internal sealed partial class EditorLayer
         }
 
         var legend = Build(_pageAt, 0.5f, 0.5f);
-        Shifted(0, 0, legend, () => Legend(new Rect(60, whole.height - 52, listW, 24)));
+        Shifted(0, 0, legend, () => Legend(new Rect(SidePad + 22, whole.height - 52, listW, 24)));
     }
 
+    /// <summary>顶栏（示意页 .top2）：绿色圆角方块标志、标题、带数量的分页；右边搜索框（带 Ctrl F）和「Esc 返回游戏」。</summary>
     private void LibraryHeader(Rect r)
     {
         var left = Build(_pageAt, 0, 0.55f);
@@ -316,64 +354,81 @@ internal sealed partial class EditorLayer
 
     private void HeaderLeft(Rect r)
     {
-        Logo(new Rect(r.x, r.y + 12, 30, 26), 0.4f);
+        var cy = r.center.y;
+        var logo = new Rect(r.x, cy - 15, 30, 30);
+        Gradient(logo, new Color(0.49f, 0.94f, 0.71f), new Color(0.13f, 0.66f, 0.63f), 9);
+        Icon(logo.center, 17, "pen", Ink);
         var title = Lang.T("手序编辑器");
-        Label(new Rect(r.x + 44, r.y + 6, 200, 40), title, 18, Text, Face.Display);
-        var x = r.x + 44 + Measure(title, 18, Face.Display).x + 56;
+        var tw = Measure(title, 18, Face.Display).x;
+        Label(new Rect(logo.xMax + 12, cy - 20, tw + 4, 40), title, 18, Text, Face.Display);
+        var x = logo.xMax + 12 + tw + 24;
         var current = CurrentLevelEntry() != null ? 1 : 0;
-        var tabs = new[] { (Lang.T("最近编辑"), _recent.Count + current), (Lang.T("自制关卡"), _library.Levels.Count) };
-        var xs = new float[tabs.Length];
-        for (var i = 0; i < tabs.Length; i++)
+        var onX = 0f;
+        var onW = 0f;
+        for (var i = 0; i < 2; i++)
         {
-            var (label, count) = tabs[i];
-            var lw = Measure(label, 15, Face.Body, true).x;
-            var cw = Measure(count.ToString(CultureInfo.InvariantCulture), 12, Face.Mono).x;
-            var tr = new Rect(x, r.y + 8, lw + cw + 10, 36);
-            xs[i] = x;
+            var label = i == 0 ? Lang.T("最近编辑") : Lang.T("自制关卡");
+            var count = (i == 0 ? _recent.Count + current : _library.Levels.Count).ToString(CultureInfo.InvariantCulture);
             var on = _libTab == i;
+            var lw = Measure(label, 15, Face.Body, on).x;
+            var cw = Measure(count, 12, Face.Mono).x;
+            var tr = new Rect(x, cy - 20, 16 + lw + 6 + cw + 16, 40);
             var hover = _ui.Hover("ltab" + i, tr);
-            Label(new Rect(tr.x, tr.y, lw + 4, tr.height), label, 15, on ? Text : Mix(Text3, Text2, hover), bold: on);
-            Label(new Rect(tr.x + lw + 6, tr.y + 2, cw + 4, tr.height), count.ToString(CultureInfo.InvariantCulture), 12, Text3, Face.Mono);
+            Fill(tr, With(Color.white, 0.05f * hover), 10); // 悬停时出浅底（同示意页 .tabs2）
+            Label(new Rect(tr.x + 16, tr.y, lw + 4, tr.height), label, 15, on ? Text : Mix(Text3, Text2, hover), bold: on);
+            Label(new Rect(tr.x + 16 + lw + 6, tr.y + 1, cw + 4, tr.height), count, 12, With(Text3, 0.7f), Face.Mono);
             if (_ui.Click(tr))
             {
                 SwitchTab(i);
             }
 
-            x = tr.xMax + 34;
+            if (on)
+            {
+                onX = tr.x + 16;
+                onW = tr.width - 32;
+            }
+
+            x = tr.xMax + 6;
         }
 
-        // 选中的分页下面一道带光的线，滑过去时宽度跟着变
-        var uw = Measure(tabs[_libTab].Item1, 15, Face.Body, true).x;
-        var ux = Motion.Reduced ? xs[_libTab] : Motion.Spring("ed:ltabx", xs[_libTab], 4, 0.9f);
-        var uwide = Motion.Reduced ? uw : Motion.Spring("ed:ltabw", uw, 4, 0.9f);
-        Glow(new Rect(ux - 10, r.y + 40, uwide + 20, 14), With(Ok, 0.45f));
-        Fill(new Rect(ux, r.y + 45, uwide, 3), Ok, 2);
+        // 选中的分页下面一道带光的绿线，换分页时滑过去、宽度跟着变
+        var ux = Motion.Reduced ? onX : Motion.Spring("ed:ltabx", onX, 4, 0.9f);
+        var uw = Motion.Reduced ? onW : Motion.Spring("ed:ltabw", onW, 4, 0.9f);
+        Glow(new Rect(ux - 12, cy + 12, uw + 24, 16), With(Ok, 0.5f));
+        Fill(new Rect(ux, cy + 17, uw, 3), Ok, 2);
     }
 
     private void HeaderRight(Rect r)
     {
+        var cy = r.center.y;
+
+        // 「Esc 返回游戏」：键帽加文字，整块可点；同示意页 .ghost，平时没有底，悬停时出浅底
         var back = Lang.T("返回游戏");
-        var keyW = Measure("Esc", 12, Face.Mono, true).x + 10;
-        var bw = Ui.ButtonWidth(back, null) + keyW + 10;
-        var br = new Rect(r.xMax - bw, r.y + 8, bw, 38);
+        var keyW = Measure("Esc", 12, Face.Mono, true).x + 14;
+        var bw = 12 + keyW + 10 + Measure(back, 14).x + 14;
+        var br = new Rect(r.xMax - bw, cy - 20, bw, 40);
         var hover = _ui.Hover("lback", br);
-        Fill(br, With(Color.white, 0.04f + (0.05f * hover)), 10);
-        KeyHint(new Rect(br.x + 12, br.y + 9, keyW, 20), "Esc", Text3);
-        Label(new Rect(br.x + 12 + keyW + 10, br.y, bw, br.height), back, 14, Mix(Text2, Text, hover));
-        if (_ui.Click(br))
+        var pressed = _ui.Click(br, out var down);
+        var body = new Rect(br.x, br.y + (down ? 1 : 0), br.width, br.height);
+        Fill(body, With(Color.white, 0.06f * hover), 12);
+        LibKey(new Rect(body.x + 12, body.center.y - 11, keyW, 22), "Esc", Text2, With(Color.white, 0.08f));
+        Label(new Rect(body.x + 12 + keyW + 10, body.y, bw, body.height), back, 14, Mix(Text2, Text, hover));
+        if (pressed)
         {
             Close();
         }
 
-        var search = new Rect(br.x - 400, r.y + 6, 380, 42);
+        // 搜索框（示意页 .searchmini：340×44，右边 Ctrl F 键帽）
+        var search = new Rect(br.x - 28 - 340, cy - 22, 340, 44);
         var focused = GUI.GetNameOfFocusedControl() == SearchField;
         var lit = Motion.Ease("ed:searchlit", focused ? 1 : 0, 0.2f);
-        Fill(search, With(Color.white, 0.045f + (0.025f * lit)), 14);
-        Stroke(search, Color.Lerp(With(Color.white, 0.07f), With(Ok, 0.7f), lit), 1, 14);
-        Icon(new Vector2(search.x + 22, search.center.y), 16, "search", Mix(Text3, Text, lit));
+        var sh = _ui.Hover("lsearch", search);
+        Fill(search, With(Color.white, 0.05f + (0.02f * sh) + (0.02f * lit)), 14);
+        Stroke(search, Color.Lerp(With(Color.white, 0.07f + (0.04f * sh)), With(Ok, 0.7f), lit), 1, 14);
+        Icon(new Vector2(search.x + 24, search.center.y), 16, "search", Mix(Text3, Text, lit));
         if (_libQuery.Length == 0 && !focused)
         {
-            Label(new Rect(search.x + 42, search.y, 260, search.height), Lang.T("搜索曲名、曲师或谱师"), 14, Text3);
+            Label(new Rect(search.x + 44, search.y, 220, search.height), Lang.T("搜索曲名、曲师或谱师"), 14, Text3);
         }
 
         if (_focusSearch && Event.current.type == EventType.Repaint)
@@ -382,16 +437,21 @@ internal sealed partial class EditorLayer
             GUI.FocusControl(SearchField);
         }
 
-        var q = _ui.TextField(SearchField, new Rect(search.x + 42, search.y, search.width - 110, search.height), _libQuery, 14, out _);
+        var q = _ui.TextField(SearchField, new Rect(search.x + 44, search.y, search.width - 116, search.height), _libQuery, 14, out _);
         if (q != _libQuery)
         {
             _libQuery = q;
         }
 
-        KeyHint(new Rect(search.xMax - 62, search.y + 11, 50, 20), "Ctrl F", Text3);
+        var kw = Measure("Ctrl F", 12, Face.Mono, true).x + 14;
+        LibKey(new Rect(search.xMax - 14 - kw, search.center.y - 11, kw, 22), "Ctrl F", Text2, With(Color.white, 0.08f));
     }
 
-    private void WheelList(Rect r)
+    /// <summary>
+    /// 滚轮式列表（示意页 .wheel）：选中的一行在中间偏上、放大到 128 高，上下的行依次排开，越远越淡（每行 −20%，最淡 18%）、越往右缩（每行 14 像素）；
+    /// 上下两端再渐隐（上 12%、下 18%）。滚轮、方向键换选中时整列弹簧滑动。
+    /// </summary>
+    private void WheelList(Rect area, float listW)
     {
         if (_entries.Count == 0)
         {
@@ -399,37 +459,39 @@ internal sealed partial class EditorLayer
         }
 
         var e = Event.current;
-        if (e.type == EventType.ScrollWheel && _ui.Interactive && r.Contains(e.mousePosition))
+        if (e.type == EventType.ScrollWheel && _ui.Interactive && area.Contains(e.mousePosition))
         {
             MoveSelection(e.delta.y > 0 ? 1 : -1);
             e.Use();
         }
 
         var wheel = Motion.Reduced ? _libSelected : Motion.Spring("ed:wheel", _libSelected, 3.2f, 0.92f);
-        var centerY = r.y + (r.height * 0.46f);
-        var first = Mathf.Max(0, Mathf.FloorToInt(wheel - (r.height / RowStep / 2) - 1));
-        var last = Mathf.Min(_entries.Count - 1, Mathf.CeilToInt(wheel + (r.height / RowStep / 2) + 1));
+        var center = area.y + (area.height * 0.366f);
+        var first = Mathf.Max(0, Mathf.FloorToInt(wheel - 6));
+        var last = Mathf.Min(_entries.Count - 1, Mathf.CeilToInt(wheel + 8));
         var since = Mathf.Max(_pageAt, _listAt);
         for (var i = first; i <= last; i++)
         {
             var d = i - wheel;
-            var y = centerY + (d * RowStep) + ((d > 0 ? 22 : d < 0 ? -22 : 0) * Mathf.Clamp01(Mathf.Abs(d)));
-            var fade = Mathf.Clamp01(1 - (Mathf.Abs(d) * 0.2f));
-            if (y < r.y - 40 || y > r.yMax + 40 || fade <= 0.05f)
+            var focus = Mathf.Clamp01(1 - Mathf.Abs(d));
+            var h = Mathf.Lerp(RowHeight, 128, focus);
+            var top = RowTop(center, d);
+            var mid = top + (h / 2);
+            var edge = Mathf.InverseLerp(area.y, area.yMax, mid);
+            var mask = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 0.12f, edge)) * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.82f, 1, edge)));
+            var fade = Mathf.Max(0.18f, 1 - (Mathf.Abs(d) * 0.2f)) * mask;
+            if (fade <= 0.01f)
             {
                 continue;
             }
 
             // 一行行从左边滑进来：离选中的越远越晚
-            var build = Build(since, 0.04f + (Mathf.Abs(i - _libSelected) * 0.045f), 0.5f);
-            var indent = Mathf.Abs(d) * Mathf.Abs(d) * 6;
-            var selected = i == _libSelected;
-            var focus = Mathf.Clamp01(1 - Mathf.Abs(d));
-            var h = Mathf.Lerp(76, 124, focus);
-            var row = new Rect(r.x + indent, y - (h / 2), r.width - indent, h);
+            var build = Build(since, 0.04f + (Mathf.Min(Mathf.Abs(i - _libSelected), 8) * 0.045f), 0.5f);
+            var row = new Rect(SidePad + (Mathf.Abs(d) * 14), top, listW, h);
             var item = _entries[i];
-            Shifted(-48 * (1 - build), 0, fade * build, () => Row(item, row, focus, selected));
-            if (build > 0.5f && _ui.Click(row))
+            var index = i;
+            Shifted(-48 * (1 - build), 0, fade * build, () => Row(item, index, row, focus));
+            if (build > 0.5f && fade > 0.1f && _ui.Click(row))
             {
                 if (_lastRowIndex == i && Time.unscaledTime - _lastRowClick < 0.35f)
                 {
@@ -447,62 +509,103 @@ internal sealed partial class EditorLayer
         }
     }
 
-    private void Row(LibEntry entry, Rect row, float focus, bool selected)
+    /// <summary>第 d 行（d 是离选中的距离，可以是小数）的上边：选中的一行顶在 center − 64，上面一行顶在 center − 156，下面一行在 center + 72，再往外每行 92。</summary>
+    private static float RowTop(float center, float d)
+    {
+        if (d >= 1)
+        {
+            return center + 72 + ((d - 1) * RowStep);
+        }
+
+        if (d <= -1)
+        {
+            return center - 156 + ((d + 1) * RowStep);
+        }
+
+        return d >= 0 ? Mathf.Lerp(center - 64, center + 72, d) : Mathf.Lerp(center - 64, center - 156, -d);
+    }
+
+    /// <summary>
+    /// 列表的一行（示意页 .wi）：左边估算难度图标（46，选中 64），曲名、曲师，右边状态圆点（选中时带文字）。
+    /// 选中的一行用这一关的颜色往右渐变打底、一圈细亮边、左边一道带光的白条；没选中的悬停时出浅底。
+    /// </summary>
+    private void Row(LibEntry entry, int index, Rect row, float focus)
     {
         var hue = entry.Hue;
+        var hover = _ui.Hover("lrow" + index, row);
+        if (focus < 0.98f && hover > 0.01f)
+        {
+            Fill(row, With(Color.white, 0.04f * hover * (1 - focus)), 20);
+        }
+
         if (focus > 0.02f)
         {
             var a = Alpha;
             Alpha = a * focus;
-            Shadow(row, 18, 0.4f, 6);
-            Gradient(row, Color.Lerp(hue, Base, 0.55f), Color.Lerp(hue, Base, 0.88f), 18);
-            Stroke(row, With(Color.white, 0.12f), 1, 18);
-            Fill(new Rect(row.x - 1, row.y + 18, 4, row.height - 36), Color.white, 2);
+            Gradient(row, With(Color.Lerp(hue, Color.black, 0.15f), 0.42f), With(Color.white, 0.03f), 20);
+            Stroke(row, With(Color.white, 0.12f), 1, 20);
+            var bar = new Rect(row.x - 1, row.y + 22, 4, row.height - 44);
+            Glow(new Rect(bar.x - 14, bar.y - 10, bar.width + 28, bar.height + 20), With(Color.white, 0.35f));
+            Fill(bar, Color.white, 2);
             Alpha = a;
         }
 
-        var badge = Mathf.Lerp(40, 60, focus);
-        var center = new Vector2(row.x + 24 + (badge / 2), row.center.y);
-        DifficultyCircle(center, badge / 2, entry.Level?.Header.Difficulty ?? 0, hue);
-        var tx = center.x + (badge / 2) + 18;
-        var size = focus > 0.5f ? 25 : 15;
-        var face = focus > 0.5f ? Face.Display : Face.Body;
-        var tw = row.xMax - tx - 150;
-        Label(new Rect(tx, row.center.y - (focus > 0.5f ? 26 : 20), tw, 34), Ellipsize(entry.Song, size, tw, face, true), size, Text, face, true);
-        var sub = entry.Current ? Lang.T("{0}　当前关卡", entry.Artist) : entry.Artist;
-        Label(new Rect(tx, row.center.y + (focus > 0.5f ? 8 : 4), tw, 20), Ellipsize(sub, 13, tw), 13, Text3);
+        var x = row.x + 22;
+        if (Main.Settings.ShowDifficulty)
+        {
+            var icon = Mathf.Lerp(46, 64, focus);
+            TierIcon(new Rect(x, row.center.y - (icon / 2), icon, icon), TierOf(entry));
+            x += icon + 18;
+        }
 
+        var big = focus > 0.5f;
         var status = Status(entry);
+        var statusW = status.Text.Length > 0 ? (big ? Measure(status.Text, 12).x + 18 : 10) : 0;
+        var tw = row.xMax - 22 - statusW - 12 - x;
+        var size = big ? 25 : 18;
+        Label(new Rect(x, row.center.y - (big ? 26 : 21), tw, 34), Ellipsize(entry.Song, size, tw, Face.Display), size, Text, Face.Display);
+        var sub = entry.Current ? Lang.T("{0}　当前关卡", entry.Artist) : entry.Artist;
+        Label(new Rect(x, row.center.y + (big ? 8 : 4), tw, 20), Ellipsize(sub, 13, tw), 13, Mix(Text3, Text2, focus));
+
         if (status.Text.Length > 0)
         {
-            var sw = Measure(status.Text, 12).x;
-            Circle(new Vector2(row.xMax - 30 - (focus > 0.5f ? sw + 12 : 0), row.center.y), 4, status.Color);
-            if (focus > 0.5f)
+            var dotX = row.xMax - 22 - statusW + 4;
+            Circle(new Vector2(dotX, row.center.y), 4, status.Color);
+            if (big)
             {
-                Label(new Rect(row.xMax - 24 - sw, row.y, sw + 4, row.height), status.Text, 12, Text3);
+                Label(new Rect(dotX + 10, row.y, statusW, row.height), status.Text, 12, Text3);
             }
         }
+    }
+
+    /// <summary>TUF 估算难度图标（DifficultyBadge，TUF 官方图标，CC BY 4.0）；还没有估算时画一个写着「未估算」的浅色圆角块（示意页 .nod）。</summary>
+    private static void TierIcon(Rect r, int tier)
+    {
+        if (tier > 0 && DifficultyBadge.IconFor(tier) is { } icon)
+        {
+            Picture(r, icon);
+            return;
+        }
+
+        if (tier > 0)
+        {
+            Label(r, DifficultyTiers.Name(tier), 15, Text, Face.Mono, true, TextAnchor.MiddleCenter); // 图标资源缺失时写档位名
+            return;
+        }
+
+        Fill(r, With(Color.white, 0.06f), r.width * 0.26f);
+        Label(r, Lang.T("未估算"), 12, With(Text3, 0.8f), anchor: TextAnchor.MiddleCenter);
     }
 
     /// <summary>行尾的小圆点：有专属手序（绿）、有没保存的修改（橙，只认得出这次运行打开过的关卡）。</summary>
     private (string Text, Color Color) Status(LibEntry entry)
     {
-        if (_session != null && entry.Current && _session.Dirty)
+        if (_session != null && SamePath(_session.LevelPath, entry.Path) && _session.Dirty)
         {
-            return (Lang.T("有未保存的修改"), Accent);
+            return (Lang.T("有未保存的修改"), Warn);
         }
 
         return CardsFor(entry).Count > 0 ? (Lang.T("有专属手序"), Ok) : (string.Empty, Ok);
-    }
-
-    /// <summary>难度圆章：关卡设置里的难度（1–10），颜色越难越红。</summary>
-    private static void DifficultyCircle(Vector2 c, float radius, int difficulty, Color hue)
-    {
-        var color = difficulty <= 0 ? hue : Color.HSVToRGB(Mathf.Lerp(0.38f, 0f, Mathf.Clamp01((difficulty - 1) / 9f)), 0.62f, 0.92f);
-        Circle(c, radius, Color.Lerp(color, Base, 0.35f));
-        Circle(c, radius - 2, Color.Lerp(color, Base, 0.65f));
-        var text = difficulty > 0 ? difficulty.ToString(CultureInfo.InvariantCulture) : "?";
-        Label(new Rect(c.x - radius, c.y - radius, radius * 2, radius * 2), text, radius > 24 ? 18 : 15, Text, Face.Mono, true, TextAnchor.MiddleCenter);
     }
 
     /// <summary>手序文件夹里认得出是这首歌的手序（按曲师和曲名比）。每帧每行都要问，文件夹两秒最多读一次。</summary>
@@ -516,208 +619,6 @@ internal sealed partial class EditorLayer
         }
 
         return _filesBySong.TryGetValue(entry.SongKey, out var list) && entry.SongKey != "|" ? list : NoCards;
-    }
-
-    /// <summary>
-    /// 主角区：封面、难度、大标题、曲师和谱师、几个数字、本关手序卡片、开始编辑。since 是这一关开始搭的时间（各块按先后错开），
-    /// live 为假时是淡出中的上一关（不记封面位置、不响应）。
-    /// </summary>
-    private void Hero(LibEntry entry, Rect r, float since, bool live)
-    {
-        float B(float delay, float duration = 0.55f) => live ? Build(since, delay, duration) : 1;
-
-        var coverSize = Mathf.Min(340, r.width * 0.34f);
-        var cover = new Rect(r.x, r.y, coverSize, coverSize);
-        if (live)
-        {
-            _heroCover = cover;
-        }
-
-        // 封面：由大到正常、由淡到实；正在从编辑页飞回来时先不画（飞到了再出现）
-        var pc = B(0, 0.6f);
-        var flying = Flight >= 0 && !_flightToEdit && live;
-        if (!flying)
-        {
-            var saved = GUI.matrix;
-            if (pc < 1 && !Motion.Reduced)
-            {
-                GUIUtility.ScaleAroundPivot(Vector2.one * Mathf.Lerp(1.08f, 1, pc), cover.center);
-            }
-
-            var a = Alpha;
-            Alpha = a * pc;
-            Shadow(cover, 28, 0.6f, 12);
-            CoverArt(cover, entry.Level?.Cover, entry.Hue, entry.Level?.Points, 24);
-            Alpha = a;
-            GUI.matrix = saved;
-        }
-
-        var x = cover.xMax + 48;
-        var w = r.xMax - x;
-        var y = cover.y + 6;
-        var header = entry.Level?.Header;
-        var pt = B(0.08f, 0.45f);
-        Shifted(18 * (1 - pt), 0, pt, () =>
-        {
-            var tx = x;
-            if (header != null && header.Difficulty > 0)
-            {
-                tx += Ui.Tag(new Vector2(tx, y), Lang.T("关卡难度 {0}", header.Difficulty), Gold) + 8;
-            }
-
-            if (entry.Current)
-            {
-                Ui.Tag(new Vector2(tx, y), Lang.T("当前关卡"), Ok);
-            }
-        });
-
-        y += 36;
-        Wipe(new Rect(x - 2, y, w, 66), Ellipsize(entry.Song, 52, w, Face.Display), 52, Text, Face.Display, live ? OutQuart(Phase(since, 0.12f, 0.55f)) : 1);
-        y += 72;
-        var by = entry.Charter.Length > 0 ? Lang.T("{0}　　谱师 {1}", entry.Artist, entry.Charter) : entry.Artist;
-        var pb = B(0.2f, 0.5f);
-        var byY = y;
-        Shifted(18 * (1 - pb), 0, pb, () => Label(new Rect(x, byY, w, 26), Ellipsize(by, 18, w, Face.Display), 18, Text2, Face.Display));
-        y += 52;
-
-        // 数字：往上数（BPM、砖数、手序份数）
-        var cards = CardsFor(entry);
-        var count = live ? OutExpo(Phase(since, 0.24f, 0.9f)) : 1;
-        var stats = new List<(string Value, string Label)>();
-        if (header != null)
-        {
-            if (header.Bpm > 0)
-            {
-                stats.Add((Math.Round(header.Bpm * count, header.Bpm % 1 == 0 ? 0 : 1).ToString(CultureInfo.InvariantCulture), "BPM"));
-            }
-
-            stats.Add((Mathf.RoundToInt(header.Tiles * count).ToString("N0", CultureInfo.InvariantCulture), Lang.T("块砖")));
-        }
-
-        stats.Add((Mathf.RoundToInt(cards.Count * count).ToString(CultureInfo.InvariantCulture), Lang.T("份手序")));
-        var ps = B(0.22f, 0.5f);
-        var sy = y;
-        Shifted(0, 0, ps, () =>
-        {
-            var sx = x;
-            foreach (var (value, label) in stats)
-            {
-                var vw = Mathf.Max(Measure(value, 25, Face.Display).x, Measure(label, 12).x, 44);
-                Label(new Rect(sx, sy, vw + 4, 34), value, 25, Text, Face.Display);
-                Label(new Rect(sx, sy + 34, vw + 4, 18), label, 12, Text3);
-                sx += vw + 44;
-            }
-        });
-
-        // 本关手序：每份一张卡片，最后一张是新建；一张张从右边滑进来
-        var cy = Mathf.Max(cover.yMax + 44, y + 90);
-        var pl = B(0.28f, 0.5f);
-        var lineY = cy;
-        Shifted(0, 0, pl, () =>
-        {
-            Label(new Rect(r.x, lineY, 200, 18), Lang.T("本关手序"), 13, Text3);
-            Fill(new Rect(r.x + 80, lineY + 9, (r.width - 80) * pl, 1), With(Color.white, 0.07f));
-        });
-        cy += 30;
-        var cardW = Mathf.Min(250, (r.width - (3 * 16)) / 4);
-        var cx = r.x;
-        var shown = Mathf.Min(cards.Count, Mathf.Max(0, (int)((r.width + 16) / (cardW + 16)) - 1));
-        for (var i = 0; i <= shown; i++)
-        {
-            var pi = B(0.32f + (i * 0.06f), 0.5f);
-            var card = new Rect(cx, cy, cardW, 128);
-            if (i < shown)
-            {
-                var file = cards[i];
-                Shifted(30 * (1 - pi), 0, pi, () => FingeringCard(file, card, _libCard == file.Name));
-            }
-            else
-            {
-                Shifted(30 * (1 - pi), 0, pi, () => NewCard(card, _libCard == string.Empty));
-            }
-
-            cx += cardW + 16;
-        }
-
-        cy += 128 + 36;
-
-        // 主按钮：最后出现，光从按钮下面亮起来
-        var pa = B(0.44f, 0.5f);
-        var label2 = Lang.T("开始编辑");
-        var bw = Ui.ButtonWidth(label2, null, true) + 88;
-        var button = new Rect(r.x, cy, bw, 58);
-        Shifted(0, 0, pa, () =>
-        {
-            _ui.Hue = Ok;
-            if (_ui.Button("start", button, label2, null, ButtonKind.Primary, true) && live)
-            {
-                StartEdit(entry);
-            }
-
-            _ui.Hue = Accent;
-            KeyHint(new Rect(button.xMax - 70, button.y + 19, 56, 20), "Enter", Ink);
-            var note = entry.Current ? Lang.T("编辑当前关卡，无需重新载入。") : Lang.T("将在游戏中载入此关卡，载入完成后进入编辑。");
-            Label(new Rect(button.xMax + 24, button.y, Mathf.Min(320, r.xMax - button.xMax - 24), button.height), note, 13, Text3, wrap: true);
-            if (entry.Level != null)
-            {
-                var open = Lang.T("在文件夹中显示");
-                var ow = Ui.ButtonWidth(open, "folder");
-                if (_ui.Button("reveal", new Rect(r.xMax - ow, button.y + 9, ow, 40), open, "folder", ButtonKind.Ghost) && live)
-                {
-                    Reveal(entry.Level.Folder);
-                }
-            }
-        });
-    }
-
-    private void FingeringCard(FingeringCandidate file, Rect r, bool selected)
-    {
-        var hover = _ui.Hover("card" + file.Name, r);
-        var lit = Motion.Ease("ed:card:" + file.Name, selected ? 1 : 0, 0.18f);
-        Fill(r, With(Color.white, 0.04f + (0.03f * hover) + (0.03f * lit)), 16);
-        Stroke(r, Color.Lerp(With(Color.white, 0.07f), With(Ok, 0.9f), lit), 1 + (0.5f * lit), 16);
-        if (lit > 0.01f)
-        {
-            var a = Alpha;
-            Alpha = a * lit;
-            Glow(new Rect(r.x - 20, r.y - 16, r.width + 40, r.height + 32), With(Ok, 0.12f));
-            Circle(new Vector2(r.xMax - 22, r.y + 22), 10 * lit, Ok);
-            Icon(new Vector2(r.xMax - 22, r.y + 22), 13, "check", Ink);
-            Alpha = a;
-        }
-
-        var author = file.File.Author.Length > 0 ? CustomFingering.PlainText(file.File.Author) : Lang.T("未署名");
-        var initial = author.Substring(0, 1).ToUpperInvariant();
-        var c = new Vector2(r.x + 34, r.y + 34);
-        Circle(c, 16, LevelLibrary.NameHue(author));
-        Label(new Rect(c.x - 16, c.y - 16, 32, 32), initial, 14, Ink, Face.Body, true, TextAnchor.MiddleCenter);
-        Label(new Rect(c.x + 26, r.y + 20, r.width - 110, 28), Ellipsize(author, 15, r.width - 110, Face.Body, true), 15, Text, bold: true);
-        Ui.Tag(new Vector2(r.xMax - (selected ? 76 : 50), r.y + 24), file.File.Keys + "K", Text3);
-        Label(new Rect(r.x + 18, r.y + 62, r.width - 36, 20), Ellipsize(file.Name, 12, r.width - 36), 12, Text3);
-        var updated = file.File.UpdatedAt;
-        var when = updated != default ? updated.LocalDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty;
-        Label(new Rect(r.x + 18, r.yMax - 36, r.width - 36, 20), when, 12, Text3, Face.Mono);
-        if (_ui.Click(r))
-        {
-            _libCard = selected ? null : file.Name;
-        }
-    }
-
-    private void NewCard(Rect r, bool selected)
-    {
-        var hover = _ui.Hover("cardnew", r);
-        var lit = Motion.Ease("ed:card:new", selected ? 1 : 0, 0.18f);
-        Fill(r, With(Color.white, 0.02f + (0.03f * hover) + (0.03f * lit)), 16);
-        Dashed(new Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2), Color.Lerp(With(Color.white, 0.14f), With(Ok, 0.9f), lit));
-        var c = new Vector2(r.center.x, r.y + 40);
-        Circle(c, 17, Color.Lerp(With(Color.white, 0.08f), With(Ok, 0.25f), lit));
-        Icon(c, 16, "plus", Mix(Text2, Text, lit));
-        Label(new Rect(r.x, r.y + 64, r.width, 22), Lang.T("新建手序"), 14, Text, bold: true, anchor: TextAnchor.MiddleCenter);
-        Label(new Rect(r.x, r.y + 88, r.width, 20), Lang.T("从自动排键开始"), 12, Text3, anchor: TextAnchor.MiddleCenter);
-        if (_ui.Click(r))
-        {
-            _libCard = selected ? null : string.Empty;
-        }
     }
 
     private void EmptyLibrary(Rect r)
@@ -758,15 +659,23 @@ internal sealed partial class EditorLayer
         });
     }
 
+    /// <summary>左下角的图例（示意页 .libfoot）。</summary>
     private static void Legend(Rect r)
     {
         var x = r.x;
-        foreach (var (label, color) in new[] { (Lang.T("有专属手序"), Ok), (Lang.T("有未保存的修改"), Accent) })
+        foreach (var (label, color) in new[] { (Lang.T("有专属手序"), Ok), (Lang.T("有未保存的修改"), Warn) })
         {
             Circle(new Vector2(x + 4, r.center.y), 4, color);
-            Label(new Rect(x + 14, r.y, 200, r.height), label, 12, Text3);
-            x += Measure(label, 12).x + 40;
+            Label(new Rect(x + 14, r.y, 200, r.height), label, 12, With(Text3, 0.8f));
+            x += Measure(label, 12).x + 36;
         }
+    }
+
+    /// <summary>小键帽（Esc、Ctrl F、Enter）：圆角浅底上等宽粗体字。</summary>
+    private static void LibKey(Rect r, string key, Color text, Color back)
+    {
+        Fill(r, back, 6);
+        Label(r, key, 12, text, Face.Mono, true, TextAnchor.MiddleCenter);
     }
 
     /// <summary>开始编辑：现在所在的关卡直接进编辑；别的关卡让游戏载入，载入好了再进（见 TickLoading）。封面从大封面飞走。</summary>
@@ -823,7 +732,7 @@ internal sealed partial class EditorLayer
     }
 
     /// <summary>
-    /// 等关卡载入时盖一层：选中这一关的封面停在屏幕中间，下面一道光来回扫（不知道要多久，不画百分比），一句说明。
+    /// 等关卡载入时盖一层：选中这一关的封面停在屏幕中间，下面托着一团它的颜色、一道光来回扫（不知道要多久，不画百分比），一句说明。
     /// 载入完成后封面从这里飞到编辑页顶栏。关卡里打开、只等快照时没有封面，只有光扫过。
     /// </summary>
     private void LoadingVeil(Rect whole)
@@ -839,8 +748,7 @@ internal sealed partial class EditorLayer
             var size = 220f;
             var cover = new Rect(c.x - (size / 2), c.y - 170, size, size);
             var breathe = 0.5f + (0.5f * Mathf.Sin(Now * 2.4f));
-            Glow(new Rect(cover.x - 80, cover.y - 60, cover.width + 160, cover.height + 140), With(entry.Hue, 0.18f + (0.1f * breathe)));
-            Shadow(cover, 26, 0.6f, 10);
+            Glow(new Rect(cover.x - 80, cover.y - 40, cover.width + 160, cover.height + 140), With(entry.Hue, 0.2f + (0.1f * breathe)));
             CoverArt(cover, entry.Level?.Cover, entry.Hue, entry.Level?.Points, 22);
             _flySource = cover;
             Label(new Rect(whole.x, cover.yMax + 26, whole.width, 34), Ellipsize(entry.Song, 25, whole.width - 200, Face.Display), 25, Text, Face.Display,
@@ -855,19 +763,24 @@ internal sealed partial class EditorLayer
         Fill(bar, With(Color.white, 0.08f), 2);
         var t = (Now * 0.8f) % 1;
         var head = bar.x + (bar.width * InOutCubic(t));
-        Glow(new Rect(head - 50, bar.y - 12, 100, 27), With(Accent, 0.45f));
-        Fill(new Rect(Mathf.Max(bar.x, head - 60), bar.y, Mathf.Min(60, head - bar.x), 3), Accent, 2);
+        Glow(new Rect(head - 50, bar.y - 12, 100, 27), With(Ok, 0.45f));
+        Fill(new Rect(Mathf.Max(bar.x, head - 60), bar.y, Mathf.Min(60, head - bar.x), 3), Ok, 2);
         Label(new Rect(whole.x, bar.y + 16, whole.width, 26), Lang.T("正在载入关卡"), 15, Text2, anchor: TextAnchor.MiddleCenter);
         Label(new Rect(whole.x, bar.y + 42, whole.width, 22), Lang.T("载入完成后自动进入编辑。"), 13, Text3, anchor: TextAnchor.MiddleCenter);
         Alpha = saved;
     }
 
     /// <summary>在资源管理器里打开关卡所在的文件夹。</summary>
-    private void Reveal(string folder)
+    private void Reveal(string folder) => Explore("\"" + folder + "\"");
+
+    /// <summary>在资源管理器里打开文件所在的文件夹并选中这个文件（手序卡片的「在文件夹中显示」）。</summary>
+    private void RevealFile(string file) => Explore("/select,\"" + file + "\"");
+
+    private void Explore(string arguments)
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = false });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", arguments) { UseShellExecute = false });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {

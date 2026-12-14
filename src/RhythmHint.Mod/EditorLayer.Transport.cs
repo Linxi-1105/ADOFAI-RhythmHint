@@ -128,7 +128,6 @@ internal sealed partial class EditorLayer
 
     private void Capsule(EditSession s, Rect r)
     {
-        Shadow(r, 22, 0.55f, 8);
         Fill(r, new Color(0.075f, 0.082f, 0.095f, 0.92f), r.height / 2);
         Stroke(r, With(Color.white, 0.07f), 1, r.height / 2);
         var x = r.x + 10;

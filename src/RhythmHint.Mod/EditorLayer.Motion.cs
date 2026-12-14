@@ -216,29 +216,52 @@ internal sealed partial class EditorLayer
         var to = _flightToEdit ? EditThumb : heroTarget;
         var r = new Rect(Mathf.Lerp(from.x, to.x, p), Mathf.Lerp(from.y, to.y, p), Mathf.Lerp(from.width, to.width, p), Mathf.Lerp(from.height, to.height, p));
         var radius = Mathf.Lerp(_flightToEdit ? 24 : 10, _flightToEdit ? 10 : 24, p);
-        Shadow(r, 24, 0.5f * Mathf.Sin(p * Mathf.PI), 10);
         CoverArt(r, _flightTexture, _flightHue, null, radius);
     }
 
-    /// <summary>封面（试听图，或者用颜色铺的渐变加轨道）：曲库大封面、飞行、编辑页顶栏的小封面共用。</summary>
+    /// <summary>
+    /// 封面（示意页 v2 的 .cover）：圆角卡片，试听图铺满；没有试听图时照示意页的生成封面画——深底上左上一团这一关的颜色、右下一团偏紫的颜色，
+    /// 中间一条发白光的轨道（前 160 块砖），起点一红一蓝两颗星球。上面一层左上亮、往下淡的光泽，四周压暗一点，一圈细亮边（内发光）。
+    /// 不画投影（2026-12-14 用户：不要加阴影）。曲库大封面、飞行、编辑页顶栏的小封面共用。
+    /// </summary>
     private static void CoverArt(Rect r, Texture2D? texture, Color hue, IReadOnlyList<(float X, float Y)>? points, float radius)
     {
         if (texture != null)
         {
             Fill(r, Base, radius);
             GUI.DrawTexture(r, texture, ScaleMode.StretchToFill, true, 0, Fade(Color.white), 0, radius);
-            Stroke(r, With(Color.white, 0.1f), 1, radius);
-            return;
         }
-
-        Gradient(r, Color.Lerp(hue, Color.white, 0.08f), Color.Lerp(hue, Base, 0.72f), radius);
-        Glow(new Rect(r.x - (r.width * 0.2f), r.y - (r.height * 0.2f), r.width * 0.9f, r.height * 0.9f), With(Color.Lerp(hue, Color.white, 0.4f), 0.35f));
-        Stroke(r, With(Color.white, 0.1f), 1, radius);
-        if (points == null || points.Count == 0 || !Repaint || r.width < 80)
+        else
         {
-            return;
+            // 两种颜色的渐变都用带圆角的贴图画（柔光贴图画不了圆角，裁在方框里四角会漏色）
+            Color.RGBToHSV(hue, out var h, out var s, out var v);
+            var second = Color.HSVToRGB((h + 0.82f) % 1, Mathf.Clamp01(s * 0.9f), Mathf.Clamp01(v * 0.75f));
+            Fill(r, new Color(0.043f, 0.039f, 0.071f), radius); // 示意页的 #0b0a12
+            Gradient(r, With(hue, 0.85f), With(second, 0.55f), radius);
+            FadeUp(new Rect(r.x, r.y + (r.height * 0.35f), r.width, r.height * 0.65f), With(second, 0.6f), radius);
+            if (points != null && points.Count > 1 && Repaint && r.width >= 80)
+            {
+                Track(r, points);
+            }
         }
 
+        // 光泽：左上亮、往下淡（示意页 .gloss，160° 的白色渐变）
+        if (Repaint && r.width >= 24)
+        {
+            var matrix = GUI.matrix;
+            var top = new Rect(r.x, r.y, r.width, r.height * 0.55f);
+            GUIUtility.ScaleAroundPivot(new Vector2(1, -1), top.center);
+            FadeUp(top, With(Color.white, 0.14f), radius);
+            GUI.matrix = matrix;
+            FadeUp(new Rect(r.x, r.y + (r.height * 0.5f), r.width, r.height * 0.5f), With(Color.black, 0.3f), radius);
+        }
+
+        Stroke(r, With(Color.white, 0.1f), 1, radius);
+    }
+
+    /// <summary>生成封面上的轨道：一串紧挨着的白点连成发光的线，起点一颗红星球、下一块一颗蓝星球（示意页 drawArt）。</summary>
+    private static void Track(Rect r, IReadOnlyList<(float X, float Y)> points)
+    {
         float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
         foreach (var (px, py) in points)
         {
@@ -248,28 +271,39 @@ internal sealed partial class EditorLayer
             maxY = Mathf.Max(maxY, py);
         }
 
-        var pad = r.width * 0.16f;
-        var scale = Mathf.Min((r.width - (pad * 2)) / Mathf.Max(1, maxX - minX), (r.height - (pad * 2)) / Mathf.Max(1, maxY - minY));
-        scale = Mathf.Min(scale, r.width / 8);
+        var scale = Mathf.Min((r.width * 0.74f) / Mathf.Max(1, maxX - minX), (r.height * 0.7f) / Mathf.Max(1, maxY - minY));
+        scale = Mathf.Min(scale, r.width / 7);
         var ox = r.center.x - (((minX + maxX) / 2) * scale);
         var oy = r.center.y + (((minY + maxY) / 2) * scale);
-        var dot = Mathf.Clamp(scale * 0.42f, 3, 14);
-        for (var i = points.Count - 1; i >= 0; i--)
+        Vector2 At(int i) => new(ox + (points[i].X * scale), oy - (points[i].Y * scale));
+        var thick = Mathf.Clamp(scale * 0.3f, 2.5f, 12);
+        var step = Mathf.Max(1.5f, thick * 0.7f);
+        var line = With(new Color(1f, 0.98f, 0.94f), 0.95f);
+        for (var i = 1; i < points.Count; i++)
         {
-            var p = new Vector2(ox + (points[i].X * scale), oy - (points[i].Y * scale));
-            Circle(p, dot, With(Color.white, Mathf.Lerp(0.95f, 0.25f, i / (float)points.Count) * 0.9f));
+            var a = At(i - 1);
+            var b = At(i);
+            var n = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / step));
+            for (var k = 0; k < n; k++)
+            {
+                Circle(Vector2.Lerp(a, b, k / (float)n), thick, line);
+            }
         }
 
-        var start = new Vector2(ox + (points[0].X * scale), oy - (points[0].Y * scale));
-        var second = points.Count > 1 ? new Vector2(ox + (points[1].X * scale), oy - (points[1].Y * scale)) : start + new Vector2(dot * 2, 0);
-        Glow(new Rect(start.x - (dot * 3), start.y - (dot * 3), dot * 6, dot * 6), With(Danger, 0.5f));
-        Circle(start, dot * 1.15f, Danger);
-        Circle(second, dot * 1.15f, Blue);
+        Glow(new Rect(r.x + (r.width * 0.1f), r.y + (r.height * 0.1f), r.width * 0.8f, r.height * 0.8f), With(Color.white, 0.08f));
+        var start = At(0);
+        var next = At(1);
+        var planet = thick * 1.7f;
+        Glow(new Rect(start.x - (planet * 3), start.y - (planet * 3), planet * 6, planet * 6), With(new Color(1, 0.3f, 0.3f), 0.6f));
+        Circle(start, planet, new Color(1, 0.3f, 0.3f));
+        Circle(next, planet, new Color(0.3f, 0.55f, 1));
+        Stroke(new Rect(start.x - (planet * 2.6f), start.y - (planet * 2.6f), planet * 5.2f, planet * 5.2f), With(Color.white, 0.18f), 1.5f, planet * 2.6f);
     }
 
     /// <summary>
-    /// 曲库右半边朦胧的背景（示意页 v2）：选中这一关的模糊试听图放大铺满右边，往左、往上下淡进底色；
-    /// 没有试听图时用这一关的颜色铺两团很大的柔光。换关卡时上一张淡出、这一张淡入。
+    /// 曲库的背景（示意页 v2 的 .bgart）：这一关模糊的试听图铺满整个窗口（往外多铺一圈，边上不露底），压暗到六成亮；
+    /// 没有试听图时用这一关的颜色铺两团很大的柔光（左上这一关的颜色、右下偏紫）。左右连成一片，明暗交给 <see cref="BackdropShade"/>。
+    /// 换关卡时上一张淡出、这一张淡入（alpha）。
     /// </summary>
     private void Backdrop(Rect whole, LibraryLevel? level, Color hue, float alpha)
     {
@@ -280,32 +314,52 @@ internal sealed partial class EditorLayer
 
         var saved = Alpha;
         Alpha = saved * alpha;
-        var area = new Rect(whole.width * 0.22f, -whole.height * 0.12f, whole.width * 0.9f, whole.height * 1.24f);
+        var area = new Rect(whole.x - 80, whole.y - 80, whole.width + 160, whole.height + 160);
         if (level?.Blur is { } blur)
         {
-            var b = Alpha;
-            Alpha = b * 0.62f;
-            GUI.DrawTexture(area, blur, ScaleMode.ScaleAndCrop, true, 0, Fade(Color.white), 0, 0);
-            Alpha = b;
+            GUI.DrawTexture(area, blur, ScaleMode.ScaleAndCrop, true, 0, Fade(new Color(0.62f, 0.62f, 0.62f)), 0, 0);
         }
         else
         {
-            Glow(new Rect(area.x + (area.width * 0.1f), area.y, area.width * 0.8f, area.height * 0.8f), With(hue, 0.4f));
             Color.RGBToHSV(hue, out var h, out var s, out var v);
-            Glow(new Rect(area.x + (area.width * 0.35f), area.y + (area.height * 0.35f), area.width * 0.7f, area.height * 0.7f),
-                With(Color.HSVToRGB((h + 0.08f) % 1, s, v), 0.28f));
+            var second = Color.HSVToRGB((h + 0.82f) % 1, Mathf.Clamp01(s * 0.9f), Mathf.Clamp01(v * 0.8f));
+            Glow(new Rect(area.x - (area.width * 0.3f), area.y - (area.height * 0.35f), area.width * 1.1f, area.height * 1.2f), With(hue, 0.55f));
+            Glow(new Rect(area.x + (area.width * 0.35f), area.y + (area.height * 0.2f), area.width * 1f, area.height * 1.2f), With(second, 0.45f));
         }
 
         Alpha = saved;
     }
 
-    /// <summary>背景上面的压暗：左边实（列表那一栏），往右淡开；上下也压一点，标题、按钮读得清楚。</summary>
+    /// <summary>
+    /// 背景上的压暗（示意页 .bgshade）：从左到右 96%、86%（三成处）、35%（六成处）、55%（最右）的底色，底部三成再往下压到 85%。
+    /// 每段的两端都正好是这些值（见 <see cref="Ramp"/>），段与段接得上，中间没有硬线（2026-12-14 用户：中间一条很硬的分界线）。
+    /// </summary>
     private static void BackdropShade(Rect whole)
     {
-        Gradient(new Rect(0, 0, whole.width * 0.62f, whole.height), Base, With(Base, 0), 0);
-        Fill(new Rect(0, 0, whole.width * 0.22f, whole.height), Base);
-        FadeUp(new Rect(0, whole.height * 0.55f, whole.width, whole.height * 0.45f), With(Base, 0.85f));
-        Fill(whole, With(Base, 0.28f));
+        var w = whole.width;
+        Ramp(new Rect(whole.x, whole.y, w * 0.32f, whole.height), 0.96f, 0.86f);
+        Ramp(new Rect(whole.x + (w * 0.32f), whole.y, w * 0.3f, whole.height), 0.86f, 0.35f);
+        Ramp(new Rect(whole.x + (w * 0.62f), whole.y, w * 0.38f, whole.height), 0.35f, 0.55f);
+        FadeUp(new Rect(whole.x, whole.y + (whole.height * 0.7f), w, whole.height * 0.3f), With(Base, 0.85f));
+    }
+
+    /// <summary>
+    /// 一段横向的底色渐变，左端不透明度 from、右端 to（两端都准）。WindowSkin.Gradient 是「先铺 right、再叠一层往右淡出的 left」：
+    /// 叠上去后左端是 c + to·(1−c)，取 c = (from − to) / (1 − to) 正好等于 from。往右变暗的段左右翻过来画。
+    /// </summary>
+    private static void Ramp(Rect r, float from, float to)
+    {
+        var flip = to > from;
+        var (high, low) = flip ? (to, from) : (from, to);
+        var c = (high - low) / Mathf.Max(0.0001f, 1 - low);
+        var matrix = GUI.matrix;
+        if (flip)
+        {
+            GUIUtility.ScaleAroundPivot(new Vector2(-1, 1), r.center);
+        }
+
+        Gradient(r, With(Base, c), With(Base, low), 0);
+        GUI.matrix = matrix;
     }
 
     /// <summary>记下这次编辑前每个音符的键（换键后从原来的轨道滑过去）。</summary>
