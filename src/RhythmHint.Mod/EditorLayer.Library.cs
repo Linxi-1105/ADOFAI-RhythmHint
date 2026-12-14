@@ -107,6 +107,7 @@ internal sealed partial class EditorLayer
     /// <summary>回到曲库。fromEdit：从编辑页返回，封面从顶栏飞回大封面的位置。</summary>
     private void ShowLibrary(bool fromEdit = false)
     {
+        ResetFieldState();
         if (fromEdit && _session != null && !Motion.Reduced)
         {
             var level = _library.Find(_session.LevelPath);
@@ -467,7 +468,20 @@ internal sealed partial class EditorLayer
         var tw = Measure(title, 18, Face.Display).x;
         Label(new Rect(logo.xMax + 12, cy - 20, tw + 4, 40), title, 18, Text, Face.Display);
         var x = logo.xMax + 12 + tw + 24;
-        var current = CurrentLevelEntry() != null ? 1 : 0;
+        // 当前关卡已在最近编辑里时不重复计数（2026-12-14 主会话审查：数量多算 1）
+        var current = 0;
+        if (CurrentLevelEntry() is { } here)
+        {
+            current = 1;
+            foreach (var seen in _recent)
+            {
+                if (SamePath(seen.LevelPath, here.Path))
+                {
+                    current = 0;
+                    break;
+                }
+            }
+        }
         var onX = 0f;
         var onW = 0f;
         var folders = FolderTabs();

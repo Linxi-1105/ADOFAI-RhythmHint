@@ -257,13 +257,4 @@ internal sealed partial class EditorLayer
             y += 48;
         }
     }
-
-    private void RefMenu(EditSession s)
-    {
-        // 预留：对照多时的下拉菜单（现在对照卡片里已经列全，菜单只在点空白处时关掉）
-        if (Event.current.type == EventType.MouseDown)
-        {
-            _refMenu = false;
-        }
-    }
 }

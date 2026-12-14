@@ -138,7 +138,11 @@ internal sealed partial class EditorLayer
         y += 46 + 6;
         if (!usable)
         {
-            Label(new Rect(r.x, y, r.width, 20), Lang.T("文件名不得为空，也不得包含 \\ / : * ? \" < > | 等字符。"), 12, Danger);
+            // 分开说明原因（2026-12-14 主会话审查：过长也报成「不得为空或含非法字符」）
+            var why = _fileText.Trim().Length == 0 ? Lang.T("文件名不得为空。")
+                : wanted.Length > 255 ? Lang.T("文件名过长，不得超过 250 个字符。")
+                : Lang.T("文件名不得包含 \\ / : * ? \" < > | 等字符。");
+            Label(new Rect(r.x, y, r.width, 20), why, 12, Danger);
         }
 
         y += 40;

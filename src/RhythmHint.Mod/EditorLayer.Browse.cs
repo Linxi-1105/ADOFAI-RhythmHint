@@ -18,6 +18,7 @@ namespace RhythmHint;
 internal sealed partial class EditorLayer
 {
     private const string PathField = "rh-ed-path";
+    private bool _browseSubmit;   // 地址栏里按了 Enter（Update 里认出来，界面里跳转）
     private const float BrowseRow = 46;
     private const int BrowseLimit = 600;   // 一个文件夹最多列多少项（再多的不列，免得卡）
 
@@ -233,10 +234,10 @@ internal sealed partial class EditorLayer
                 _browseText = typed;
             }
 
-            var enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
-                && GUI.GetNameOfFocusedControl() == PathField;
+            var enter = _browseSubmit && Event.current.type == EventType.Repaint;
             if (_ui.Button("bgo", new Rect(field.xMax + 10, bar, gw, 40), go, null, ButtonKind.Normal) || enter)
             {
+                _browseSubmit = false;
                 GUIUtility.keyboardControl = 0;
                 Navigate(_browseText.Trim().Trim('"'));
             }

@@ -20,7 +20,6 @@ internal sealed partial class EditorLayer
     private const float HeaderHeight = 52;
 
     private bool _drawer;      // 手序信息抽屉开着
-    private bool _refMenu;     // 「套用对照」的菜单开着
     private bool _autoAdvance = true; // 单选改键后自动选下一个（网页版的偏好，默认开）
     private double _viewTarget = double.NaN; // 判定线要平滑滚到的时间（键盘换选中、点概览条）
 
@@ -56,7 +55,7 @@ internal sealed partial class EditorLayer
         var field = new Rect(blockX, body.y, fieldW, body.height);
         var inspector = new Rect(field.xMax + columnGap, body.y, InspectorWidth, body.height);
         var saved = _ui.Interactive;
-        _ui.Interactive = saved && !_drawer && !_refMenu;
+        _ui.Interactive = saved && !_drawer;
         // 分批搭起来：音符区从判定线往上展开，右栏卡片一张张从右边滑进来，播放胶囊从中间往两边展开，顶栏淡入
         Field(s, field, Build(_pageAt, 0.08f, 0.7f));
         Inspector(s, inspector);
@@ -64,11 +63,6 @@ internal sealed partial class EditorLayer
         _ui.Interactive = saved && !_drawer;
         var ph = Build(_pageAt, 0, 0.5f);
         Shifted(0, 0, ph, () => Header(s, header));
-        if (_refMenu)
-        {
-            RefMenu(s);
-        }
-
         _ui.Interactive = saved;
         Drawer(s, whole);
     }
@@ -483,6 +477,7 @@ internal sealed partial class EditorLayer
     {
         var at = s.Tab.Selected.Count > 0 ? s.Doc.Notes[s.Tab.Selected.Min].HintTime : s.ViewTime;
         _fieldAt = Now; // 音符区换成新的键数后重新淡入
+        ResetFieldState();
         try
         {
             AfterSwitch(s.Switch(keys));
