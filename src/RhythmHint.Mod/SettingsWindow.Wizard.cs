@@ -28,6 +28,7 @@ internal sealed partial class SettingsWindow
 
     private void StartWizard()
     {
+        _slideDir = 0;
         _wizard = 0;
         _wizardChanged = true;
         _keyPicker.Close();
@@ -58,6 +59,7 @@ internal sealed partial class SettingsWindow
             return;
         }
 
+        _slideDir = Math.Sign(Mathf.Max(0, step) - _wizard);
         _wizard = Mathf.Max(0, step);
         _wizardChanged = true;
         Motion.Set("wiz:in", 0);
@@ -75,14 +77,15 @@ internal sealed partial class SettingsWindow
     {
         _keyPicker.LevelKeys = overlay.LevelKeys;
         _ui.Hue = Accent;
-        Progress(new Rect(body.x + 48, body.y + 20, body.width - 96, 40));
 
-        var content = new Rect(body.x, body.y + 74, body.width, body.height - 74 - 72);
-        var appear = Motion.Ease("wiz:in", 1, 0.3f);
+        // 步骤条在标题栏里（WizardTrack）；内容按上一步、下一步的方向横着滑进来（2026-12-14 外观升级）
+        var content = new Rect(body.x, body.y + 8, body.width, body.height - 8 - 76);
+        var appear = Motion.Ease("wiz:in", 1, 0.5f);
         var saved = Alpha;
         Alpha *= appear;
         _ui.Scope = "wiz" + _wizard + ":";
-        _ui.BeginScroll("wiz" + _wizard, content, 110, 6 + ((1 - appear) * 10), _wizardChanged || _pageChanged);
+        content.x += Motion.Move(44 * _slideDir * (1 - appear));
+        _ui.BeginScroll("wiz" + _wizard, content, 110, 6 + (_slideDir == 0 ? Motion.Move((1 - appear) * 14) : 0), _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
         switch (_wizard)
@@ -116,36 +119,36 @@ internal sealed partial class SettingsWindow
         _ui.EndScroll(16);
         _ui.Scope = string.Empty;
         Alpha = saved;
-        Footer(new Rect(body.x, body.yMax - 72, body.width, 72));
+        Footer(new Rect(body.x, body.yMax - 76, body.width, 76));
     }
 
-    /// <summary>上面的步骤条：八格，走过的、当前的用主色（当前这一格一呼一吸），下面写每一步的名字。</summary>
-    private void Progress(Rect r)
+    /// <summary>
+    /// 标题栏里的八步进度轨道（2026-12-14 外观升级，照示意页第二版）：一条细轨道，走过的部分是主色、带光，
+    /// 一颗发光的白点弹簧滑到当前这一步；下面写每一步的名字，当前这一步白色粗体。
+    /// </summary>
+    private void WizardTrack(Rect r)
     {
         var names = new[] { Lang.T("语言"), Lang.T("提示"), Lang.T("外观"), Lang.T("按键"), Lang.T("惯用手"), Lang.T("速度"), Lang.T("偏移"), Lang.T("完成") };
-        const float gap = 8;
-        var w = (r.width - (gap * (names.Length - 1))) / names.Length;
+        var track = new Rect(r.x, r.y + 8, r.width, 3);
+        var step = r.width / names.Length;
+        var head = Motion.Spring("wiz:head", track.x + (step * (_wizard + 0.5f)), 3.6f, 0.8f);
+        Fill(track, With(Color.white, 0.08f), 1.5f);
+        var done = new Rect(track.x, track.y, Mathf.Max(0, head - track.x), 3);
+        Glow(new Rect(done.x - 6, done.y - 8, done.width + 12, 19), With(Accent, 0.45f));
+        Fill(done, Accent, 1.5f);
+        Glow(new Rect(head - 14, track.center.y - 14, 28, 28), With(Accent, 0.8f));
+        Circle(new Vector2(head, track.center.y), 5.5f, Color.white);
         for (var i = 0; i < names.Length; i++)
         {
-            var x = r.x + (i * (w + gap));
-            var fill = Motion.Ease("wiz:seg" + i, i <= _wizard ? 1 : 0, 0.3f);
-            Fill(new Rect(x, r.y, w, 4), Border2, 2);
-            if (fill > 0.01f)
-            {
-                var pulse = i == _wizard ? 0.75f + (0.25f * Mathf.Sin(Time.unscaledTime * 3f)) : 1f;
-                Fill(new Rect(x, r.y, w * fill, 4), With(Accent, pulse), 2);
-            }
-
             var color = i == _wizard ? Text : i < _wizard ? Text2 : Text3;
-            Label(new Rect(x, r.y + 10, w, 20), names[i], 12, color, bold: i == _wizard, anchor: TextAnchor.MiddleCenter);
+            Label(new Rect(track.x + (step * i), r.y + 18, step, 22), Ellipsize(names[i], 12, step - 4), 12, color, bold: i == _wizard, anchor: TextAnchor.MiddleCenter);
         }
     }
 
-    /// <summary>下面一条：跳过向导、第几步、上一步、下一步（第一步写「开始设置」，最后一步写「完成」）。</summary>
     private void Footer(Rect r)
     {
-        Fill(new Rect(r.x, r.y, r.width, 1), Border);
-        Fill(new Rect(r.x, r.y + 1, r.width, r.height - 1), Surface, new Vector4(0, 0, Corner, Corner));
+        // 底栏不铺底色（2026-12-14 外观升级）：左边跳过、中间第几步，右边唯一的主按钮
+        Fill(new Rect(r.x + 28, r.y, r.width - 56, 1), With(Color.white, 0.06f));
         var y = r.y + 18;
         var last = _wizard == WizardSteps - 1;
         if (!last)
@@ -162,7 +165,7 @@ internal sealed partial class SettingsWindow
         Label(new Rect(r.x, y, r.width, 36), Lang.T("第 {0} 步，共 {1} 步", _wizard + 1, WizardSteps), 13, Text3, anchor: TextAnchor.MiddleCenter);
         var next = _wizard == 0 ? Lang.T("开始设置") : last ? Lang.T("完成") : Lang.T("下一步");
         var nw = Ui.ButtonWidth(next, "right");
-        var nextRect = new Rect(r.xMax - 28 - nw, y, nw, 36);
+        var nextRect = new Rect(r.xMax - 28 - nw - 16, y - 2, nw + 16, 40);
         if (_ui.Button("next", nextRect, next, last ? "check" : "right", ButtonKind.Primary))
         {
             WizardStep(_wizard + 1);
@@ -173,7 +176,7 @@ internal sealed partial class SettingsWindow
         {
             var prev = Lang.T("上一步");
             var pw = Ui.ButtonWidth(prev, null);
-            if (_ui.Button("prev", new Rect(nextRect.x - 8 - pw, y, pw, 36), prev, null, ButtonKind.Ghost))
+            if (_ui.Button("prev", new Rect(nextRect.x - 10 - pw, y, pw, 36), prev, null, ButtonKind.Ghost))
             {
                 WizardStep(_wizard - 1);
             }
@@ -183,11 +186,11 @@ internal sealed partial class SettingsWindow
     /// <summary>每一步的标题和一句说明。</summary>
     private void StepTitle(string title, string desc)
     {
-        var r = _ui.Take(34);
-        Label(r, title, 25, Text, Face.Display, true);
-        var h = WrappedHeight(desc, 14, _ui.Width);
-        Label(new Rect(_ui.X, _ui.Y + 4, _ui.Width, h), desc, 14, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
-        _ui.Gap(h + 22);
+        var r = _ui.Take(54);
+        Label(r, title, 40, Text, Face.Display, true);
+        var h = WrappedHeight(desc, 15, _ui.Width);
+        Label(new Rect(_ui.X, _ui.Y + 6, _ui.Width, h), desc, 15, Text2, wrap: true, anchor: TextAnchor.UpperLeft);
+        _ui.Gap(h + 26);
     }
 
     /// <summary>浅色底的一段说明，左边一个图标。</summary>
