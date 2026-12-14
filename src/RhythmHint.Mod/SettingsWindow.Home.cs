@@ -422,27 +422,41 @@ internal sealed partial class SettingsWindow
         return true;
     }
 
+    private string? _searchedQuery;
+    private string? _searchedLanguage;
+    private readonly List<Problem> _foundProblems = new();
+    private readonly List<Entry> _foundEntries = new();
+
     /// <summary>搜索结果：先列相关的问题，再列设置（开关直接改，其余写当前值、点「前往」跳过去）。</summary>
     private void SearchResults(Settings s)
     {
-        var words = _query.Trim().Split(new[] { ' ', '　', ',', '，' }, StringSplitOptions.RemoveEmptyEntries);
-        var problems = new List<Problem>();
-        foreach (var p in Problems())
+        // 搜的字和界面语言没变时用上次的结果（原来每个界面事件都切词、给每一条拼字符串再查，2026-12-14 验收）
+        if (!string.Equals(_query, _searchedQuery, StringComparison.Ordinal) || !string.Equals(Lang.Current, _searchedLanguage, StringComparison.Ordinal))
         {
-            if (Matches(p.Title + " " + p.Keys, words))
+            _searchedQuery = _query;
+            _searchedLanguage = Lang.Current;
+            var words = _query.Trim().Split(new[] { ' ', '　', ',', '，' }, StringSplitOptions.RemoveEmptyEntries);
+            _foundProblems.Clear();
+            foreach (var p in Problems())
             {
-                problems.Add(p);
+                if (Matches(p.Title + " " + p.Keys, words))
+                {
+                    _foundProblems.Add(p);
+                }
+            }
+
+            _foundEntries.Clear();
+            foreach (var e in Catalog())
+            {
+                if (Matches(e.Title + " " + e.Keys + " " + Info(e.Cat).Title, words))
+                {
+                    _foundEntries.Add(e);
+                }
             }
         }
 
-        var entries = new List<Entry>();
-        foreach (var e in Catalog())
-        {
-            if (Matches(e.Title + " " + e.Keys + " " + Info(e.Cat).Title, words))
-            {
-                entries.Add(e);
-            }
-        }
+        var problems = _foundProblems;
+        var entries = _foundEntries;
 
         var head = _ui.Take(28);
         Label(head, Lang.T("找到 {0} 项", problems.Count + entries.Count), 13, Text3);

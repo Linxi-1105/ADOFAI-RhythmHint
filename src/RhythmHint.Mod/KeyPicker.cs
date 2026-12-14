@@ -607,17 +607,16 @@ internal sealed class HotkeyPicker
     public void Draw(Ui ui, Settings s, string id)
     {
         // 4K、6K、8K 哪一套里的键都不能当快捷键（哪一关都可能用到）
-        var lanes = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).ToArray();
         if (Recording && _recorder.Poll() is { } pressed)
         {
             if (pressed == KeyRecorder.Cancel)
             {
                 _open = false;
             }
-            else if (Array.Exists(lanes, k => KeyBindings.Same(k, pressed)) || OtherHotkey(s, pressed))
+            else if (LaneKeys.Contains(s, pressed) || OtherHotkey(s, pressed))
             {
                 _refused = pressed;
-                _refusedLane = Array.Exists(lanes, k => KeyBindings.Same(k, pressed));
+                _refusedLane = LaneKeys.Contains(s, pressed);
                 _refusedUntil = Time.unscaledTime + 3f;
             }
             else
@@ -671,12 +670,57 @@ internal sealed class HotkeyPicker
 
         var picked = _keyboard.Draw(ui, id + "kb", key =>
             KeyBindings.Same(key, s.SettingsHotkey) ? KeyState.Selected
-            : Array.Exists(lanes, k => KeyBindings.Same(k, key)) || OtherHotkey(s, key) ? KeyState.Blocked
+            : LaneKeys.Contains(s, key) || OtherHotkey(s, key) ? KeyState.Blocked
             : KeyState.Normal);
         ui.Hint(Lang.T("灰色的键已分给按键框，不能用作快捷键。"));
         if (picked != null && !OtherHotkey(s, picked))
         {
             s.SettingsHotkey = picked;
         }
+    }
+}
+
+/// <summary>
+/// 4K、6K、8K 三套键位里所有按键框的键（快捷键不能用它们）：三套键位没变时不重拼。
+/// 设置、观看回放、打开编辑器三行快捷键原来每帧用 LINQ 拼一遍（2026-12-14 验收）。
+/// </summary>
+internal static class LaneKeys
+{
+    private static readonly string?[] Labels = new string?[KeyLayout.Modes.Length];
+    private static string[] _keys = Array.Empty<string>();
+
+    public static string[] Of(Settings s)
+    {
+        var changed = false;
+        for (var i = 0; i < KeyLayout.Modes.Length; i++)
+        {
+            var labels = s.KeyLabelsFor(KeyLayout.Modes[i]);
+            if (!ReferenceEquals(labels, Labels[i]) && !string.Equals(labels, Labels[i], StringComparison.Ordinal))
+            {
+                Labels[i] = labels;
+                changed = true;
+            }
+        }
+
+        if (changed || _keys.Length == 0)
+        {
+            _keys = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k).ToArray();
+        }
+
+        return _keys;
+    }
+
+    /// <summary>key 是某个按键框的键。</summary>
+    public static bool Contains(Settings s, string key)
+    {
+        foreach (var k in Of(s))
+        {
+            if (KeyBindings.Same(k, key))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

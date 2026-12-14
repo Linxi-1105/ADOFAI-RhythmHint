@@ -285,28 +285,26 @@ internal static partial class Intro
         Logo(new Rect(WinBox.x + 18, top + 16, 16, 14));
         var brand = Lang.T("全节奏提示");
         Say(brand, WinBox.x + 40, top + 23, 12, Text, Face.Display, true);
-        // 名字后面一颗版本号小胶囊，标签页从它后面排起（同真窗口的标题栏；原来标签页起点写死，名字比它宽，压住了「总览」，2026-12-14 截图验收）
-        var version = Main.Mod.Info.Version;
-        var chip = new Rect(WinBox.x + 40 + Measure(brand, 12, Face.Display, true).x + 6, top + 15, Measure(version, 7, Face.Mono).x + 10, 15);
-        Fill(chip, With(Color.white, 0.06f), 7.5f);
-        Say(version, chip.center.x, chip.center.y, 7, Text3, Face.Mono, false, 0);
-        var tabsX = chip.xMax + 12;
+        // 标签页从名字后面 12 排起（原来起点写死，名字比它宽，压住了「总览」；迷你窗口比真窗口窄得多，不画版本号胶囊，2026-12-14 截图验收）
+        var tabsX = WinBox.x + 40 + Measure(brand, 12, Face.Display, true).x + 12;
         var back = Lang.T("返回游戏");
         var backW = Measure(back, 10).x;
         var backX = WinBox.xMax - 30 - backW;
         Say(back, backX, top + 23, 10, Text2); // 同真窗口：不写快捷键（2026-12-14 用户：界面上尽量不要显示快捷键）
-        var search = new Rect(backX - 18 - 92, top + 13, 92, 20);
+        // 搜索框只画放大镜（迷你窗口放不下整个框）
+        var search = new Rect(backX - 14 - 22, top + 12, 22, 22);
         Fill(search, With(Color.white, 0.05f), 7);
         Stroke(search, With(Color.white, 0.07f), 1, 7);
-        Say(Ellipsize(Lang.T("搜索设置或问题"), 8, 70), search.x + 16, search.center.y, 8, Text3);
+        Icon(search.center, 11, "search", Text3);
 
+        // 八个标签页按 10 号排（舞台坐标里正文字号会被归到 12，原来逐号缩小量出来的宽度不变，等于没缩）：
+        // 量出整排实际多宽，放不下时以起点为中心整体缩小到正好放下，下划线、光跟着一起缩（2026-12-14 截图验收：「回放 校准 通用」压到搜索框）
         var tabs = Tabs();
+        const int size = 10;
         var room = search.x - 10 - tabsX;
-        var size = 10;
-        while (size > 7 && TabsWidth(tabs, size) > room)
-        {
-            size--;
-        }
+        var natural = TabsWidth(tabs, size) - 13;
+        var k = natural > room ? Mathf.Max(0.5f, room / natural) : 1;
+        var savedMatrix = ScaleAround(new Vector2(tabsX, top + 23), k);
 
         // 八个标签页（总览上也有，同现在的设置窗口），下划线从总览一路扫到回放（tabF 可以是小数）
         var x = tabsX;
@@ -340,6 +338,7 @@ internal static partial class Intro
 
         Glow(new Rect(ux - 6, top + 26, uw + 12, 12), With(hue, 0.6f));
         Fill(new Rect(ux, top + 31, uw, 2), hue, 1);
+        GUI.matrix = savedMatrix;
         Alpha = saved;
     }
 

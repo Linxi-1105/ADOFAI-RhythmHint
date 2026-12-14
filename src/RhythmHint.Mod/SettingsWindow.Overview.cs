@@ -406,8 +406,9 @@ internal sealed partial class SettingsWindow
         }
 
         var half = (r.width - 28) / 2;
-        var pos = new[] { Lang.T("左边"), Lang.T("中间"), Lang.T("右边") };
-        var shapes = new[] { Lang.T("横条"), Lang.T("圆形"), Lang.T("箭头") };
+        var labels = TileLabels();
+        var pos = labels.Pos;
+        var shapes = labels.Shapes;
         var y = r.y + 46;
         var side = _ui.Segmented("pos", TileRow(new Rect(r.x, 0, half, 0), y, 36, Lang.T("位置"), Mathf.Min(half - 60, Ui.SegmentedWidth(pos))), pos,
             s.LanesInCenter ? 1 : s.LanesOnRight ? 2 : 0);
@@ -421,7 +422,7 @@ internal sealed partial class SettingsWindow
             s.NoteShape = shape == 2 ? 1 : 0;
         }
 
-        var arrows = new[] { "↓", "↑" };
+        var arrows = Arrows;
         var dir = TileRow(new Rect(r.x, 0, half, 0), y + 46, 36, Lang.T("音符方向"), Ui.SegmentedWidth(arrows));
         s.NotesUpward = _ui.Segmented("tileDir", dir, arrows, s.NotesUpward ? 1 : 0) == 1;
 
@@ -432,9 +433,26 @@ internal sealed partial class SettingsWindow
             valueBox: false);
     }
 
+    private static readonly string[] Arrows = { "↓", "↑" };
+    private (string[] Pos, string[] Shapes, string[] Modes, string[] Accents) _tileLabels;
+    private string? _tileLabelsLanguage;
+
+    /// <summary>拼板里分段选择的选项文字：界面语言没变时不重建（原来每帧新建几个数组，2026-12-14 验收）。</summary>
+    private (string[] Pos, string[] Shapes, string[] Modes, string[] Accents) TileLabels()
+    {
+        if (!string.Equals(_tileLabelsLanguage, Lang.Current, StringComparison.Ordinal))
+        {
+            _tileLabelsLanguage = Lang.Current;
+            _tileLabels = (new[] { Lang.T("左边"), Lang.T("中间"), Lang.T("右边") }, new[] { Lang.T("横条"), Lang.T("圆形"), Lang.T("箭头") },
+                new[] { Lang.T("自动"), "4K", "6K", "8K" }, new[] { Lang.T("关闭"), Lang.T("中"), Lang.T("高力度") });
+        }
+
+        return _tileLabels;
+    }
+
     private void KeysZone(Settings s, Overlay overlay, Rect r)
     {
-        var modes = new[] { Lang.T("自动"), "4K", "6K", "8K" };
+        var modes = TileLabels().Modes;
         var selected = s.AutoKeyCount ? 0 : Array.IndexOf(KeyLayout.Modes, s.KeyCount) + 1;
         var picked = _ui.Segmented("keyn", new Rect(r.x, r.y, r.width, 36), modes, selected);
         if (picked != selected)
@@ -461,7 +479,7 @@ internal sealed partial class SettingsWindow
         s.LeftHanded = _ui.Segmented("hand", seg, hands, s.LeftHanded ? 1 : 0) == 1;
         if (AccentApplies(s))
         {
-            var accents = new[] { Lang.T("关闭"), Lang.T("中"), Lang.T("高力度") };
+            var accents = TileLabels().Accents;
             var row = TileRow(r, r.y + 50, 36, Lang.T("强弱拍"), Mathf.Min(r.width - 70, Ui.SegmentedWidth(accents)));
             s.Accent = (AccentStrength)_ui.Segmented("tileAccent", row, accents, (int)s.Accent);
         }
@@ -649,5 +667,23 @@ internal sealed partial class SettingsWindow
         GUI.matrix = saved;
     }
 
-    private static string Plain(string text) => Regex.Replace(text ?? string.Empty, "<[^>]*>", string.Empty).Trim();
+    private static readonly Dictionary<string, string> PlainTexts = new();
+
+    /// <summary>去掉关卡里的富文本标签：按原文记下结果（总览每帧都画曲名、曲师，原来每帧跑一遍正则，2026-12-14 验收）。</summary>
+    private static string Plain(string text)
+    {
+        text ??= string.Empty;
+        if (!PlainTexts.TryGetValue(text, out var plain))
+        {
+            if (PlainTexts.Count > 256)
+            {
+                PlainTexts.Clear();
+            }
+
+            plain = Regex.Replace(text, "<[^>]*>", string.Empty).Trim();
+            PlainTexts[text] = plain;
+        }
+
+        return plain;
+    }
 }

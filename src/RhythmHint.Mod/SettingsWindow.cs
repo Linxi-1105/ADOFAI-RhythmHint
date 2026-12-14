@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using RhythmHint.Core;
@@ -228,7 +229,9 @@ internal sealed partial class SettingsWindow
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
         // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
-        var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
+        _drawing = overlay;
+        _windowFunction ??= _ => Contents(_drawing!); // 委托只建一次（原来每次画都新建一个带闭包的委托，2026-12-14 验收）
+        var moved = GUI.Window(WindowId, _rect, _windowFunction, GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
             _userMoved = true; // 玩家拖过窗口：以后不再自动让开面板
@@ -720,8 +723,48 @@ internal sealed partial class SettingsWindow
     };
 
     /// <summary>颜色按通道缓动（换标签页时色晕 0.5 秒渐变过去）。</summary>
-    private static Color EaseColor(string id, Color target) =>
-        new(Motion.Animate(id + ":r", target.r, Motion.Page), Motion.Animate(id + ":g", target.g, Motion.Page), Motion.Animate(id + ":b", target.b, Motion.Page), 1);
+    private static readonly Dictionary<string, string[]> ColorKeys = new();
+
+    /// <summary>颜色按三个通道各自缓动；三个通道的动画名按 id 拼一次（原来每帧拼三次，2026-12-14 验收）。</summary>
+    private static Color EaseColor(string id, Color target)
+    {
+        if (!ColorKeys.TryGetValue(id, out var k))
+        {
+            k = new[] { id + ":r", id + ":g", id + ":b" };
+            ColorKeys[id] = k;
+        }
+
+        return new Color(Motion.Animate(k[0], target.r, Motion.Page), Motion.Animate(k[1], target.g, Motion.Page), Motion.Animate(k[2], target.b, Motion.Page), 1);
+    }
+
+    private Overlay? _drawing; // 这一次画窗口用的 Overlay（给只建一次的窗口委托用）
+    private GUI.WindowFunction? _windowFunction;
+
+    /// <summary>各类详情页、向导每一步的 Scope 和滚动区名字：预先拼好（原来每帧拼）。</summary>
+    private static readonly Dictionary<Category, (string Scope, string Scroll)> DetailNames = new();
+    private static readonly Dictionary<int, (string Scope, string Scroll)> WizardNames = new();
+
+    private static (string Scope, string Scroll) DetailName(Category c)
+    {
+        if (!DetailNames.TryGetValue(c, out var n))
+        {
+            n = (c + ":", "detail:" + c);
+            DetailNames[c] = n;
+        }
+
+        return n;
+    }
+
+    private static (string Scope, string Scroll) WizardName(int step)
+    {
+        if (!WizardNames.TryGetValue(step, out var n))
+        {
+            n = ("wiz" + step + ":", "wiz" + step);
+            WizardNames[step] = n;
+        }
+
+        return n;
+    }
 
     /// <summary>当前标签页的序号：总览 0，各类 1–7。</summary>
     private int TabIndex() => _view == View.Home ? 0 : Array.IndexOf(Categories, _category) + 1;

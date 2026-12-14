@@ -77,24 +77,41 @@ internal static class TopBarView
             Mathf.RoundToInt(18 * l.Scale), new Color(1f, 0.85f, 0.4f), true, onRight ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
     }
 
+    private static int _realValue = int.MinValue;
+    private static string? _realLanguage;
+    private static string _realText = string.Empty;
+
+    /// <summary>「实际 N」：值和界面语言都没变时不重新拼（每帧都画）。real 为 -1 时写「-」（停顿、还没开始）。</summary>
+    private static string RealText(int real)
+    {
+        if (real != _realValue || !string.Equals(_realLanguage, Lang.Current, System.StringComparison.Ordinal))
+        {
+            _realValue = real;
+            _realLanguage = Lang.Current;
+            _realText = Lang.T("实际 {0}", real >= 0 ? TextCache.Int(real) : "-");
+        }
+
+        return _realText;
+    }
+
     private static void DrawBpmBox(OverlayFrame f, OverlayLayout l, Rect box, bool realBpm)
     {
         Painter.Rect(box, Painter.BpmBoxColor);
         var right = box.width - (18 * l.Scale);
-        Painter.Text(new Rect(box.x, box.y + (8 * l.Scale), right, 64 * l.Scale), Mathf.RoundToInt(f.Bpm).ToString(),
+        Painter.Text(new Rect(box.x, box.y + (8 * l.Scale), right, 64 * l.Scale), TextCache.Int(Mathf.RoundToInt(f.Bpm)),
             Mathf.RoundToInt(56 * l.Scale), Color.white, TextAnchor.MiddleRight, true);
         Painter.Text(new Rect(box.x, box.y + (66 * l.Scale), right, 20 * l.Scale), "BPM",
             Mathf.RoundToInt(16 * l.Scale), new Color(0.85f, 0.9f, 1f), TextAnchor.MiddleRight, true);
         if (realBpm)
         {
             // 实际 BPM 放在「BPM」左边同一行（2026-11-26 用户选方案 A：大号数字仍是砖块 BPM）；停顿、还没开始时写「-」，这一行不跳
-            var real = f.RealBpm > 0 ? Mathf.RoundToInt(f.RealBpm).ToString() : "-";
-            Painter.Text(new Rect(box.x, box.y + (66 * l.Scale), right - (46 * l.Scale), 20 * l.Scale), Lang.T("实际 {0}", real),
+            var real = f.RealBpm > 0 ? Mathf.RoundToInt(f.RealBpm) : -1;
+            Painter.Text(new Rect(box.x, box.y + (66 * l.Scale), right - (46 * l.Scale), 20 * l.Scale), RealText(real),
                 Mathf.RoundToInt(16 * l.Scale), new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleRight, true);
         }
 
         var left = System.Math.Max(0, f.EndTime - f.Now);
-        var text = $"{(int)(left / 60)}:{(int)(left % 60):00}";
+        var text = TextCache.Clock((int)left);
         Painter.Text(new Rect(box.x, box.y + (88 * l.Scale), right, 30 * l.Scale), text,
             Mathf.RoundToInt(24 * l.Scale), Color.white, TextAnchor.MiddleRight, true);
     }
@@ -151,7 +168,7 @@ internal static class TopBarView
         Painter.Alpha = alpha;
 
         Painter.Text(new Rect(judgeX - (40 * l.Scale), area.height - (24 * l.Scale), 80 * l.Scale, 20 * l.Scale),
-            f.NextNote.ToString(), Mathf.RoundToInt(15 * l.Scale), SmallText);
+            TextCache.Int(f.NextNote), Mathf.RoundToInt(15 * l.Scale), SmallText);
     }
 
     /// <summary>
@@ -199,7 +216,7 @@ internal static class TopBarView
     {
         PlannedNote? drawn = null;
         var pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 18f));
-        foreach (var h in Holds.Active(f.Notes, f.NextNote, f.Now))
+        foreach (var h in f.ActiveHolds()) // 同一帧和下落面板共用一份
         {
             if (ReferenceEquals(h.Note, drawn))
             {
@@ -238,9 +255,10 @@ internal static class TopBarView
             var r = (note.IsChord ? 40 : 34) * l.Scale;
             var color = Painter.NoteColor(note);
             var hold = 0.0;
-            foreach (var h in note.Lanes.Values)
+            var laneCount = f.LanesOf(i, out _, out var holds); // 按下标读，不遍历 SortedDictionary（2026-12-14 验收）
+            for (var k = 0; k < laneCount; k++)
             {
-                hold = System.Math.Max(hold, h);
+                hold = System.Math.Max(hold, holds[k]);
             }
 
             if (hold > 0)

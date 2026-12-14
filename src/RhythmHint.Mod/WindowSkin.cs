@@ -49,6 +49,10 @@ internal static class WindowSkin
 
     // 量过的字（宽高、换行高度）：IMGUI 一帧要排好几遍（布局、绘制、鼠标事件），同样的字不重复排版。换字体时清空
     private static readonly Dictionary<(string, int, Face, bool), Vector2> Sizes = new();
+
+    // 截断、放进框里的结果按（文字、字号、字体、宽度取整）记下来：原来每个界面事件都二分查找、新建子串（2026-12-14 验收）。换字体时和 Sizes 一起清
+    private static readonly Dictionary<(string, int, Face, bool, int), string> Ellipsized = new();
+    private static readonly Dictionary<(string, int, int, int), (int Size, bool Wrap, string Shown)> Fitted = new();
     private static readonly Dictionary<(string, int, int, Face, bool), float> Heights = new();
     private static GUIStyle _text = null!;
     private static Texture2D _glow = null!;
@@ -119,10 +123,12 @@ internal static class WindowSkin
         }
 
         // 窗口里的字有限（随设置变的说明、数值），缓存一般几百条；万一涨太多就清掉重来
-        if (Sizes.Count > 4000 || Heights.Count > 4000)
+        if (Sizes.Count > 4000 || Heights.Count > 4000 || Ellipsized.Count > 2000 || Fitted.Count > 2000)
         {
             Sizes.Clear();
             Heights.Clear();
+            Ellipsized.Clear();
+            Fitted.Clear();
         }
     }
 
@@ -190,6 +196,8 @@ internal static class WindowSkin
 
         Sizes.Clear();
         Heights.Clear();
+        Ellipsized.Clear();
+        Fitted.Clear();
     }
 
     /// <summary>
@@ -491,23 +499,28 @@ internal static class WindowSkin
     /// </summary>
     public static void FitLabel(Rect r, string text, int size, Color color)
     {
+        var key = (text, size, Mathf.FloorToInt(r.width), Mathf.FloorToInt(r.height));
+        if (!Fitted.TryGetValue(key, out var fit))
+        {
+            fit = Fit(text, size, key.Item3, key.Item4);
+            Fitted[key] = fit;
+        }
+
+        Label(r, fit.Shown, fit.Size, color, wrap: fit.Wrap);
+    }
+
+    private static (int Size, bool Wrap, string Shown) Fit(string text, int size, float width, float height)
+    {
         var smallest = Mathf.Min(size, 12);
         for (var s = size; s >= smallest; s--)
         {
-            if (Measure(text, s).x <= r.width)
+            if (Measure(text, s).x <= width)
             {
-                Label(r, text, s, color);
-                return;
+                return (s, false, text);
             }
         }
 
-        if (WrappedHeight(text, smallest, r.width) <= r.height)
-        {
-            Label(r, text, smallest, color, wrap: true);
-            return;
-        }
-
-        Label(r, Ellipsize(text, smallest, r.width), smallest, color);
+        return WrappedHeight(text, smallest, width) <= height ? (smallest, true, text) : (smallest, false, Ellipsize(text, smallest, width));
     }
 
     /// <summary>放不下时截短并加省略号（导航的说明、文件名这类一行的字）。</summary>
@@ -518,6 +531,13 @@ internal static class WindowSkin
             return text;
         }
 
+        var key = (text, size, face, bold, Mathf.FloorToInt(width));
+        if (Ellipsized.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        width = key.Item5;
         var lo = 0;
         var hi = text.Length;
         while (lo < hi)
@@ -533,7 +553,9 @@ internal static class WindowSkin
             }
         }
 
-        return text.Substring(0, lo).TrimEnd() + "…";
+        var shown = text.Substring(0, lo).TrimEnd() + "…";
+        Ellipsized[key] = shown;
+        return shown;
     }
 
     // ---------- 形状 ----------

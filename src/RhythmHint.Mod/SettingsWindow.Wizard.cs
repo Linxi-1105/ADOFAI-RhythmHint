@@ -9,7 +9,7 @@ namespace RhythmHint;
 /// 设置向导（2026-12-08 用户：新版本之后第一次打开的玩家先过一遍设置，一页设置完点下一页，带着把最基础的配置好）。
 /// 八步：语言、提示内容、外观、按键、惯用手、下落速度、画面偏移、完成。选项卡片和设置窗口里的一样（带插图、选中打勾）；
 /// 每一步默认选中的就是玩家现在用的，一路点下一步等于全部保留。改了马上生效，速度、偏移两步让后方的下落面板一直闪着描边。
-/// 走完、跳过或中途关掉都记进 <see cref="Settings.GuideVersion"/>，以后不再自动弹；标题栏的「设置向导」、通用里的「重新运行」可以再走一遍。
+/// 走完、跳过或中途关掉都记进 <see cref="Settings.GuideVersion"/>，以后不再自动弹；通用页「帮助」里的「重新运行」可以再走一遍（标题栏原来的「设置向导」按钮已挪进通用页）。
 /// </summary>
 internal sealed partial class SettingsWindow
 {
@@ -86,9 +86,10 @@ internal sealed partial class SettingsWindow
         var saved = Alpha;
         Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir == 0 ? 1 : _slideDir); // 同设置窗口换页：一块一块错开出现，顺着上一步、下一步的方向滑进来
-        _ui.Scope = "wiz" + _wizard + ":";
+        var (scope, scrollId) = WizardName(_wizard);
+        _ui.Scope = scope;
         content.x += Motion.Move(10 * _slideDir * (1 - Motion.SpringEase(appear)));
-        _ui.BeginScroll("wiz" + _wizard, content, 110, 6, _wizardChanged || _pageChanged);
+        _ui.BeginScroll(scrollId, content, 110, 6, _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
         switch (_wizard)

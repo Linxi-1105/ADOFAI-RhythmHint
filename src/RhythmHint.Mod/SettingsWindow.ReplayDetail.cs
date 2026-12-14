@@ -244,7 +244,7 @@ internal sealed partial class SettingsWindow
             }
         }
 
-        var kept = Motion.Animate("replay:keep:" + run.Path, run.Keep ? 1 : 0, Motion.Feedback);
+        var kept = Motion.Animate(Name("replay:keep:", run.Path), run.Keep ? 1 : 0, Motion.Feedback);
         if (kept > 0.01f)
         {
             Fill(keep, With(_ui.Hue, 0.1f * kept), 8);
