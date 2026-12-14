@@ -220,7 +220,7 @@ internal sealed partial class SettingsWindow
             _plainOpen = false;
         }
 
-        var motion = _plainOpen ? 1 : _open;
+        var motion = _plainOpen || Motion.Reduced ? 1 : _open; // 精简动效时只淡入淡出，不放大、不上浮（2026-12-14 验收）
         var grow = Mathf.Lerp(0.965f, 1f, motion);
         var pivot = new Vector3(_rect.center.x, _rect.center.y, 0);
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1))
@@ -347,6 +347,9 @@ internal sealed partial class SettingsWindow
         _prewarmTicks += Stopwatch.GetTimestamp() - started;
         if (_prewarmed == total && type == EventType.Repaint)
         {
+            // 预排把每一页、向导每一步都画过一遍，标签页下划线停在最后一页、色晕是向导的颜色：清掉，第一次打开时直接在总览上，
+            // 不从「通用」滑回来、不从向导的颜色渐变过来（2026-12-14 验收）。打歌面板、回放界面的动画值正在用，留着
+            Motion.ForgetAllExcept("panel:", "replay:", "intro:");
             Main.Mod.Logger.Log($"设置窗口：后台预排、预画完首页、{Categories.Length} 类详情页和 {WizardSteps} 步向导，共用了 {_prewarmTicks * 1000 / Stopwatch.Frequency} 毫秒");
         }
     }
@@ -382,9 +385,6 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 窗口放在提示面板以外区域的正中（2026-11-18 用户：原来贴右边压着面板）；面板换边、开关时平滑挪过去。玩家拖过以后只保证不出屏幕。
-    /// </summary>
-    /// <summary>
     /// 窗口该放的位置（1080p 设计尺寸）：提示面板、太鼓条以外那块区域的正中。面板显示时（关卡里，或者设置窗口开着播放演示）才让开；
     /// 面板在中间时窗口放屏幕正中（两边都放不下，盖在面板上）；太鼓条那一边再让出演示说明的一行（2026-12-14 用户截图：窗口上沿压住了演示说明）。
     /// </summary>
@@ -413,7 +413,7 @@ internal sealed partial class SettingsWindow
         if ((!_placed || (!Visible && !_userMoved)) && Main.Overlay is { } overlay)
         {
             var (size, free) = Planned(overlay, ScreenScale);
-            at = ClampToScreen(new Vector2(free.x + ((free.width - size.x) / 2), free.y + ((free.height - size.y) / 2)), ScreenScale, size.x);
+            at = InsideScreen(new Vector2(free.x + ((free.width - size.x) / 2), free.y + ((free.height - size.y) / 2)), ScreenScale, size);
         }
 
         return new Rect(at.x + 28, at.y + 21, 24, 22);
@@ -445,6 +445,10 @@ internal sealed partial class SettingsWindow
         // 向导已经走过（引导动画开始前按了打开设置、或者自动弹出的向导先走完了）：不再走第二遍，停在总览（2026-12-14 验收）
     }
 
+    /// <summary>
+    /// 窗口放在提示面板以外区域的正中（2026-11-18 用户：原来贴右边压着面板）；面板换边、开关时平滑挪过去。玩家拖过以后只保证不出屏幕。
+    /// 空余区域比窗口窄（4:3、5:4 屏幕，或者面板很宽）时，整个窗口仍留在屏幕里，盖住一部分面板（原来按空余区域居中，右侧伸出屏幕，2026-12-14 验收）。
+    /// </summary>
     private void Place(Overlay overlay, float scale)
     {
         var (size, free) = Planned(overlay, scale);
@@ -464,7 +468,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("win:h", size.y);
         }
 
-        var target = ClampToScreen(new Vector2(free.x + ((free.width - _rect.width) / 2), free.y + ((free.height - _rect.height) / 2)), scale);
+        var target = InsideScreen(new Vector2(free.x + ((free.width - _rect.width) / 2), free.y + ((free.height - _rect.height) / 2)), scale, _rect.size);
         if (!_placed)
         {
             _placed = true;
@@ -487,7 +491,15 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    /// <summary>窗口至少留标题栏的一截在屏幕里，拖不丢。width 是窗口宽度（默认现在的宽度）。</summary>
+    /// <summary>自动摆放时整个窗口都在屏幕里（四边留 8）：放不下的那一边贴着屏幕边。</summary>
+    private static Vector2 InsideScreen(Vector2 p, float scale, Vector2 size)
+    {
+        var screenW = Screen.width / scale;
+        var screenH = Screen.height / scale;
+        return new Vector2(Mathf.Clamp(p.x, 8, Mathf.Max(8, screenW - size.x - 8)), Mathf.Clamp(p.y, 8, Mathf.Max(8, screenH - size.y - 8)));
+    }
+
+    /// <summary>玩家拖过的窗口：至少留标题栏的一截在屏幕里，拖不丢。width 是窗口宽度（默认现在的宽度）。</summary>
     private Vector2 ClampToScreen(Vector2 p, float scale, float? width = null)
     {
         var screenW = Screen.width / scale;
@@ -725,6 +737,9 @@ internal sealed partial class SettingsWindow
         };
         if (text == null)
         {
+            // 没有胶囊时也占着它的控件编号（同搜索框的清空按钮）：胶囊排在搜索框前面取编号，原来它一出现搜索框的编号就变了，
+            // 正在打字时焦点跳走、后面打的字丢了（2026-12-14 验收）
+            GUIUtility.GetControlID(FocusType.Passive);
             return right;
         }
 

@@ -393,6 +393,27 @@ internal static class WindowSkin
         _ => _body,
     };
 
+    /// <summary>
+    /// 按屏幕像素画、又要跟着屏幕放大的字（启动提示、后方描出部件的标签）：字按 1080p 的字号 size 排，再用 GUI.matrix 放大 k 倍。
+    /// 字号只有几档（正文 12–15），直接要 16 × 倍数这样的大字号会被归回 15，4K 屏上字很小（2026-12-14 验收）。
+    /// </summary>
+    public static void ScaledLabel(Rect r, string text, int size, Color color, float k, bool bold = false, TextAnchor anchor = TextAnchor.MiddleLeft)
+    {
+        if (k <= 1.01f)
+        {
+            Label(r, text, size, color, Face.Body, bold, anchor);
+            return;
+        }
+
+        var saved = GUI.matrix;
+        GUI.matrix = saved * Matrix4x4.Translate(new Vector3(r.x, r.y, 0)) * Matrix4x4.Scale(new Vector3(k, k, 1));
+        Label(new Rect(0, 0, r.width / k, r.height / k), text, size, color, Face.Body, bold, anchor);
+        GUI.matrix = saved;
+    }
+
+    /// <summary><see cref="ScaledLabel"/> 画出来的字有多宽（屏幕像素）。</summary>
+    public static Vector2 ScaledMeasure(string text, int size, float k, bool bold = false) => Measure(text, size, Face.Body, bold) * Mathf.Max(1, k);
+
     /// <summary>写一段字（只在绘制事件里画）。wrap 时在 r 的宽度内换行。</summary>
     public static void Label(Rect r, string text, int size, Color color, Face face = Face.Body, bool bold = false,
         TextAnchor anchor = TextAnchor.MiddleLeft, bool wrap = false)
@@ -462,6 +483,31 @@ internal static class WindowSkin
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 放进一个固定的框：一行放得下照常画；放不下先把字号缩一两号（最小 12）；还放不下而框的高度够，换行画；最后才截断加省略号。
+    /// 给拼板、小卡片里的短说明用，英、日、韩文长一些也尽量看得全（原来直接截断，2026-12-14 验收）。
+    /// </summary>
+    public static void FitLabel(Rect r, string text, int size, Color color)
+    {
+        var smallest = Mathf.Min(size, 12);
+        for (var s = size; s >= smallest; s--)
+        {
+            if (Measure(text, s).x <= r.width)
+            {
+                Label(r, text, s, color);
+                return;
+            }
+        }
+
+        if (WrappedHeight(text, smallest, r.width) <= r.height)
+        {
+            Label(r, text, smallest, color, wrap: true);
+            return;
+        }
+
+        Label(r, Ellipsize(text, smallest, r.width), smallest, color);
     }
 
     /// <summary>放不下时截短并加省略号（导航的说明、文件名这类一行的字）。</summary>

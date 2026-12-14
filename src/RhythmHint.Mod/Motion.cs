@@ -189,6 +189,25 @@ internal static class Motion
     /// <summary>忘掉一个动画值：下次用到时直接等于目标，不从旧值动过去（后台预排页面以后，导航选中条不该从预排的页滑回来）。</summary>
     public static void Forget(string id) => Tracks.Remove(id);
 
+    /// <summary>忘掉名字不以 keep 里任何一个开头的动画值（后台预排完设置窗口各页后用：留下的选中条、色晕不该在第一次打开时从预排的页动回来）。</summary>
+    public static void ForgetAllExcept(params string[] keep)
+    {
+        foreach (var key in Tracks.Keys)
+        {
+            if (!System.Array.Exists(keep, k => key.StartsWith(k, System.StringComparison.Ordinal)))
+            {
+                Stale.Add(key);
+            }
+        }
+
+        foreach (var key in Stale)
+        {
+            Tracks.Remove(key);
+        }
+
+        Stale.Clear();
+    }
+
     private static Track Get(string id, float initial, out float dt)
     {
         var frame = Time.frameCount;

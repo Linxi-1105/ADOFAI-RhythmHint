@@ -218,7 +218,7 @@ internal sealed partial class SettingsWindow
                 LevelHeading(level.Current ? Lang.T("当前关卡") : Lang.T("其他关卡"), showTier && i == 0 ? Lang.T("估算难度") : null);
             }
 
-            LevelRow(level, SamePath(level.LevelPath, selected.LevelPath), showTier, (1 - a) * 10);
+            LevelRow(level, SamePath(level.LevelPath, selected.LevelPath), showTier, Motion.Move((1 - a) * 10));
             Alpha = saved;
         }
 
@@ -410,7 +410,7 @@ internal sealed partial class SettingsWindow
             var a = Stagger(enter, i);
             var saved = Alpha;
             Alpha *= a;
-            RunRow(run, selected != null && RunId(run) == RunId(selected), ReferenceEquals(run, newest), s, (1 - a) * 10);
+            RunRow(run, selected != null && RunId(run) == RunId(selected), ReferenceEquals(run, newest), s, Motion.Move((1 - a) * 10));
             Alpha = saved;
         }
 
@@ -435,7 +435,7 @@ internal sealed partial class SettingsWindow
         var saved = Alpha;
         Alpha *= a;
         var x = r.x + 16;
-        var top = r.y + 14 + ((1 - a) * 6);
+        var top = r.y + 14 + Motion.Move((1 - a) * 6);
         if (showTier && level.Tier > 0)
         {
             Picture(new Rect(x, top, 44, 44), DifficultyBadge.IconFor(level.Tier));

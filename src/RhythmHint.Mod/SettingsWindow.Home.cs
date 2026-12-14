@@ -316,7 +316,7 @@ internal sealed partial class SettingsWindow
         Fill(r, Mix(With(Color.white, 0.05f + (0.03f * hover)), With(_ui.Hue, 0.16f), t), 12);
         Stroke(r, With(_ui.Hue, 0.45f * t), 1, 12);
         Icon(new Vector2(r.x + 18, r.center.y), 15, icon, Mix(Text3, _ui.HueLight, t));
-        Label(new Rect(r.x + 32, r.y, r.width - 54, r.height), Ellipsize(label, 13, r.width - 54), 13, Mix(Text3, Text, t));
+        FitLabel(new Rect(r.x + 32, r.y, r.width - 54, r.height), label, 13, Mix(Text3, Text, t));
         var dot = new Vector2(r.xMax - 16, r.center.y);
         if (t > 0.01f)
         {
@@ -330,7 +330,7 @@ internal sealed partial class SettingsWindow
     /// <summary>拼板里一行：左边小字名字，右边控件区。返回控件区。</summary>
     private static Rect TileRow(Rect r, float y, float h, string label, float controlW)
     {
-        Label(new Rect(r.x, y, r.width - controlW - 8, h), Ellipsize(label, 13, r.width - controlW - 8), 13, Text2);
+        FitLabel(new Rect(r.x, y, r.width - controlW - 8, h), label, 13, Text2);
         return new Rect(r.xMax - controlW, y, controlW, h);
     }
 
@@ -516,7 +516,7 @@ internal sealed partial class SettingsWindow
         Fill(tile, With(color, 0.16f), 9);
         Icon(tile.center, 17, icon, Color.Lerp(color, Color.white, 0.15f));
         var textW = item.width - 70 - controlW - 16;
-        Label(new Rect(item.x + 58, item.y + 7, textW, 22), Ellipsize(title, 15, textW), 15, Text);
+        FitLabel(new Rect(item.x + 58, item.y + 7, textW, 22), title, 15, Text);
         Label(new Rect(item.x + 58, item.y + 29, textW, 18), Ellipsize(meta, 12, textW), 12, Text3);
         row = item;
         return new Rect(item.xMax - 14 - controlW, item.y, controlW, item.height);

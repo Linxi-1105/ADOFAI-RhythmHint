@@ -355,7 +355,7 @@ internal sealed class KeyPicker
             var saved = Alpha;
             Alpha = saved * appear;
             var cx = p.center.x - (((per * cap) + ((per - 1) * gap)) / 2);
-            var cy = p.y + 52 + ((1 - appear) * 6);
+            var cy = p.y + 52 + Motion.Move((1 - appear) * 6);
             float CapX(int i) => cx + (i * (cap + gap));
 
             // 一号、二号的描边和标签跟着角色走：互换时从一个键滑到另一个键上（按面板里的位置缓动，拖动窗口时不跟着拖尾）
@@ -388,9 +388,12 @@ internal sealed class KeyPicker
             RoleBadge(second, x1 + (cap / 2), cy + cap + 8, false, ui.Hue);
 
             var fy = p.yMax - 14 - 32;
-            var sw = panelW - 40 - swapW - 8;
-            Label(new Rect(p.x + 20, fy, sw, 32), Ellipsize(Lang.T("单点 {0}，双押 {0} + {1}", Show(hand, 0), Show(hand, 1)), 13, sw), 13, Text2);
-            if (ui.Button(id + "swap", new Rect(p.xMax - 20 - swapW, fy, swapW, 32), swap, "swap"))
+            // 「互换一号、二号」的译文长（英文 Swap primary and secondary），左边说明剩不到 120 时按钮只留图标（2026-12-14 验收：说明被挤得看不全）
+            var iconOnly = panelW - 40 - swapW - 8 < 120;
+            var bw = iconOnly ? 40 : swapW;
+            var sw = panelW - 40 - bw - 8;
+            FitLabel(new Rect(p.x + 20, fy, sw, 32), Lang.T("单点 {0}，双押 {0} + {1}", Show(hand, 0), Show(hand, 1)), 13, Text2);
+            if (ui.Button(id + "swap", new Rect(p.xMax - 20 - bw, fy, bw, 32), iconOnly ? string.Empty : swap, "swap"))
             {
                 Close();
                 s.SwapRoles(count, hand);

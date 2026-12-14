@@ -450,7 +450,7 @@ internal sealed partial class SettingsWindow
         }
 
         _ui.Gap(4);
-        _ui.Hint(Lang.T("手序文件放进手序文件夹后就不用再管：进到对应的歌时自动使用；谱面更新后对不上的地方改用自动排键，并在开局时提醒。"));
+        _ui.Hint(Lang.T("手序文件放入手序文件夹后，进入对应的歌曲时自动使用；谱面更新后无法对应的部分改用自动排键，并在开局时提示。"));
         _ui.EndCard();
     }
 }

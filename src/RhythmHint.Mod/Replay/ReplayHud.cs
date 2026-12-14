@@ -147,6 +147,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
     /// <summary>
     /// 死亡、通关画面的观看按钮、回放控制栏要点的时候把游戏藏起来的光标显示出来；不要了时，只在游戏还在打歌（开局、倒计时、游玩中）时藏回去。
     /// 离开到别处（经暂停菜单回到选关、编辑器回到编辑模式）时游戏自己已经把光标显示出来了，原来一律藏回去，那里就看不到鼠标（2026-12-14 验收）。
+    /// 也只在玩家开了游戏的「游玩时隐藏光标」时藏：没开时打歌时光标本来就显示（游戏 PauseMenu 也是按 Persistence.GetHideCursorWhilePlaying 判断）。
     /// </summary>
     private void ShowCursor(bool wanted)
     {
@@ -159,7 +160,7 @@ internal sealed partial class ReplayHud : MonoBehaviour
         {
             _cursorForced = false;
             var editing = ADOBase.isLevelEditor && !ADOBase.editor.playMode;
-            if (!editing && ReplayController.State is "PlayerControl" or "Countdown" or "Start" or "Checkpoint")
+            if (!editing && Persistence.GetHideCursorWhilePlaying() && ReplayController.State is "PlayerControl" or "Countdown" or "Start" or "Checkpoint")
             {
                 Cursor.visible = false;
             }

@@ -231,7 +231,7 @@ internal sealed partial class SettingsWindow
         var size = Measure(title, 40, Face.Display, true).x <= r.width ? 40 : 32;
         Label(new Rect(r.x - 2, r.y + 30, r.width, 56), Ellipsize(title, size, r.width, Face.Display, true), size, Text, Face.Display, true);
         var sub = snapshot != null ? Plain(snapshot.Info.Artist) : Lang.T("进入关卡后，这里显示本关的曲名与状态。");
-        Label(new Rect(r.x, r.y + 88, r.width, 24), Ellipsize(sub, 14, r.width), 14, Text2);
+        FitLabel(new Rect(r.x, r.y + 88, r.width, 24), sub, 14, Text2);
 
         var tags = _identityTags; // 复用同一个列表，不每个界面事件新建
         tags.Clear();
@@ -346,26 +346,37 @@ internal sealed partial class SettingsWindow
         var tile = new Rect(z.x + 18, z.y + 16, 34, 34);
         Fill(tile, With(color, 0.2f), 11);
         Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.2f));
-        var titleRect = new Rect(tile.xMax + 12, tile.center.y - 12.6f, z.width - 200, 25.2f);
+        // 标题、「试验性」标签和右边「全部 N 项」排一行：英、日、韩文放不下时先把「全部 N 项」缩成只剩箭头，
+        // 还放不下再截断标题（原来会压在一起，2026-12-14 验收）。标题飞行仍按完整的标题对位
+        var tag = c == Category.Replay ? Lang.T("试验性") : null;
+        var tagW = tag != null ? Measure(tag, 11, Face.Body, true).x + 14 + 10 : 0;
+        var tw = Measure(title, 18, Face.Display, true).x;
+        var all = CatalogAllText(c);
+        var aw = Measure(all, 13).x;
+        var titleX = tile.xMax + 12;
+        var showAll = titleX + tw + tagW + 12 <= z.xMax - 20 - aw - 16;
+        var allRect = showAll ? new Rect(z.xMax - 20 - aw - 16, tile.y, aw + 18, tile.height) : new Rect(z.xMax - 20 - 18, tile.y, 18, tile.height);
+        var shownW = Mathf.Min(tw, allRect.x - 12 - tagW - titleX);
+        var titleRect = new Rect(titleX, tile.center.y - 12.6f, Mathf.Max(0, shownW) + 4, 25.2f);
         var landed = FlyTarget(titleRect, title);
         if (landed > 0.001f)
         {
             var savedAlpha = Alpha;
             Alpha *= landed;
-            Label(titleRect, title, 18, Text, Face.Display, true);
+            Label(titleRect, shownW < tw ? Ellipsize(title, 18, shownW, Face.Display, true) : title, 18, Text, Face.Display, true);
             Alpha = savedAlpha;
         }
 
-        var tw = Measure(title, 18, Face.Display, true).x;
-        if (c == Category.Replay)
+        if (tag != null)
         {
-            Ui.Tag(new Vector2(titleRect.x + tw + 10, tile.center.y - 10), Lang.T("试验性"), Warn);
+            Ui.Tag(new Vector2(titleRect.x + Mathf.Max(0, shownW) + 10, tile.center.y - 10), tag, Warn);
         }
 
-        var all = CatalogAllText(c);
-        var aw = Measure(all, 13).x;
-        var allRect = new Rect(z.xMax - 20 - aw - 16, tile.y, aw + 18, tile.height);
-        Label(new Rect(allRect.x, allRect.y, aw + 4, allRect.height), all, 13, Mix(Text3, color, hover));
+        if (showAll)
+        {
+            Label(new Rect(allRect.x, allRect.y, aw + 4, allRect.height), all, 13, Mix(Text3, color, hover));
+        }
+
         Icon(new Vector2(allRect.xMax - 4 + Motion.Move(2 * hover), allRect.center.y), 14, "right", Mix(Text3, color, hover));
 
         content(new Rect(z.x + 20, z.y + 62, z.width - 40, z.height - 62 - 16));
@@ -461,9 +472,9 @@ internal sealed partial class SettingsWindow
         // 点「编辑本关手序」的结果（不在关卡里、打开失败、已打开）显示在说明文字的位置，说明文字先淡出（2026-12-13 用户：首页这里点了没有任何提示）
         var status = new Rect(r.x, r.y, r.width, 40);
         var shown = _ui.FeedbackAt(overlay.Feedback, Overlay.EditorArea, status);
-        Label(status, overlay.FingeringStatus, 13, With(Text3, 1 - shown), wrap: true, anchor: TextAnchor.UpperLeft);
+        FitLabel(status, overlay.FingeringStatus, 13, With(Text3, 1 - shown));
         var sw = new Rect(r.xMax - 46, r.y + 54, 46, 26);
-        Label(new Rect(r.x, r.y + 50, r.width - 56, 34), Ellipsize(Lang.T("使用专属手序"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, r.y + 50, r.width - 56, 34), Lang.T("使用专属手序"), 14, Text2);
         s.UseCustomFingering = _ui.SwitchControl("useCustom", sw, new Rect(r.x, r.y + 50, r.width, 34), s.UseCustomFingering);
         var label = overlay.EditorLabel;
         if (_ui.Button("tileEditor", new Rect(r.x, r.yMax - 38, r.width, 38), label, "edit"))
@@ -493,10 +504,10 @@ internal sealed partial class SettingsWindow
 
         var value = Signed(s.VisualOffsetMs);
         var vw = Measure(value, 15, Face.Mono, true).x;
-        Label(new Rect(r.x, r.y, r.width - 76 - vw, 34), Ellipsize(Lang.T("画面偏移"), 14, r.width - 76 - vw), 14, Text2);
+        FitLabel(new Rect(r.x, r.y, r.width - 76 - vw, 34), Lang.T("画面偏移"), 14, Text2);
         Label(new Rect(r.x, r.y, r.width - 70, 34), value, 15, Text, Face.Mono, true, TextAnchor.MiddleRight);
         var sw = new Rect(r.xMax - 46, r.y + 54, 46, 26);
-        Label(new Rect(r.x, r.y + 50, r.width - 56, 34), Ellipsize(Lang.T("关卡外播放演示"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, r.y + 50, r.width - 56, 34), Lang.T("关卡外播放演示"), 14, Text2);
         s.ShowPreview = _ui.SwitchControl("tilePreview", sw, new Rect(r.x, r.y + 50, r.width, 34), s.ShowPreview);
     }
 
@@ -506,7 +517,7 @@ internal sealed partial class SettingsWindow
         var hover = _ui.Hover("tileLang", lang);
         Fill(lang, With(Color.white, 0.05f + (0.03f * hover)), 12);
         Icon(new Vector2(lang.x + 18, lang.center.y), 15, "globe", _ui.Hue);
-        Label(new Rect(lang.x + 34, lang.y, lang.width - 42, lang.height), Ellipsize(LanguageName(s), 14, lang.width - 42), 14, Text);
+        FitLabel(new Rect(lang.x + 34, lang.y, lang.width - 42, lang.height), LanguageName(s), 14, Text);
         if (_ui.Click(lang))
         {
             Open(Category.General, null, "lang");

@@ -326,17 +326,17 @@ internal sealed partial class SettingsWindow
         var last = LastRun();
         if (last == null)
         {
-            Label(new Rect(r.x, r.y, r.width, 40), Ellipsize(Lang.T("尚无回放。开启自动保存后，每一局结束时都会保存回放。"), 13, r.width), 13, Text3);
+            FitLabel(new Rect(r.x, r.y, r.width, 40), Lang.T("尚无回放。开启自动保存后，每一局结束时都会保存回放。"), 13, Text3);
         }
         else
         {
             var (title, time, result) = _lastRunText;
             var tw = Measure(time, 12, Face.Mono).x;
-            Label(new Rect(r.x, r.y, r.width - tw - 12, 20), Ellipsize(title, 13, r.width - tw - 12), 13, Text);
+            FitLabel(new Rect(r.x, r.y, r.width - tw - 12, 20), title, 13, Text);
             Label(new Rect(r.xMax - tw, r.y, tw + 2, 20), time, 12, Text3, Face.Mono);
             ProgressBar(new Rect(r.x, r.y + 28, r.width, 6), last, 5);
             var color = last.Won ? Ok : last.Died ? Danger : Text3;
-            Label(new Rect(r.x, r.y + 38, r.width, 20), Ellipsize(result, 12, r.width), 12, Mix(color, Text, 0.4f));
+            FitLabel(new Rect(r.x, r.y + 38, r.width, 20), result, 12, Mix(color, Text, 0.4f));
         }
 
         // 下面两行（2026-12-14 用户截图：原来两个半宽的胶囊，字被截成「自动保…」「观看…」）：名字在左，开关在右，同其他分区。
@@ -344,11 +344,11 @@ internal sealed partial class SettingsWindow
         var y2 = r.yMax - 34;
         var y1 = Mathf.Max(r.y + 62, y2 - 42);
         var sw = new Rect(r.xMax - 46, y1 + 4, 46, 26);
-        Label(new Rect(r.x, y1, r.width - 56, 34), Ellipsize(Lang.T("自动保存回放"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, y1, r.width - 56, 34), Lang.T("自动保存回放"), 14, Text2);
         s.AutoSaveReplays = _ui.SwitchControl("autoSaveReplays", sw, new Rect(r.x, y1, r.width, 34), s.AutoSaveReplays);
 
         var sw2 = new Rect(r.xMax - 46, y2 + 4, 46, 26);
-        Label(new Rect(r.x, y2, r.width - 56, 34), Ellipsize(Lang.T("在结算画面显示观看按钮"), 14, r.width - 56), 14, Text2);
+        FitLabel(new Rect(r.x, y2, r.width - 56, 34), Lang.T("在结算画面显示观看按钮"), 14, Text2);
         s.ShowReplayButton = _ui.SwitchControl("showReplayButton", sw2, new Rect(r.x, y2, r.width, 34), s.ShowReplayButton);
     }
 

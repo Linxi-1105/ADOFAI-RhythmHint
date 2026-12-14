@@ -380,7 +380,10 @@ internal sealed partial class SettingsWindow
         var count = s.AutoKeyCount
             ? Lang.T("每一关使用的键数按估算难度自动选择，可在设置窗口的按键页中修改。")
             : Lang.T("当前固定使用 {0}，可在设置窗口的按键页中改为自动选择。", s.KeyCount + "K");
-        StepTitle(Lang.T("设置按键"), Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入。{0}", count));
+        // 挡游戏按键的补丁没装上时不能直接按键录入，改用屏幕键盘点选：说明按实际情况写（2026-12-14 验收）
+        StepTitle(Lang.T("设置按键"), GameInputBlock.Ready
+            ? Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入。{0}", count)
+            : Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后，在下方的屏幕键盘中点选按键。{0}", count));
         _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));
         _ui.Point = OverlayPart.Keys;
         _keyPicker.DrawAll(_ui, s, "wcaps");

@@ -142,6 +142,7 @@ internal static partial class Intro
     private static (string Label, string Value, Color Color, float Fill)[] _dials = System.Array.Empty<(string, string, Color, float)>();
     private static string[] _cardTitles = System.Array.Empty<string>();
     private static string _hotkeyLine = string.Empty;
+    private static string _hotkeyCap = "F8"; // 键帽上写的打开设置的快捷键（按玩家的设置）
     private static string _autoKeys = string.Empty;
     private static readonly (int Col, int Row, int Span)[] Cells = { (0, 0, 2), (2, 0, 1), (3, 0, 1), (0, 1, 1), (1, 1, 1), (2, 1, 1), (3, 1, 1) };
     private static readonly string[] Levels = { "Linear Ring", "Crimson Tidal", "Glass Orbit", "Afterglow Engine" };
@@ -157,12 +158,14 @@ internal static partial class Intro
         _runs = new[]
         {
             ("20:31", Lang.T("死亡于第 {0} 块", 412)), ("20:24", Lang.T("死亡于第 {0} 块", 268)),
-            ("23:08", Lang.T("通关")), ("22:51", Lang.T("死亡于第 {0} 块", 530)),
+            ("23:08", Lang.T("已通关")), ("22:51", Lang.T("死亡于第 {0} 块", 530)),
         };
-        _metrics = new[] { ("96.12%", Lang.T("准确率")), ("+4 ms", Lang.T("平均偏差")) };
+        // 同现在的回放页详情：准确率、进度、歌曲时间、倍速四格（2026-12-14 验收）
+        _metrics = new[] { ("96.12%", Lang.T("准确率")), ("78%", Lang.T("进度")), ("1:42 / 2:11", Lang.T("歌曲时间")), (Lang.T("{0} 倍", "1"), Lang.T("倍速")) };
         _dials = new[] { (Lang.T("下落速度"), "1.00", Accent, 0.26f), (Lang.T("换手间隔"), "130", Purple, 0.15f) };
         _cardTitles = new[] { Lang.T("这一下"), Lang.T("整局偏差分布"), Lang.T("准确率") };
-        _hotkeyLine = Lang.T("按 {0} 可随时打开设置窗口。", KeyBindings.Display(Main.Settings.SettingsHotkey));
+        _hotkeyCap = KeyBindings.Display(Main.Settings.SettingsHotkey);
+        _hotkeyLine = Lang.T("按 {0} 可随时打开设置窗口。", _hotkeyCap);
         _autoKeys = "4K   " + Lang.T("自动选择键数");
     }
 
@@ -221,7 +224,9 @@ internal static partial class Intro
             Fill(r, Mix(Surface3, Base, open), radius);
             Stroke(r, With(Color.white, 0.12f), 1, radius);
             Alpha = a * (1 - Seg(8.15f, 8.28f));
-            Say("F8", r.center.x, r.center.y - 2, Mathf.Max(8, Mathf.RoundToInt(26 * s)), Text, Face.Mono, true, 0);
+            // 写玩家实际设的快捷键（原来写死 F8，2026-12-14 验收）；名字长（Insert、Home）时字小一点
+            var capSize = _hotkeyCap.Length > 3 ? 18 : 26;
+            Say(_hotkeyCap, r.center.x, r.center.y - 2, Mathf.Max(8, Mathf.RoundToInt(capSize * s)), Text, Face.Mono, true, 0);
         }
         else
         {
@@ -396,7 +401,10 @@ internal static partial class Intro
     /// <summary>回放页上偏差曲线框的位置（放大成回放画面的起点）。</summary>
     private static Rect ReplayBox => new(WinBox.x + 360, WinBox.y + 196, WinBox.width - 382, 74);
 
-    /// <summary>缩小的回放页：关卡列表、这一关的每一局、详情（准确率、平均偏差、偏差曲线框）和金色的「观看这一局」（press 时按下去）。</summary>
+    /// <summary>
+    /// 缩小的回放页（同现在的回放页）：关卡列表、这一关的每一局、详情（准确率、进度、歌曲时间、倍速四格和偏差曲线框）、
+    /// 金色的「从头观看」（press 时按下去），左下一行收起的「回放设置」。
+    /// </summary>
     private static void ReplayMini(float press, bool hideBox)
     {
         var x = WinBox.x + 22;
@@ -442,9 +450,19 @@ internal static partial class Intro
         var metrics = _metrics;
         for (var i = 0; i < metrics.Length; i++)
         {
-            Say(metrics[i].Value, dx + (i * 90), dy + 44, 13, Text, Face.Mono, true);
-            Say(metrics[i].Label, dx + (i * 90), dy + 60, 8, Text3);
+            var mx = dx + (i % 2 * 118);
+            var my = dy + 40 + (i / 2 * 30);
+            Say(Ellipsize(metrics[i].Value, 12, 112, Face.Mono, true), mx, my, 12, Text, Face.Mono, true);
+            Say(Ellipsize(metrics[i].Label, 8, 112), mx, my + 13, 8, Text3);
         }
+
+        // 回放设置：收起的一张圆角卡片，右边一个小箭头（同回放页）
+        var settings = new Rect(x, top + 256, 324, 30);
+        Fill(settings, With(Color.white, 0.045f), 9);
+        Stroke(settings, With(Color.white, 0.075f), 1, 9);
+        Icon(new Vector2(settings.x + 16, settings.center.y), 11, "gear", Gold);
+        Say(Ellipsize(Lang.T("回放设置"), 10, 260, Face.Body, true), settings.x + 30, settings.center.y, 10, Text, Face.Body, true);
+        Icon(new Vector2(settings.xMax - 14, settings.center.y), 11, "chev", Text3);
 
         if (!hideBox)
         {
@@ -453,7 +471,7 @@ internal static partial class Intro
             Curve(new Rect(b.x + 6, b.y, b.width - 12, b.height), 1, 5, With(Gold, 0.9f));
         }
 
-        CtaButton(new Rect(dx, top + 290, 150, 38), Lang.T("观看这一局"), Gold, press);
+        CtaButton(new Rect(dx, top + 290, 150, 38), Lang.T("从头观看"), Gold, press);
     }
 
     /// <summary>偏差曲线：一串小方点连成的起伏线（IMGUI 没有画线，用 1.6 像素的小方块排成），p 是从左往右画出来的比例。</summary>
