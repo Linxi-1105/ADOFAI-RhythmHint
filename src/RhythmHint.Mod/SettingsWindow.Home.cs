@@ -35,9 +35,9 @@ internal sealed partial class SettingsWindow
     {
         _ui.Hue = Accent;
         // 换页同详情页：一块一块错开出现
-        var appear = Motion.Ease("page:in", 1, 0.8f);
+        var appear = Motion.Progress("page:in", PageTime);
         var saved = Alpha;
-        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir);
         _ui.Scope = "home:";
         _ui.BeginScroll(Searching ? "search" : "home", PageArea(body, appear), 40, 14, _pageChanged);
@@ -156,7 +156,7 @@ internal sealed partial class SettingsWindow
             // 开始搜索或清空：下面的内容换一页，从下面浮上来
             _slideDir = 0;
             _pageChanged = true;
-            Motion.Set("page:in", 0);
+            Motion.Restart("page:in");
         }
 
         if (_ui.Click(r) && !_searchFocused)

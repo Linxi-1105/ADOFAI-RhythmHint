@@ -204,7 +204,7 @@ internal sealed partial class SettingsWindow
             offset += LevelRowHeight + RowGap;
         }
 
-        var shownY = Motion.Spring("replay:lvSel", selectedY ?? 0, 4.2f, 0.8f);
+        var shownY = Motion.Spring("replay:lvSel", selectedY ?? 0, 4.8f, 0.88f);
         SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, LevelRowHeight), Motion.Ease("replay:lvSel:a", selectedY != null ? 1 : 0, 0.15f));
 
         for (var i = 0; i < levels.Count; i++)
@@ -395,7 +395,7 @@ internal sealed partial class SettingsWindow
             Motion.Set("replay:runSel", selectedY ?? 0);
         }
 
-        var shownY = Motion.Spring("replay:runSel", selectedY ?? 0, 4.2f, 0.8f);
+        var shownY = Motion.Spring("replay:runSel", selectedY ?? 0, 4.8f, 0.88f);
         SelectionBox(new Rect(_ui.X, top + shownY, _ui.Width, RunRowHeight), Motion.Ease("replay:runSel:a", selectedY != null ? 1 : 0, 0.15f));
 
         for (var i = 0; i < rows.Count; i++)

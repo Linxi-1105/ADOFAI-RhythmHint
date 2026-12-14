@@ -269,8 +269,8 @@ internal static partial class Intro
     }
 
     /// <summary>
-    /// 缩小的标题栏（同现在的设置窗口）：标志、名字，右边搜索框、设置向导、返回游戏；总览上没有标签页，
-    /// 切到回放页时（tabF 走到 5）八个标签页淡入、下划线停在回放（带光）。放不下时标签页字号缩小。
+    /// 缩小的标题栏（同现在的设置窗口）：标志、名字、八个标签页（下划线在第 tabF 个，可以是小数，带光），右边搜索框、返回游戏。
+    /// 放不下时标签页字号缩小。
     /// </summary>
     private static void MiniTop(float a, float tabF, Color hue)
     {
@@ -290,44 +290,46 @@ internal static partial class Intro
         Stroke(search, With(Color.white, 0.07f), 1, 7);
         Say(Ellipsize(Lang.T("搜索设置或问题"), 8, 70), search.x + 16, search.center.y, 8, Text3);
 
-        var shown = Mathf.Clamp01((tabF - 3.5f) / 1.5f); // 切到回放页的后一半淡入
-        if (shown > 0.01f)
+        var tabs = Tabs();
+        var room = search.x - 10 - (WinBox.x + 116);
+        var size = 10;
+        while (size > 7 && TabsWidth(tabs, size) > room)
         {
-            var tabs = Tabs();
-            var room = search.x - 10 - (WinBox.x + 116);
-            var size = 10;
-            while (size > 7 && TabsWidth(tabs, size) > room)
-            {
-                size--;
-            }
-
-            Alpha = a * shown;
-            var x = WinBox.x + 116 - (8 * (1 - shown));
-            var ux = 0f;
-            var uw = 0f;
-            for (var i = 0; i < tabs.Length; i++)
-            {
-                var w = Measure(tabs[i].Title, size).x;
-                var on = i == 5;
-                if (i > 0)
-                {
-                    Circle(new Vector2(x - 5, top + 23), 2, With(tabs[i].Color, 0.8f));
-                }
-
-                Say(tabs[i].Title, x, top + 23, size, on ? Text : Text3, Face.Body, on);
-                if (on)
-                {
-                    ux = x;
-                    uw = w;
-                }
-
-                x += w + 13;
-            }
-
-            Glow(new Rect(ux - 6, top + 26, uw + 12, 12), With(hue, 0.6f));
-            Fill(new Rect(ux, top + 31, uw, 2), hue, 1);
+            size--;
         }
 
+        // 八个标签页（总览上也有，同现在的设置窗口），下划线从总览一路扫到回放（tabF 可以是小数）
+        var x = WinBox.x + 116;
+        var ux = 0f;
+        var uw = 0f;
+        var i0 = Mathf.Clamp(Mathf.FloorToInt(tabF), 0, 7);
+        var f = tabF - i0;
+        for (var i = 0; i < tabs.Length; i++)
+        {
+            var w = Measure(tabs[i].Title, size).x;
+            var on = Mathf.Max(0, 1 - Mathf.Abs(i - tabF));
+            if (i > 0)
+            {
+                Circle(new Vector2(x - 5, top + 23), 2, With(tabs[i].Color, 0.8f));
+            }
+
+            Say(tabs[i].Title, x, top + 23, size, Mix(Text3, Text, on), Face.Body, on > 0.5f);
+            if (i == i0)
+            {
+                ux = x;
+                uw = w;
+            }
+            else if (i == i0 + 1)
+            {
+                ux = Mathf.Lerp(ux, x, f);
+                uw = Mathf.Lerp(uw, w, f);
+            }
+
+            x += w + 13;
+        }
+
+        Glow(new Rect(ux - 6, top + 26, uw + 12, 12), With(hue, 0.6f));
+        Fill(new Rect(ux, top + 31, uw, 2), hue, 1);
         Alpha = saved;
     }
 
@@ -470,17 +472,20 @@ internal static partial class Intro
         }
     }
 
-    /// <summary>渐变主按钮（同设置窗口）：亮到暗的渐变、底下一团光、按下时缩小一点；右边一颗 Enter 键帽。</summary>
+    /// <summary>
+    /// 渐变主按钮（同设置窗口的主按钮）：亮到暗的渐变、底下一团光、按下时缩小一点；播放图标和字居中。
+    /// 原来右边还有一颗 Enter 键帽，设置窗口的主按钮没有，也是按钮里再套一个框（2026-12-14 用户：类似的地方都做成一整块），去掉了。
+    /// </summary>
     private static void CtaButton(Rect r, string label, Color hue, float press)
     {
         var saved = ScaleAround(r.center, 1 - (0.04f * press));
         GlowAt(r.center.x, r.center.y + 8, r.width * 0.7f, hue, 0.35f + (0.25f * press));
         Gradient(r, Color.Lerp(hue, Color.white, 0.45f), hue, r.height * 0.32f);
         var size = Mathf.RoundToInt(r.height * 0.36f);
-        Say(Ellipsize(label, size, r.width - 64, Face.Display, true), r.x + 14, r.center.y, size, Ink, Face.Display, true);
-        var key = new Rect(r.xMax - 44, r.center.y - 9, 36, 18);
-        Fill(key, With(Color.black, 0.14f), 5);
-        Say("Enter", key.center.x, key.center.y, 9, Ink, Face.Mono, true, 0);
+        var text = Ellipsize(label, size, r.width - 52, Face.Body, true);
+        var x = r.center.x - ((Measure(text, size, Face.Body, true).x + 20) / 2);
+        Icon(new Vector2(x + 6, r.center.y), size + 1, "play", Ink);
+        Say(text, x + 20, r.center.y, size, Ink, Face.Body, true);
         GUI.matrix = saved;
     }
 

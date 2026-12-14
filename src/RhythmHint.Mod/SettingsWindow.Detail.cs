@@ -35,9 +35,9 @@ internal sealed partial class SettingsWindow
         _detailViewHeight = body.height;
 
         // 换页：页头先淡入，下面的每组设置一组一组错开出现、顺着标签页的方向滑进来（2026-12-14 用户：往上弹出、从上往下揭开都难看）
-        var appear = Motion.Ease("page:in", 1, 0.8f);
+        var appear = Motion.Progress("page:in", PageTime);
         var saved = Alpha;
-        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir);
         _ui.Scope = _category + ":";
         var scrollId = "detail:" + _category;
@@ -194,9 +194,13 @@ internal sealed partial class SettingsWindow
 
         var titleRect = new Rect(r.x, r.y + 4, Mathf.Max(80, Measure(title, 40, Face.Display, true).x + 8), 56);
         _heroTitleAt = _ui.ToWindow(titleRect.position);
-        if (!FlyTarget(titleRect, title))
+        var landed = FlyTarget(titleRect, title);
+        if (landed > 0.001f)
         {
+            var savedAlpha = Alpha;
+            Alpha *= landed;
             Label(titleRect, title, 40, Text, Face.Display, true);
+            Alpha = savedAlpha;
         }
 
         if (_category == Category.Replay)
@@ -249,7 +253,8 @@ internal sealed partial class SettingsWindow
             _moreOpen.Add(_category);
         }
 
-        _ui.BeginCard("more");
+        // 整个是一张圆角卡片：标题行和展开的内容在同一张卡片里（2026-12-14 用户：把展开去掉，整个换成纯圆角卡片）
+        BeginFoldCard("more");
         var now = FoldHeader("more", Lang.T("更多设置"), Lang.T("{0} 项", ids.Length), summary, open);
         if (now != open)
         {
@@ -273,53 +278,62 @@ internal sealed partial class SettingsWindow
         _ui.EndCard();
     }
 
+    /// <summary>可展开的一张圆角卡片（「更多设置」「回放设置」）：比普通的一组设置略亮的底、细边，和 <see cref="Ui.EndCard"/> 配对。</summary>
+    private void BeginFoldCard(string id) =>
+        _ui.BeginCard(id, fill: With(Color.white, 0.045f), border: With(Color.white, 0.075f));
+
     /// <summary>
-    /// 折叠段的标题行（2026-12-14 用户：「更多设置」不显眼，玩家看不出能点）：整条是一个按钮的样子，平时就有浅底和细边；
-    /// 左边一个这一类颜色的图标圆片，名字、几项的小标签、灰色的一句摘要（写当前值），右边一颗带箭头的「展开 / 收起」胶囊按钮。
-    /// 悬停时整条变亮、边框换成这一类的颜色、胶囊填上颜色。点整条任何地方都展开或收起，返回新的状态。
+    /// 可展开卡片的标题行底：悬停时整行亮一点、按下再亮一点（字和图标不挪位置，免得按整像素落位一顿一顿）；
+    /// 收起时四个角都圆，展开时只有上面两个角圆、下面接着展开的内容，再画一道细线分开。head 从卡片上沿算起。
+    /// </summary>
+    private void FoldHeadBack(Rect head, float hover, bool pressed, bool open)
+    {
+        var r = Ui.CardRadius;
+        var bottom = open ? 0 : r;
+        var a = (0.035f * hover) + (pressed ? 0.04f : 0);
+        if (a > 0.002f)
+        {
+            Fill(head, With(Color.white, a), new Vector4(r, r, bottom, bottom));
+        }
+
+        if (open)
+        {
+            Fill(new Rect(head.x + Ui.Pad, head.yMax - 1, head.width - (Ui.Pad * 2), 1), With(Color.white, 0.06f));
+        }
+    }
+
+    /// <summary>
+    /// 可展开卡片的标题行（2026-12-14 用户：「更多设置」不显眼，玩家看不出能点；同一天又说把「展开」按钮去掉，整个换成纯圆角卡片）：
+    /// 左边一个这一类颜色的图标圆片、名字、几项的小标签、灰色的一句摘要（写当前值），没有按钮和箭头；点整行任何地方都展开或收起，返回新的状态。
     /// </summary>
     private bool FoldHeader(string id, string title, string count, string summary, bool open)
     {
-        _ui.Gap(4);
         var row = _ui.Take(52);
-        var head = new Rect(row.x + Ui.Pad, row.y, row.width - (Ui.Pad * 2), 48);
-        var pressed = false;
-        if (_ui.Click(head, out pressed))
+        var head = new Rect(row.x, row.y - 4, row.width, 58); // 从卡片上沿算起（BeginCard 在卡片顶上留了 4）
+        if (_ui.Click(head, out var pressed))
         {
             open = !open;
         }
 
         var hover = _ui.Hover(id, head);
         var hue = _ui.Hue;
-        var body = new Rect(head.x, head.y + (pressed ? 1 : 0), head.width, head.height);
-        Fill(body, With(Color.white, 0.035f + (0.03f * hover)), 14);
-        Stroke(body, Mix(With(Color.white, 0.08f), With(hue, 0.55f), hover), 1, 14);
+        FoldHeadBack(head, hover, pressed, open);
 
-        var chip = new Vector2(body.x + 26, body.center.y);
+        var chip = new Vector2(head.x + Ui.Pad + 14, head.center.y);
         Circle(chip, 14, With(hue, 0.14f + (0.08f * hover)));
         Icon(chip, 16, "sliders", hue);
 
-        var x = body.x + 50;
+        var x = head.x + Ui.Pad + 38;
         var tw = Measure(title, 14, Face.Body, true).x;
-        Label(new Rect(x, body.y, tw + 4, body.height), title, 14, Text, bold: true);
+        Label(new Rect(x, head.y, tw + 4, head.height), title, 14, Text, bold: true);
         x += tw + 10;
         var cw = Measure(count, 11, Face.Body, true).x + 14;
-        var badge = new Rect(x, body.center.y - 10, cw, 20);
+        var badge = new Rect(x, head.center.y - 10, cw, 20);
         Fill(badge, With(hue, 0.16f), 10);
         Label(badge, count, 11, Mix(hue, Color.white, 0.35f), bold: true, anchor: TextAnchor.MiddleCenter);
         x = badge.xMax + 12;
-
-        var action = open ? Lang.T("收起") : Lang.T("展开");
-        var aw = Measure(action, 12, Face.Body, true).x + 44;
-        var pill = new Rect(body.xMax - 12 - aw, body.center.y - 15, aw, 30);
-        var shown = Ellipsize(summary, 12, Mathf.Max(0, pill.x - 16 - x));
-        Label(new Rect(x, body.y, pill.x - 16 - x, body.height), shown, 12, Text3);
-
-        Fill(pill, Color.Lerp(With(Color.white, 0.06f), hue, hover), 15);
-        var ink = Color.Lerp(Text2, Ink, hover);
-        Label(new Rect(pill.x + 14, pill.y, aw - 36, pill.height), action, 12, ink, bold: true);
-        var turn = Motion.Ease("fold:" + _category + ":" + id + ":chev", open ? 180 : 0, 0.25f);
-        Icon(new Vector2(pill.xMax - 16, pill.center.y), 16, "chev", ink, turn);
+        var right = head.xMax - Ui.Pad;
+        Label(new Rect(x, head.y, right - x, head.height), Ellipsize(summary, 12, Mathf.Max(0, right - x)), 12, Mix(Text3, Text2, hover));
         return open;
     }
 

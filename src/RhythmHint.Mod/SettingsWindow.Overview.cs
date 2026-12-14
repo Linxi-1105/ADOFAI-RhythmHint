@@ -19,7 +19,10 @@ internal sealed partial class SettingsWindow
 {
     private const float ZoneGap = 16;
     private const float HeroHeight = 164;
-    private const float FlyTime = 0.5f;
+    private const float FlyTime = 0.3f;
+
+    /// <summary>换页进场（页头淡入、各组错开出现）用多久（2026-12-14 用户：动效慢，界面切换应在 0.35 秒左右落定）。</summary>
+    private const float PageTime = 0.36f;
 
     // 七个分区的悬停键（按 Category 的顺序，预先拼好）
     private static readonly string[] ZoneKeys = { "zoneLook", "zoneKeys", "zoneRules", "zoneCustom", "zoneReplay", "zoneCalib", "zoneGeneral" };
@@ -36,12 +39,18 @@ internal sealed partial class SettingsWindow
     // 下落速度变了时数字上下滚动：上一次显示的字、变的时刻、方向
     private readonly Dictionary<string, (string Text, float At, int Dir)> _rolls = new();
 
-    /// <summary>标题正在飞：终点那里先不画标题，等它落到位。</summary>
-    private bool Flying => _flyStart >= 0 && Time.unscaledTime - _flyStart < FlyTime;
+    /// <summary>标题正在飞：终点那里先不画标题，快落到时和飞行中的标题交叉淡变。</summary>
+    private bool Flying => _flyStart >= 0 && Motion.Now - _flyStart < FlyTime;
+
+    /// <summary>飞了多少（0–1，按界面动画时钟 <see cref="Motion.Now"/> 走：卡住的一帧不会让标题瞬移）。</summary>
+    private float FlyProgress => Mathf.Clamp01((Motion.Now - _flyStart) / FlyTime);
+
+    /// <summary>最后这一段两份标题交叉淡变：飞行中的淡出、终点的淡入，两边字号排版的细小差别看不出跳。</summary>
+    private float FlyLanding => Mathf.Clamp01((FlyProgress - 0.75f) / 0.25f);
 
     /// <summary>换页时内容所在的区域：往右边的标签页走时从右边滑进来，往左从左边（精简动效时不滑）。</summary>
     private Rect PageArea(Rect body, float appear) =>
-        new(body.x + Motion.Move(12 * _slideDir * (1 - appear)), body.y, body.width, body.height);
+        new(body.x + Motion.Move(10 * _slideDir * (1 - Motion.OutCubic(appear))), body.y, body.width, body.height);
 
     /// <param name="viewHeight">总览可见区的高度。</param>
     /// <param name="top">滚动区里内容从哪里排起（上面留白之后）。</param>
@@ -84,7 +93,7 @@ internal sealed partial class SettingsWindow
     private Rect TuneCard(string id, Rect r, string label, string? value, Color color)
     {
         var hover = _ui.Hover("tune:" + id, r);
-        var card = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
+        var card = r; // 悬停不上浮（字按整像素落位，浮 3 像素时一顿一顿），只变亮、描边染色
         Fill(card, With(Color.white, 0.04f + (0.02f * hover)), 20);
         Glow(new Rect(card.xMax - (card.width * 0.72f), card.y - 12, card.width * 0.76f, card.height * 0.8f), With(color, 0.2f + (0.1f * hover)));
         Stroke(card, Mix(With(Color.white, 0.06f), With(color, 0.4f), hover), 1, 20);
@@ -312,7 +321,7 @@ internal sealed partial class SettingsWindow
         var (icon, title, _, color) = Info(c);
         _ui.Hue = color;
         var hover = _ui.Hover(ZoneKeys[(int)c], r);
-        var z = new Rect(r.x, r.y - Motion.Move(3 * hover), r.width, r.height);
+        var z = r; // 悬停不上浮，只变亮、描边染色
         Fill(z, With(Color.white, 0.035f + (0.02f * hover)), 22);
         Glow(new Rect(z.x - 90, z.y - 110, Mathf.Min(360, z.width * 1.1f), 240), With(color, 0.2f + (0.08f * hover)));
         Stroke(z, Mix(With(Color.white, 0.055f), With(color, 0.4f), hover), 1, 22);
@@ -321,9 +330,13 @@ internal sealed partial class SettingsWindow
         Fill(tile, With(color, 0.2f), 11);
         Icon(tile.center, 18, icon, Color.Lerp(color, Color.white, 0.2f));
         var titleRect = new Rect(tile.xMax + 12, tile.center.y - 12.6f, z.width - 200, 25.2f);
-        if (!FlyTarget(titleRect, title))
+        var landed = FlyTarget(titleRect, title);
+        if (landed > 0.001f)
         {
+            var savedAlpha = Alpha;
+            Alpha *= landed;
             Label(titleRect, title, 18, Text, Face.Display, true);
+            Alpha = savedAlpha;
         }
 
         var tw = Measure(title, 18, Face.Display, true).x;
@@ -335,7 +348,7 @@ internal sealed partial class SettingsWindow
         var all = CatalogAllText(c);
         var aw = Measure(all, 13).x;
         var allRect = new Rect(z.xMax - 20 - aw - 16, tile.y, aw + 18, tile.height);
-        Label(new Rect(allRect.x + Motion.Move(2 * hover), allRect.y, aw + 4, allRect.height), all, 13, Mix(Text3, color, hover));
+        Label(new Rect(allRect.x, allRect.y, aw + 4, allRect.height), all, 13, Mix(Text3, color, hover));
         Icon(new Vector2(allRect.xMax - 4 + Motion.Move(2 * hover), allRect.center.y), 14, "right", Mix(Text3, color, hover));
 
         content(new Rect(z.x + 20, z.y + 62, z.width - 40, z.height - 62 - 16));
@@ -513,28 +526,32 @@ internal sealed partial class SettingsWindow
         _flyFrom = from;
         _flyBack = back;
         _flyToKnown = false;
-        _flyStart = Time.unscaledTime;
+        _flyStart = Motion.Now;
         _slideDir = 0; // 标题飞的时候内容不左右滑，免得终点跟着动
     }
 
-    /// <summary>这个标题要画在 titleRect：正在飞向这里时记下终点（窗口坐标），返回 true 表示这一帧先不画它，等飞到。</summary>
-    private bool FlyTarget(Rect titleRect, string title)
+    /// <summary>
+    /// 这个标题要画在 titleRect：正在飞向这里时记下终点（窗口坐标）。返回终点这份标题这一帧显示多少（0–1）：
+    /// 没在飞时是 1；飞行中是 0，最后一段淡入（同时飞行中的那份淡出）。
+    /// </summary>
+    private float FlyTarget(Rect titleRect, string title)
     {
         if (!Flying || _flyText != title)
         {
-            return false;
+            return 1;
         }
 
         _flyTo = _ui.ToWindow(titleRect.position);
         _flyToKnown = true;
-        return true;
+        return FlyLanding;
     }
 
     /// <summary>
-    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，字号在 18 号和 40 号之间缩放，0.5 秒。
-    /// 曲线是标准缓动 cubic-bezier(0.4, 0, 0.2, 1)：起步平缓、中段快、到位前慢慢收住（2026-12-14 用户：飞来飞去不够顺；
-    /// 原来是 1 − (1 − p)^4，一开始就是最快的速度，起步像跳了一下）。
-    /// 字按 40 号排一次，用 GUI.matrix 以字的左上角为中心缩放（字号不随动画一档一档地跳）。
+    /// 在窗口最上层画飞行中的标题：位置从起点移到终点，字号在 18 号和 40 号之间缩放，0.3 秒，按界面动画时钟走。
+    /// 曲线 cubic-bezier(0.2, 0, 0, 1)：起步干脆、大部分路程在前一半走完，到位前慢慢收住；位置和缩放同一条曲线、同时到位。
+    /// 最后四分之一和终点的标题交叉淡变。2026-12-14 用户两次说不顺、慢：第一版 0.46 秒 1 − (1 − p)^4，
+    /// 第二版 0.5 秒 cubic-bezier(0.4, 0, 0.2, 1)（起步慢、整段长），落地时直接换成终点的字还会跳一下。
+    /// 字按 40 号排一次，用 GUI.matrix 以字的左上角为中心缩放（字号不随动画一档一档地跳），位置按小数像素走。
     /// GUI.matrix 作用在加上窗口位置以后的坐标上，缩放中心要加上窗口的位置（原来只用标题在窗口里的位置，飞行途中偏到窗口左上方，2026-12-14 用户截图）。
     /// </summary>
     private void DrawFly()
@@ -544,15 +561,17 @@ internal sealed partial class SettingsWindow
             return;
         }
 
-        var p = Mathf.Clamp01((Time.unscaledTime - _flyStart) / FlyTime);
-        var e = Bezier(0.4f, 0f, 0.2f, 1f, p);
+        var e = Bezier(0.2f, 0f, 0f, 1f, FlyProgress);
         var at = Vector2.Lerp(_flyFrom, _flyTo, e);
         const float small = 18f / 40f;
         var scale = _flyBack ? Mathf.Lerp(1f, small, e) : Mathf.Lerp(small, 1f, e);
         var pivot = new Vector3(_rect.x + at.x, _rect.y + at.y, 0);
         var saved = GUI.matrix;
+        var savedAlpha = Alpha;
         GUI.matrix = saved * Matrix4x4.Translate(pivot) * Matrix4x4.Scale(new Vector3(scale, scale, 1)) * Matrix4x4.Translate(-pivot);
+        Alpha *= 1 - FlyLanding;
         Label(new Rect(at.x, at.y, 900, 56), _flyText, 40, Text, Face.Display, true);
+        Alpha = savedAlpha;
         GUI.matrix = saved;
     }
 

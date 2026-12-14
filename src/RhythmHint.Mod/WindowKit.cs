@@ -393,12 +393,14 @@ internal sealed class Ui
 
     // ---------- 换页时一块一块错开出现 ----------
 
-    private const float StaggerDistance = 26; // 顺着换页方向滑进来多远
+    private const float StaggerDistance = 12; // 顺着换页方向滑进来多远（小一点：字按整像素落位，慢慢挪的尾巴会一顿一顿）
 
     /// <summary>
     /// 换页的进场（2026-12-14 用户：往上弹出、从上往下揭开都难看，换一个更好的）：页里的东西一块一块错开出现，
     /// 每块（最外层的一组设置、总览的一个分区）晚一点，淡入并顺着换页方向（dir：1 从右边、-1 从左边、0 不滑）滑进来，到位前慢慢收住。
-    /// appear 是这一页进场走了多少（0–1）；精简动效时不错开。和 <see cref="EndStagger"/> 配对。
+    /// appear 是这一页进场走了多少（0–1，按时间线性走，见 <see cref="Motion.Progress"/>）；每块用整段的 0.6、
+    /// 一块比一块晚 0.08（最多晚 0.4），三次方缓出。整段 0.36 秒时第一块 0.22 秒到位、最后一块 0.36 秒到位（2026-12-14 用户：动效慢）。
+    /// 精简动效时不错开。和 <see cref="EndStagger"/> 配对。
     /// </summary>
     public void BeginStagger(float appear, int dir)
     {
@@ -418,9 +420,8 @@ internal sealed class Ui
             return;
         }
 
-        var delay = Mathf.Min(_staggerIndex++ * 0.06f, 0.36f);
-        var p = Mathf.Clamp01((_staggerAppear - delay) / 0.58f);
-        var e = 1 - ((1 - p) * (1 - p) * (1 - p));
+        var delay = Mathf.Min(_staggerIndex++ * 0.08f, 0.4f);
+        var e = Motion.OutCubic((_staggerAppear - delay) / 0.6f);
         Alpha *= e;
         var dx = _staggerDir * StaggerDistance * (1 - e);
         if (Mathf.Abs(dx) > 0.01f)
@@ -840,7 +841,7 @@ internal sealed class Ui
             }
         }
 
-        var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 4.6f, 0.62f);
+        var t = Motion.Spring(Key("sw:" + id), value ? 1 : 0, 5f, 0.82f);
         var hover = Hover("sw:" + id, hit);
         var on = Mathf.Clamp01(t);
         if (on > 0.01f)
@@ -907,8 +908,8 @@ internal sealed class Ui
         if (selected >= 0 && selected < items.Length)
         {
             var target = items[selected];
-            var px = Motion.Spring(Key("seg:" + id + ":x"), target.x, 4.2f, 0.78f);
-            var pw = Motion.Spring(Key("seg:" + id + ":w"), target.width, 4.2f, 0.78f);
+            var px = Motion.Spring(Key("seg:" + id + ":x"), target.x, 4.8f, 0.88f);
+            var pw = Motion.Spring(Key("seg:" + id + ":w"), target.width, 4.8f, 0.88f);
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(pill, With(Color.white, 0.12f), 8);
             Stroke(pill, With(Hue, 0.45f), 1, 8);
@@ -1065,12 +1066,13 @@ internal sealed class Ui
         Circle(knob, 9 + (hover * 5), With(Hue, 0.22f * hover));
         Circle(new Vector2(knob.x, knob.y + 1.5f), 9, With(Color.black, 0.4f));
         Circle(knob, 9 + (hover * 0.8f), Color.white);
-        if (hover > 0.01f)
+        if (hover > 0.01f && compact && valueBox)
         {
-            // 数值气泡（2026-12-14 外观升级）：拖动或悬停时浮在圆点上方
+            // 数值气泡：拖动或悬停时浮在圆点上方。只给哪里都看不到数值的滑条（紧凑、调用方也没另写数值，比如编辑器的音量）；
+            // 右边有数值框或调用方自己写了数值的不弹（2026-12-14 用户：右边已经有数值了，鼠标放上去不要再显示）。valueBox: false 表示调用方另写了数值
             var label = format(touched ? value : original);
             var bw = Measure(label, 12, Face.Mono, true).x + 16;
-            var bubble = new Rect(knob.x - (bw / 2), cy - 38 + Motion.Move(6 * (1 - hover)), bw, 24);
+            var bubble = new Rect(knob.x - (bw / 2), cy - 38 + Motion.Move(3 * (1 - hover)), bw, 24);
             var saved = Alpha;
             Alpha *= hover;
             Fill(bubble, Hue, 7);
@@ -1106,13 +1108,13 @@ internal sealed class Ui
     {
         var clicked = Click(r, out var pressed);
         var hover = Hover("bt:" + id, r);
-        var lift = kind == ButtonKind.Primary ? Motion.Move(2 * hover) : 0;
-        var body = new Rect(r.x, r.y + (pressed ? 1 : 0) - lift, r.width, r.height);
+        // 悬停不上浮（2026-12-14 用户：动效不自然；字按整像素落位，浮 2 像素时一顿一顿），只靠光变强、扫过高光；按下时下沉 1 像素
+        var body = new Rect(r.x, r.y + (pressed ? 1 : 0), r.width, r.height);
         Color text;
         switch (kind)
         {
             case ButtonKind.Primary:
-                // 2026-12-14 外观升级（照手序编辑器示意页 v2）：唯一的实色主按钮，这一类颜色的渐变，底下一团柔光，悬停时上浮、光变强、扫过一道高光
+                // 2026-12-14 外观升级（照手序编辑器示意页 v2）：唯一的实色主按钮，这一类颜色的渐变，底下一团柔光，悬停时光变强、扫过一道高光
                 Glow(new Rect(body.x - 22, body.y - 4, body.width + 44, body.height + 34), With(Hue, 0.3f + (0.18f * hover)));
                 Gradient(body, Color.Lerp(Hue, Color.white, 0.42f), Hue, 12);
                 Fill(new Rect(body.x + 6, body.y + 1, body.width - 12, 1), With(Color.white, 0.4f));
@@ -1268,8 +1270,7 @@ internal sealed class Ui
         var clicked = Click(r, out _);
         var hover = Hover("op:" + id, r);
         var sel = Motion.Ease(Key("op:" + id), selected ? 1 : 0, 0.2f);
-        var lift = hover * (1 - sel) * 1.5f;
-        var card = new Rect(r.x, r.y - lift, r.width, r.height);
+        var card = r; // 悬停不上浮，只变亮（同按钮）
         if (sel > 0)
         {
             Stroke(new Rect(card.x - 4, card.y - 4, card.width + 8, card.height + 8), With(Hue, 0.12f * sel), 4, 15);

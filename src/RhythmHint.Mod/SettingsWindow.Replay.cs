@@ -64,7 +64,8 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 「回放设置」：收起时一行（标题、几颗写当前值的胶囊、展开箭头），展开后是保存、观看两张卡片（两列底边对齐）。
+    /// 「回放设置」：一张可展开的圆角卡片（同「更多设置」，2026-12-14 用户：把展开去掉、整个换成纯圆角卡片）：
+    /// 收起时一行（标题、几颗写当前值的胶囊），点整行展开，保存、观看两组设置在同一张卡片里（两列底边对齐）。
     /// </summary>
     private void ReplaySettings(Settings s)
     {
@@ -74,15 +75,16 @@ internal sealed partial class SettingsWindow
             open = _replaySettingsOpen = true;
         }
 
-        _ui.BeginCard("replaySettings", box: true);
-        var head = _ui.Take(52);
-        if (_ui.Click(head))
+        BeginFoldCard("replaySettings");
+        var row = _ui.Take(52);
+        var head = new Rect(row.x, row.y - 4, row.width, 58);
+        if (_ui.Click(head, out var pressed))
         {
             open = _replaySettingsOpen = !open;
         }
 
         var hover = _ui.Hover("replaySettings", head);
-        Fill(new Rect(head.x + 1, head.y + 1, head.width - 2, head.height - 2), With(Color.white, 0.02f * hover), 11);
+        FoldHeadBack(head, hover, pressed, open);
         var tile = new Rect(head.x + Ui.Pad - 4, head.center.y - 15, 30, 30);
         Fill(tile, With(_ui.Hue, 0.14f), 9);
         Icon(tile.center, 16, "gear", _ui.HueLight);
@@ -90,14 +92,8 @@ internal sealed partial class SettingsWindow
         var tw = Measure(title, 15, Face.Body, true).x;
         Label(new Rect(tile.xMax + 10, head.y, tw + 4, head.height), title, 15, Text, bold: true);
 
-        var toggle = open ? Lang.T("收起") : Lang.T("展开");
-        var toggleW = Measure(toggle, 13).x;
-        var right = head.xMax - Ui.Pad - 22 - toggleW - 10;
-        Label(new Rect(right + 10, head.y, toggleW + 4, head.height), toggle, 13, Text3);
-        var turn = Motion.Ease("replay:settings:chev", open ? 180 : 0, 0.25f);
-        Icon(new Vector2(head.xMax - Ui.Pad - 9, head.center.y), 18, "chev", Mix(Text3, Text, hover), turn);
-
         // 当前值的胶囊：放不下的不画（窄窗口、长译文）
+        var right = head.xMax - Ui.Pad;
         var x = tile.xMax + 10 + tw + 16;
         foreach (var chip in ReplayChips(s))
         {
@@ -110,13 +106,13 @@ internal sealed partial class SettingsWindow
             x += Ui.Chip(new Vector2(x, head.center.y - 12), chip) + 6;
         }
 
-        _ui.EndCard();
         if (_ui.BeginFold("replaySettings", open))
         {
             ReplaySettingCards(s);
         }
 
         _ui.EndFold();
+        _ui.EndCard();
     }
 
     /// <summary>「回放设置」标题行上的当前值。</summary>

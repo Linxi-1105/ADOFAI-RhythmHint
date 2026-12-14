@@ -192,7 +192,8 @@ internal sealed partial class SettingsWindow
             * Matrix4x4.Translate(pivot + new Vector3(0, (1 - motion) * 10, 0))
             * Matrix4x4.Scale(new Vector3(grow, grow, 1))
             * Matrix4x4.Translate(-pivot);
-        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）
+        // 不画投影（2026-12-14 用户：不要加阴影，窗口底下那一圈暗影难看）。磨砂玻璃：告诉 Backdrop 窗口在屏幕上的范围，下一帧照它准备后方画面的模糊图
+        Backdrop.Request(new Rect(_rect.x * scale, _rect.y * scale, _rect.width * scale, _rect.height * scale));
         var moved = GUI.Window(WindowId, _rect, _ => Contents(overlay), GUIContent.none, GUIStyle.none);
         if (Visible && (!Mathf.Approximately(moved.x, _rect.x) || !Mathf.Approximately(moved.y, _rect.y)))
         {
@@ -480,8 +481,13 @@ internal sealed partial class SettingsWindow
 
         // 一次事件超过 100 毫秒就记下来是哪一页、哪种事件（打开时字体、图标首次载入会慢一点；每页只记一次）
         var ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+        if (ms <= 100)
+        {
+            return; // 不慢就不拼名字：原来每个界面事件都拼一个字符串，窗口开着时每帧都在产生垃圾
+        }
+
         var key = _view + ":" + _category + ":" + _wizard + ":" + Event.current.type;
-        if (ms > 100 && !_slowLogged.Contains("|" + key + "|"))
+        if (!_slowLogged.Contains("|" + key + "|"))
         {
             _slowLogged += "|" + key + "|";
             Main.Mod.Logger.Warning($"设置窗口：{key} 用了 {ms:F0} 毫秒");
@@ -499,7 +505,7 @@ internal sealed partial class SettingsWindow
         _ui.Scope = string.Empty;
         _ui.Hue = Accent;
         var (hue, hue2) = PageHues();
-        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner);
+        Wash(whole, EaseColor("win:hue", hue), EaseColor("win:hue2", hue2), Corner, Backdrop.Image);
         SearchKeys();
         ReplayKeys();
         Header(s, overlay, whole.width);
@@ -531,7 +537,7 @@ internal sealed partial class SettingsWindow
 
     /// <summary>
     /// 标题栏（2026-12-14 外观升级，用户看过示意页第二版后定：总览 + 顶栏标签页）：透明底，左边标志、名字、版本，
-    /// 中间八个标签页（总览和七类，代替原来详情页顶上的胶囊和「全部设置」按钮；只在分类页显示），右边搜索框、新版本提示、设置向导、返回游戏。
+    /// 中间八个标签页（总览和七类，代替原来详情页顶上的胶囊和「全部设置」按钮），右边搜索框、新版本提示、返回游戏。设置向导在通用页「帮助」里。
     /// 向导进行时标签页换成八步的进度轨道。
     /// </summary>
     private void Header(Settings s, Overlay overlay, float width)
@@ -543,7 +549,8 @@ internal sealed partial class SettingsWindow
         var x = 62 + nameW + 10;
         x += Ui.Chip(new Vector2(x, 20), Main.Mod.Info.Version, Face.Mono) + 22;
 
-        // 右边：返回游戏（写着快捷键）、设置向导、新版本、搜索框
+        // 右边：返回游戏（写着快捷键）、新版本、搜索框。设置向导不放在这里（2026-12-14 用户：设置向导放到通用里，给标签页腾出空间），
+        // 在通用页「帮助」里重新运行，搜索「向导」也跳到那里
         var hotkey = KeyBindings.Display(s.SettingsHotkey);
         var back = Lang.T("返回游戏");
         var capW = Mathf.Max(28, Measure(hotkey, 12, Face.Mono, true).x + 14);
@@ -554,21 +561,7 @@ internal sealed partial class SettingsWindow
             Close();
         }
 
-        var right = close.x - 6;
-        if (_wizard < 0)
-        {
-            var label = Lang.T("设置向导");
-            var bw = Ui.ButtonWidth(label, "sparkle");
-            var wizard = new Rect(right - bw, 14, bw, 36);
-            if (_ui.Button("wizard", wizard, label, "sparkle", ButtonKind.Ghost))
-            {
-                StartWizard();
-            }
-
-            right = wizard.x - 6;
-        }
-
-        right = UpdatePill(right);
+        var right = UpdatePill(close.x - 6);
         if (_wizard >= 0)
         {
             WizardTrack(new Rect(x + 12, 10, right - x - 40, 44));
@@ -587,16 +580,8 @@ internal sealed partial class SettingsWindow
             _query = string.Empty;
         }
 
-        // 标签页只在分类页里显示（2026-12-14 用户：总览上这一排太挤，进入分类页后再显示，同 2.0.0 之前），进出分类页时淡入淡出、轻轻滑一下；
-        // 搜索框的宽度照有标签页时算，进出分类页时不跟着变
-        var tabsShown = Motion.Ease("tabs:shown", _view == View.Detail ? 1 : 0, 0.3f);
-        if (tabsShown > 0.01f)
-        {
-            var savedAlpha = Alpha;
-            Alpha *= tabsShown;
-            Tabs(new Rect(x - Motion.Move(10 * (1 - tabsShown)), 8, right - x, 48));
-            Alpha = savedAlpha;
-        }
+        // 标签页总览和分类页都显示（2026-12-14 用户先说总览上太挤、只在分类页显示，看过以后又让加回来，同时把设置向导挪进通用页腾出位置）
+        Tabs(new Rect(x, 8, right - x, 48));
     }
 
     /// <summary>标签页的总宽：字号 size、每个标签左右留白 pad，分类标签前面多一个颜色圆点。</summary>
@@ -663,8 +648,8 @@ internal sealed partial class SettingsWindow
 
         if (selected.width > 0)
         {
-            var ux = Motion.Spring("tab:x", selected.x + (pad / 2), 4.2f, 0.78f);
-            var uw = Motion.Spring("tab:w", selected.width - pad, 4.2f, 0.78f);
+            var ux = Motion.Spring("tab:x", selected.x + (pad / 2), 4.8f, 0.88f);
+            var uw = Motion.Spring("tab:w", selected.width - pad, 4.8f, 0.88f);
             var line = new Rect(ux, room.yMax - 7, uw, 3);
             Glow(new Rect(line.x - 8, line.y - 8, line.width + 16, 19), With(_ui.Hue, 0.55f));
             Fill(line, _ui.Hue, 1.5f);
@@ -779,7 +764,7 @@ internal sealed partial class SettingsWindow
         _recordingReplayKey = false;
         _query = string.Empty; // 从搜索结果、遇到问题、标签页过来：下面换成这一类
         GUIUtility.keyboardControl = 0;
-        Motion.Set("page:in", 0);
+        Motion.Restart("page:in");
     }
 
     /// <summary>打开窗口并进回放页（从回放库打开的回放退出后，<see cref="ReplayController.AfterExit"/>）。</summary>
@@ -805,7 +790,7 @@ internal sealed partial class SettingsWindow
         _keyPicker.Close();
         _hotkeyPicker.Close();
         _recordingReplayKey = false;
-        Motion.Set("page:in", 0);
+        Motion.Restart("page:in");
     }
 
     /// <summary>强弱拍的档位名（首页拼板、搜索结果）。</summary>

@@ -277,10 +277,9 @@ internal sealed partial class ReplayHud : MonoBehaviour
         MidText(new Rect(textX, r.y, titleWidth + S(4), r.height), title, titleSize, ink, WindowSkin.Face.Body, true);
         if (keyWidth > 0)
         {
+            // 快捷键直接写在按钮上（淡一些），不再套一个描边的键帽框（2026-12-14 用户：按钮、卡片里不再套一层框，做成一整块）
             var cap = new Rect(r.xMax - S(6) - keyWidth, r.center.y - S(13), keyWidth, S(26));
-            WindowSkin.Fill(cap, new Color(ink.r, ink.g, ink.b, 0.18f), S(13));
-            WindowSkin.Stroke(cap, new Color(ink.r, ink.g, ink.b, 0.28f), S(1), S(13));
-            MidText(cap, key, keySize, ink, WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
+            MidText(cap, key, keySize, new Color(ink.r, ink.g, ink.b, 0.6f), WindowSkin.Face.Display, true, TextAnchor.MiddleCenter);
         }
 
         if (Clicked(r))

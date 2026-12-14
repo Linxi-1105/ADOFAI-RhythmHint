@@ -316,7 +316,8 @@ internal static partial class Intro
         return SkipRect().Contains(MouseStage());
     }
 
-    private static Rect SkipRect() => new(_screen.xMax - 150, _screen.yMax - 58, 118, 36);
+    /// <summary>右下角那张卡片（整张都是跳过按钮）。</summary>
+    private static Rect SkipRect() => new(_screen.xMax - 32 - 276, _screen.yMax - 58, 276, 40);
 
     private static void Scene()
     {
@@ -615,8 +616,8 @@ internal static partial class Intro
     }
 
     /// <summary>
-    /// 右下角：「跳过 Esc」按钮，左边四段进度（每段一种颜色）。2026-12-14 用户：进度原来在左下角，和 4K 面板的按键框重叠；
-    /// 「跳过」的底色太深不好看，改成很淡的玻璃底、细边，鼠标移上去变亮。收尾前淡出。
+    /// 右下角一张纯圆角卡片（2026-12-14 用户：右下角卡片的背景也做成纯圆角的，里面不再套按钮框）：左边四段进度（每段一种颜色），
+    /// 右边「跳过」和灰色的 Esc。整张卡片都是跳过按钮，鼠标移上去整张变亮、字变白。进度原来在左下角，和 4K 面板的按键框重叠。收尾前淡出。
     /// </summary>
     private static void Chrome()
     {
@@ -627,27 +628,29 @@ internal static partial class Intro
         }
 
         Alpha = a;
-        var skip = SkipRect();
-        var hover = Motion.Ease("intro:skip", skip.Contains(MouseStage()) ? 1 : 0, 0.15f);
-        var label = Lang.T("跳过");
-        Fill(skip, With(Color.white, 0.06f + (0.06f * hover)), 10);
-        Stroke(skip, With(Color.white, 0.1f + (0.1f * hover)), 1, 10);
-        Say(Ellipsize(label, 14, skip.width - 66), skip.x + 16, skip.center.y, 14, Mix(Text2, Text, hover));
-        var key = new Rect(skip.xMax - 52, skip.y + 7, 40, 22);
-        Fill(key, With(Color.white, 0.08f + (0.04f * hover)), 5);
-        Say("Esc", key.center.x, key.center.y, 12, Mix(Text3, Text2, hover), Face.Mono, true, 0);
+        var card = SkipRect();
+        var hover = Motion.Ease("intro:skip", card.Contains(MouseStage()) ? 1 : 0, 0.12f);
+        Fill(card, With(Color.white, 0.06f + (0.05f * hover)), card.height / 2);
+        Stroke(card, With(Color.white, 0.09f + (0.08f * hover)), 1, card.height / 2);
 
         var parts = ChromeParts;
-        const float segW = 36;
-        const float segGap = 6;
-        var x0 = skip.x - 28 - (parts.Length * segW) - ((parts.Length - 1) * segGap);
+        const float segW = 30;
+        const float segGap = 5;
+        var x = card.x + 18;
         for (var i = 0; i < parts.Length; i++)
         {
-            var bar = new Rect(x0 + (i * (segW + segGap)), skip.center.y - 1.5f, segW, 3);
-            Fill(bar, With(Color.white, 0.12f), 1.5f);
+            var bar = new Rect(x + (i * (segW + segGap)), card.center.y - 1.5f, segW, 3);
+            Fill(bar, With(Color.white, 0.14f), 1.5f);
             Fill(new Rect(bar.x, bar.y, segW * Seg(parts[i].From, parts[i].To), 3), parts[i].Color, 1.5f);
         }
 
+        var label = Lang.T("跳过");
+        var keyW = Measure("Esc", 12, Face.Mono, true).x;
+        var right = card.xMax - 18;
+        Say("Esc", right, card.center.y, 12, Mix(Text3, Text2, hover), Face.Mono, true, 1);
+        var labelRight = right - keyW - 10;
+        var room = labelRight - (x + (parts.Length * (segW + segGap)) + 6);
+        Say(Ellipsize(label, 14, room), labelRight, card.center.y, 14, Mix(Text2, Text, hover), Face.Body, true, 1);
         Alpha = 1;
     }
 

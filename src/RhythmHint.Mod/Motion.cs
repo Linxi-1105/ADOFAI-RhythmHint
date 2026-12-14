@@ -27,25 +27,63 @@ internal static class Motion
     public static float Move(float distance) => Reduced ? 0 : distance;
 
     /// <summary>
-    /// 平滑逼近（临界阻尼，不冲过头）：<paramref name="duration"/> 秒走完约 95%（悬停、淡入淡出、位置移动）。
-    /// 2026-12-14 用户：动画曲线不够丝滑。原来是指数逼近，一开始就以最快的速度冲出去、目标中途一变速度也跟着跳；
-    /// 改成带速度的临界阻尼（Mathf.SmoothDamp）：起步从 0 加速、目标中途变了速度连续，到位前慢慢收住。
+    /// 指数逼近：<paramref name="duration"/> 秒走完约 95%，开头快、结尾慢（悬停、淡入淡出、位置移动）。
+    /// 2026-12-14 试过改成临界阻尼（Mathf.SmoothDamp，起步从 0 加速），用户在游戏里看了说动效不自然、速度慢：
+    /// 起步那一段几乎不动，点了以后像慢半拍。改回指数逼近，点了马上有反应。换页、标题飞行这类有起点终点的一段用 <see cref="Progress"/>。
     /// </summary>
     public static float Ease(string id, float target, float duration = 0.16f)
     {
         var t = Get(id, target, out var dt);
         if (dt > 0)
         {
-            // 临界阻尼走完 95% 约用 2.37 倍的 smoothTime（SmoothDamp 的 ω = 2 / smoothTime，(1 + ωt)e^(−ωt) = 0.05 时 ωt ≈ 4.74）
-            t.Value = Mathf.SmoothDamp(t.Value, target, ref t.Velocity, Mathf.Max(0.001f, duration * Pace * 0.42f), Mathf.Infinity, dt);
+            t.Value += (target - t.Value) * (1 - Mathf.Exp(-3f * dt / Mathf.Max(0.001f, duration * Pace)));
             if (Mathf.Abs(target - t.Value) < 0.0005f)
             {
                 t.Value = target;
-                t.Velocity = 0;
             }
         }
 
         return t.Value;
+    }
+
+    // ---------- 按时间走的一段（换页进场、标题飞行） ----------
+
+    private const float MaxFrame = 1f / 30f;
+    private static readonly Dictionary<string, float> Starts = new();
+    private static float _now;
+    private static int _nowFrame = -1;
+
+    /// <summary>
+    /// 界面动画的时钟（秒）：每帧最多走 1/30 秒。第一次画某一页、换场景这类重活卡住的那一帧过后接着走，
+    /// 动画不会一下跳过一大截（标题飞行原来按真实时间算，卡一帧就瞬移）。
+    /// </summary>
+    public static float Now
+    {
+        get
+        {
+            var frame = Time.frameCount;
+            if (frame != _nowFrame)
+            {
+                _nowFrame = frame;
+                _now += Mathf.Min(Time.unscaledDeltaTime, MaxFrame);
+            }
+
+            return _now;
+        }
+    }
+
+    /// <summary>从现在开始重新走 id 这一段（换页时）。</summary>
+    public static void Restart(string id) => Starts[id] = Now;
+
+    /// <summary>id 这一段走了多少（0–1，按 <see cref="Now"/> 线性走 seconds 秒）；没开始过的算走完。</summary>
+    public static float Progress(string id, float seconds) =>
+        Starts.TryGetValue(id, out var at) ? Mathf.Clamp01((Now - at) / Mathf.Max(0.001f, seconds)) : 1;
+
+    /// <summary>先快后慢地收住（三次方缓出）。</summary>
+    public static float OutCubic(float x)
+    {
+        x = Mathf.Clamp01(x);
+        return 1 - ((1 - x) * (1 - x) * (1 - x));
     }
 
     /// <summary>

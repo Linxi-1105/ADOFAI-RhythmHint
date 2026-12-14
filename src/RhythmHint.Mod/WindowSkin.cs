@@ -563,9 +563,19 @@ internal static class WindowSkin
     /// 窗口的底和氛围（2026-12-14 外观升级，照手序编辑器示意页 v2）：深底色，右上一团 hue、右下一团 hue2 的柔光，底部压暗。
     /// 柔光贴图是预先画好的（<see cref="GlowTexture"/>），不做实时模糊。色晕放在离四角较远的地方，圆角外面不漏色。
     /// </summary>
-    public static void Wash(Rect r, Color hue, Color hue2, float radius)
+    public static void Wash(Rect r, Color hue, Color hue2, float radius, Texture? backdrop = null)
     {
-        Fill(r, Base, radius);
+        if (backdrop != null && Repaint)
+        {
+            // 磨砂玻璃（Backdrop）：后方画面的模糊小图拉满窗口，再叠一层半透明的深色底，透出后面的颜色和明暗
+            GUI.DrawTexture(r, backdrop, ScaleMode.StretchToFill, false, 0f, Fade(Color.white), 0f, Radius(r, radius));
+            Fill(r, With(Base, 0.8f), radius);
+        }
+        else
+        {
+            Fill(r, Base, radius);
+        }
+
         Glow(new Rect(r.x + (r.width * 0.42f), r.y - (r.height * 0.18f), r.width * 0.62f, r.height * 0.78f), With(hue, 0.26f));
         Glow(new Rect(r.x + (r.width * 0.6f), r.y + (r.height * 0.55f), r.width * 0.5f, r.height * 0.62f), With(hue2, 0.16f));
         FadeUp(new Rect(r.x, r.y + (r.height * 0.6f), r.width, r.height * 0.4f), With(Base, 0.7f), radius);
@@ -597,6 +607,8 @@ internal static class WindowSkin
     {
         Fill(r, With(Color.white, 0.035f + (0.03f * hover)), radius);
         Stroke(r, With(Color.white, 0.06f + (0.05f * hover)), 1, radius);
+        // 上边缘一道 1 像素的高光（磨砂玻璃的受光边，2026-12-14）：两头让开圆角
+        Fill(new Rect(r.x + radius, r.y, r.width - (radius * 2), 1), With(Color.white, 0.07f + (0.04f * hover)));
     }
 
     /// <summary>选中的一块：这一类颜色从左往右淡去的底、细边，左边一道亮条（同手序编辑器示意页的选中行）。a 是显示多少（淡入淡出）。</summary>

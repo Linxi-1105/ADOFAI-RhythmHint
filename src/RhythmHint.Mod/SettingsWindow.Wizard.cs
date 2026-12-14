@@ -36,7 +36,7 @@ internal sealed partial class SettingsWindow
         _keyPicker.Close();
         _hotkeyPicker.Close();
         GUIUtility.keyboardControl = 0;
-        Motion.Set("wiz:in", 0);
+        Motion.Restart("wiz:in");
     }
 
     private void EndWizard()
@@ -64,7 +64,7 @@ internal sealed partial class SettingsWindow
         _slideDir = Math.Sign(Mathf.Max(0, step) - _wizard);
         _wizard = Mathf.Max(0, step);
         _wizardChanged = true;
-        Motion.Set("wiz:in", 0);
+        Motion.Restart("wiz:in");
     }
 
     /// <summary>向导这一步让后方哪一块一直描着：外观、速度、偏移是下落面板，按键是按键框。</summary>
@@ -82,12 +82,12 @@ internal sealed partial class SettingsWindow
 
         // 步骤条在标题栏里（WizardTrack）；内容按上一步、下一步的方向横着滑进来（2026-12-14 外观升级）
         var content = new Rect(body.x, body.y + 8, body.width, body.height - 8 - 76);
-        var appear = Motion.Ease("wiz:in", 1, 0.8f);
+        var appear = Motion.Progress("wiz:in", PageTime);
         var saved = Alpha;
-        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 2.5f);
+        Alpha *= Motion.Reduced ? appear : Mathf.Clamp01(appear * 3f);
         _ui.BeginStagger(appear, _slideDir == 0 ? 1 : _slideDir); // 同设置窗口换页：一块一块错开出现，顺着上一步、下一步的方向滑进来
         _ui.Scope = "wiz" + _wizard + ":";
-        content.x += Motion.Move(12 * _slideDir * (1 - appear));
+        content.x += Motion.Move(10 * _slideDir * (1 - Motion.OutCubic(appear)));
         _ui.BeginScroll("wiz" + _wizard, content, 110, 6, _wizardChanged || _pageChanged);
         _wizardChanged = false;
         _pageChanged = false;
@@ -135,7 +135,7 @@ internal sealed partial class SettingsWindow
         var names = new[] { Lang.T("语言"), Lang.T("提示"), Lang.T("外观"), Lang.T("按键"), Lang.T("惯用手"), Lang.T("速度"), Lang.T("偏移"), Lang.T("完成") };
         var track = new Rect(r.x, r.y + 8, r.width, 3);
         var step = r.width / names.Length;
-        var head = Motion.Spring("wiz:head", track.x + (step * (_wizard + 0.5f)), 3.6f, 0.8f);
+        var head = Motion.Spring("wiz:head", track.x + (step * (_wizard + 0.5f)), 4.4f, 0.88f);
         Fill(track, With(Color.white, 0.08f), 1.5f);
         var done = new Rect(track.x, track.y, Mathf.Max(0, head - track.x), 3);
         Glow(new Rect(done.x - 6, done.y - 8, done.width + 12, 19), With(Accent, 0.45f));
@@ -493,7 +493,7 @@ internal sealed partial class SettingsWindow
         const float rowH = 52;
         var colW = (_ui.Width - colGap) / 2;
         var rows = (items.Length + 1) / 2;
-        var appear = Motion.Ease("wiz:in", 1, 0.8f);
+        var appear = Motion.Progress("wiz:in", PageTime);
         for (var i = 0; i < rows; i++)
         {
             var row = _ui.Take(rowH);
@@ -506,7 +506,7 @@ internal sealed partial class SettingsWindow
                 }
 
                 var (_, label, value) = items[index];
-                var p = Mathf.Clamp01(((appear * 1.8f) - (index * 0.06f)) / 0.8f);
+                var p = Motion.OutCubic((appear - Mathf.Min(index * 0.05f, 0.4f)) / 0.6f);
                 var saved = Alpha;
                 Alpha = saved * p;
                 var cell = new Rect(row.x + (c * (colW + colGap)) + Motion.Move((1 - p) * -14), row.y, colW, rowH);
