@@ -83,6 +83,13 @@ internal sealed class ReplayController : MonoBehaviour
 
     private void UpdateBody()
     {
+        // 回放库读不了、跳过的文件（Core 不引用日志库，攒着由这里在主线程写出；每个文件只记一次，没有时不分配）
+        var problems = Core.ReplayLibrary.TakeProblems();
+        for (var i = 0; i < problems.Count; i++) // 按下标取：每帧都走这里，不经接口枚举器
+        {
+            Main.Mod.Logger.Warning(problems[i]);
+        }
+
         if (_disabled || !ReplayPatches.RecordReady)
         {
             return;
@@ -103,8 +110,9 @@ internal sealed class ReplayController : MonoBehaviour
 
     private void Step()
     {
-        // 幕布盖满再动手；万一过渡没在画（出错），最多等 1.5 秒
-        if (_launch != null && (ReplayHud.CoverReady || Time.unscaledTime - _launchAt > 1.5f))
+        // 幕布盖满再动手；万一过渡没在画（出错），最多等 1.5 秒。刚原地退出回放、游戏还在重开这一关时等它完成
+        // （两次重开叠在一起，擦黑途中再擦黑游戏不回调；ExitRestarting 自己最多等 10 秒）
+        if (_launch != null && (ReplayHud.CoverReady || Time.unscaledTime - _launchAt > 1.5f) && !ReplayPlayer.ExitRestarting)
         {
             var launch = _launch;
             _launch = null;
@@ -231,9 +239,15 @@ internal sealed class ReplayController : MonoBehaviour
     /// <summary>
     /// 回放的快捷键（第四版原型）：空格播放或暂停；播放时 ← → 前后 5 秒，暂停时逐下；[ ] 上一处或下一处失误；Tab 收起或展开右侧卡片。
     /// F7 在死亡或通关画面看刚才这一局。回放中游戏的按键已被扔掉，这些键不会打到砖上；死亡、通关画面的「按任意键」也已屏蔽。
+    /// 设置窗口、手序编辑器开着时都不响应（见 <see cref="KeysTaken"/>）。
     /// </summary>
     private static void HandleKeys()
     {
+        if (KeysTaken)
+        {
+            return;
+        }
+
         if (!ReplayPlayer.Active)
         {
             // 正在打（含打到一半按 Esc 暂停）时不响应：免得误触打断这一局；死亡、通关画面和开始前可以（F8 回放页、死亡画面的按钮随时能点）
@@ -281,10 +295,16 @@ internal sealed class ReplayController : MonoBehaviour
         {
             ReplayHud.ToggleCard();
         }
-
     }
 
-    private static bool HotkeyDown() => Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey);
+    /// <summary>
+    /// 键盘这时归设置窗口（开着，或引导动画挡着）或手序编辑器：回放的快捷键、观看回放的快捷键都不处理。
+    /// 回放中按 F8 打开设置窗口后，在搜索框里打空格、[ ]，按方向键、Tab，或者录键位时原来都会操作回放（2026-12-14 验收）。
+    /// 两个标记由设置窗口、编辑器每帧写（GameInputBlock 只在不在回放时据此挡游戏的输入，这里只读）。
+    /// </summary>
+    private static bool KeysTaken => GameInputBlock.Capturing || GameInputBlock.EditorOpen;
+
+    private static bool HotkeyDown() => Hotkey != KeyCode.None && !KeysTaken && Input.GetKeyDown(Hotkey);
 
     /// <summary>
     /// 刚死在这一关、在死亡画面看这一局时从死亡前几秒开始，直接播放（2026-12-14 用户：打开回放一律从头，只有游戏里死亡后看的那一局从死亡前 10 秒开始；
@@ -308,13 +328,17 @@ internal sealed class ReplayController : MonoBehaviour
     /// </summary>
     internal static bool Launching => _launch != null;
 
-    /// <summary>这一局是从设置窗口的回放库打开的：退出回放后回到回放库（2026-12-14 用户：从 F8 进的回放，退出时应回到 F8）。</summary>
-    private static bool _backToWindow;
+    /// <summary>为播 <see cref="_pending"/> 载入关卡的这一局是从设置窗口的回放库打开的（开始播时交给 ReplayPlayer.Start，见 ReplayPlayer 的 _backToWindow）。</summary>
+    private static bool _pendingFromWindow;
 
-    /// <summary>等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。</summary>
+    /// <summary>
+    /// 等加载过渡盖满（<see cref="ReplayHud.CoverReady"/>）再做 launch；已经盖满时马上做。刚原地退出回放、游戏还在重开这一关时
+    /// （<see cref="ReplayPlayer.ExitRestarting"/>）一律排队，由 Step 等它完成：原来已经盖满（上一次过渡还没揭开就又开始一局）时当场执行，
+    /// 绕过了这个等待，两次重开叠在一起。
+    /// </summary>
     private static void Launch(bool covered, Action launch)
     {
-        if (covered)
+        if (covered && !ReplayPlayer.ExitRestarting)
         {
             _launch = null;
             launch();
@@ -325,17 +349,8 @@ internal sealed class ReplayController : MonoBehaviour
         _launchAt = Time.unscaledTime;
     }
 
-    /// <summary>退出回放后（<see cref="ReplayPlayer.Exit"/>）：从回放库打开的这一局，重新打开设置窗口的回放页，选中的还是这一局。</summary>
-    internal static void AfterExit()
-    {
-        if (!_backToWindow)
-        {
-            return;
-        }
-
-        _backToWindow = false;
-        Main.Overlay?.OpenReplayPage();
-    }
+    /// <summary>从回放库打开的这一局正常退出后（<see cref="ReplayPlayer.Exit"/>）：重新打开设置窗口的回放页，选中的还是这一局。</summary>
+    internal static void AfterExit() => Main.Overlay?.OpenReplayPage();
 
     /// <summary>加载过渡上写的从哪里开始：从死亡前几秒开始时写明，从头时为 null（过渡按这一局写从头或从第几块开始）。</summary>
     private static string? StartNote(double? startAt) => startAt != null ? Lang.T("从死亡前 {0} 秒开始", NearDeathSeconds) : null;
@@ -349,9 +364,10 @@ internal sealed class ReplayController : MonoBehaviour
         // 在关卡里或关卡编辑器里（编辑中也算）：只找这一关的
         if (State.Length > 0 || ReplayApi.InLevelEditor())
         {
-            var level = ReplayApi.Level().Path;
+            var (path, hash, _) = ReplayApi.Level();
             var died = State is "Fail" or "Fail2"; // 死亡画面（编辑器里试玩死后也停在 Fail2）
-            Begin(ReplayRecorder.Last is { } last && SameLevel(last.LevelPath, level) ? last : Saved(level), Lang.M("这一关尚无可回放的记录。"), died, fromWindow: false);
+            // 还没保存过的新关卡（路径为空）回放库里没有它的，Saved 返回 null
+            Begin(ReplayRecorder.Last is { } last && SameLevel(last, path, hash) ? last : Saved(path), Lang.M("这一关尚无可回放的记录。"), died, fromWindow: false);
         }
         else
         {
@@ -422,7 +438,7 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         // 就在这一关里（关卡编辑器里编辑中也算：在编辑器里选中起点的砖开始试玩，不换场景）
-        if ((State.Length > 0 || ReplayApi.InLevelEditor()) && SameLevel(recording.LevelPath, ReplayApi.Level().Path))
+        if ((State.Length > 0 || ReplayApi.InLevelEditor()) && IsHere(recording))
         {
             if (!ReplayApi.AsyncInputActive())
             {
@@ -438,12 +454,11 @@ internal sealed class ReplayController : MonoBehaviour
 
             _pending = null;
             var startAt = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
-            _backToWindow = fromWindow;
             // 先让加载过渡盖满再重开：游戏自己的擦黑、星球跳回起点都在幕布后面
             Launch(ReplayHud.Opening(recording, StartNote(startAt)), () =>
             {
                 ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-                ReplayPlayer.Start(recording, null, startAt);
+                ReplayPlayer.Start(recording, null, startAt, fromWindow);
             });
             return;
         }
@@ -461,7 +476,6 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         var pendingStart = nearDeath ? Core.ReplayPlan.StartNearEnd(recording, NearDeathSeconds) : null;
-        _backToWindow = fromWindow;
         // 先让加载过渡盖满再载入：换场景的擦黑、面板滑进来都在幕布后面（幕布上写着在载入哪一关，不再另弹「正在载入关卡」的提示：
         // 那行提示淡出时幕布跟着一闪一闪，2026-12-14 用户录屏）
         Launch(ReplayHud.Opening(recording, StartNote(pendingStart)), () =>
@@ -476,6 +490,7 @@ internal sealed class ReplayController : MonoBehaviour
             ReplayPlayer.Stop();
             _pending = recording;
             _pendingStart = pendingStart;
+            _pendingFromWindow = fromWindow;
             _pendingSince = Time.unscaledTime;
             Main.Mod.Logger.Log($"回放：正在载入关卡：{ReplayShelf.TitleOf(recording.DisplayTitle, recording.LevelPath)}");
             Main.Mod.Logger.Log($"回放：载入{(official ? "游戏自带关卡" : string.Empty)} {recording.LevelPath} 后播放 {recording.RecordedAt:yyyy-MM-dd HH:mm:ss} 那一局");
@@ -503,7 +518,7 @@ internal sealed class ReplayController : MonoBehaviour
             return;
         }
 
-        if (ReplayPlayer.Active || !ReplayApi.InCustomGame() || !SameLevel(ReplayApi.Level().Path, recording.LevelPath) || !ReplayApi.LevelReady()
+        if (ReplayPlayer.Active || !ReplayApi.InCustomGame() || !IsHere(recording) || !ReplayApi.LevelReady()
             || ReplayApi.State() is not ("Start" or "Countdown" or "Checkpoint" or "PlayerControl"))
         {
             return; // 还在擦黑、换场景，或还停在原来那一关
@@ -517,7 +532,7 @@ internal sealed class ReplayController : MonoBehaviour
         }
 
         ReplayRecorder.Finish("quit", ReplayApi.CurrentFloor());
-        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace(), _pendingStart);
+        ReplayPlayer.Start(recording, _pendingOrigin ?? ReplayApi.CurrentPlace(), _pendingStart, _pendingFromWindow);
     }
 
     /// <summary>
@@ -537,7 +552,22 @@ internal sealed class ReplayController : MonoBehaviour
         }
     }
 
-    private static bool SameLevel(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// 这一局录的是不是 path、hash 这一关。都有关卡文件时比路径（不分大小写）。关卡编辑器里还没保存过的新关卡路径是空串，
+    /// 两边都没有路径时比游戏的关卡标识（LevelData.Hash，由作者、曲师、曲名算出），标识也是空的就不算同一关：
+    /// 原来只比路径，SameLevel("", "") 为真，未保存的新关卡互相串回放（2026-12-14 验收）。作者、曲师、曲名都一样的两个未保存关卡仍认作同一关。
+    /// </summary>
+    private static bool SameLevel(Core.ReplayRecording recording, string path, string hash) =>
+        recording.LevelPath.Length > 0 || path.Length > 0
+            ? string.Equals(recording.LevelPath, path, StringComparison.OrdinalIgnoreCase)
+            : hash.Length > 0 && string.Equals(recording.LevelHash, hash, StringComparison.Ordinal);
+
+    /// <summary>这一局录的就是现在所在的这一关（调用前确认在关卡里或关卡编辑器里，见 <see cref="SameLevel"/>）。</summary>
+    private static bool IsHere(Core.ReplayRecording recording)
+    {
+        var (path, hash, _) = ReplayApi.Level();
+        return SameLevel(recording, path, hash);
+    }
 
     /// <summary>回放库里这一关最近一局（level 为 null 时是所有关卡里最近一局）；读不了时记日志、当作没有。</summary>
     private static Core.ReplayRecording? Saved(string? level)

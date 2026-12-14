@@ -89,10 +89,92 @@ public sealed class ReplaySummary
 /// </summary>
 public static class ReplayLibrary
 {
+    /// <summary>
+    /// 文件夹改完多久以内列出的结果不当真（下次再列一遍）。文件的修改时间按系统时钟的一跳（约 1–16 毫秒）记，
+    /// 刚改完的同一跳里列出来、紧接着又改一次（保存时先建临时文件、再换上），文件夹的修改时间不变，缓存会一直漏掉后一次改动。
+    /// </summary>
+    internal static readonly TimeSpan Racy = TimeSpan.FromSeconds(2);
+
+    /// <summary>每个文件的概要，按它自己的修改时间缓存（见 <see cref="Summary"/>）。</summary>
     private static readonly Dictionary<string, (DateTime Written, ReplaySummary? Summary)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>每个回放文件夹上次列出的文件（按文件夹的修改时间判断有没有变，见 <see cref="Files"/>）。</summary>
-    private static readonly Dictionary<string, (DateTime Written, string[] Files)> Listings = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>每个回放文件夹上次读出的全部概要（按文件夹的修改时间判断有没有变，见 <see cref="Runs"/>）。</summary>
+    private static readonly Dictionary<string, Shelf> Shelves = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>读不了的文件、列不出的文件夹（给日志看，见 <see cref="TakeProblems"/>）。</summary>
+    private static readonly List<string> Problems = new();
+
+    /// <summary>已经报过的问题（同一个文件同一个修改时间只报一次）。</summary>
+    private static readonly HashSet<string> Reported = new(StringComparer.OrdinalIgnoreCase);
+
+    private const int MaxProblems = 200;
+
+    /// <summary>一个文件夹上次列出的结果：文件夹的修改时间、列出时离它改完够不够久（见 <see cref="Racy"/>）、文件和读得出的概要（新的在前）。</summary>
+    private sealed record Shelf(DateTime Written, bool Settled, DateTime Built, string[] Files, IReadOnlyList<ReplaySummary> Runs);
+
+    /// <summary>
+    /// 作废这个文件夹上次列出的结果，下次 <see cref="List"/> 重新列。Mod 自己保存、删除回放后调；这里的 <see cref="SetKeep"/>、<see cref="Prune"/> 自己会调。
+    /// 不只靠文件夹的修改时间：FAT32、exFAT、同步盘上它不一定跟着文件的增删改变（2026-12-14 验收）。可以在后台线程调。
+    /// </summary>
+    public static void Invalidate(string folder)
+    {
+        string key;
+        try
+        {
+            key = FolderKey(folder);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or System.Security.SecurityException)
+        {
+            return; // 认不出的路径：本来就不会有它的缓存
+        }
+
+        lock (Shelves)
+        {
+            Shelves.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// 列出的结果最多用这么久，到时即使文件夹的修改时间没变也重新列一遍：别的程序在 FAT32、exFAT、同步盘上增删回放时，
+    /// 文件夹的修改时间不一定会变，靠它兜个底（重新列只是读一遍每个文件的修改时间，内容按文件各自的修改时间缓存）。
+    /// </summary>
+    internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
+
+    /// <summary>缓存里认文件夹用的写法：完整路径，去掉末尾的分隔符（「…\Replays」「…\Replays\」是同一个）。</summary>
+    private static string FolderKey(string folder) =>
+        System.IO.Path.GetFullPath(folder).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+
+    /// <summary>
+    /// 取走攒下的问题（读不了、跳过的回放文件，列不出的文件夹），每条只出现一次。Core 不引用日志库，由 Mod 在主线程取出写日志；
+    /// 回放库可能在后台线程读，这里是线程安全的。没有问题时不分配。
+    /// </summary>
+    public static IReadOnlyList<string> TakeProblems()
+    {
+        lock (Problems)
+        {
+            if (Problems.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            var taken = Problems.ToArray();
+            Problems.Clear();
+            return taken;
+        }
+    }
+
+    private static string ProblemKey(string path, DateTime written) => "file|" + path + "|" + written.Ticks.ToString(CultureInfo.InvariantCulture);
+
+    private static void Report(string key, string text)
+    {
+        lock (Problems)
+        {
+            if (Reported.Add(key) && Problems.Count < MaxProblems)
+            {
+                Problems.Add(text);
+            }
+        }
+    }
 
     public static string DefaultFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RhythmHint", "Replays");
 
@@ -111,20 +193,28 @@ public static class ReplayLibrary
 
     /// <summary>
     /// 最近的几局，新的在前。levelPath 给了时只列这一关的（按关卡文件路径比，不分大小写）。
-    /// 读不了的文件（不是回放、更新的版本写的、正在写）跳过；文件夹不存在时是空列表。
+    /// 读不了的文件（不是回放、更新的版本写的、正在写、值的类型不对）跳过并记一次问题（<see cref="TakeProblems"/>）；
+    /// 文件夹不存在、列不出时是空列表，不抛异常（设置窗口定时调用，异常漏出去窗口就打不开）。
+    /// levelPath 是空串（关卡编辑器里还没保存过的新关卡）时是空列表：没有路径就认不出是哪一关，回放库里不会有它的回放。
+    /// 不按关卡筛、limit 够大时直接返回上次的结果（同一个列表，调用方不要改它）。
     /// </summary>
     public static IReadOnlyList<ReplaySummary> List(string folder, int limit = 50, string? levelPath = null)
     {
-        if (!Directory.Exists(folder))
+        if (levelPath is { Length: 0 })
         {
             return Array.Empty<ReplaySummary>();
         }
 
-        var result = new List<ReplaySummary>();
-        foreach (var path in Files(folder))
+        var runs = Runs(folder);
+        if (levelPath == null && limit >= runs.Count)
         {
-            var summary = Summary(path);
-            if (summary == null || (levelPath != null && !string.Equals(summary.LevelPath, levelPath, StringComparison.OrdinalIgnoreCase)))
+            return runs;
+        }
+
+        var result = new List<ReplaySummary>();
+        foreach (var summary in runs)
+        {
+            if (levelPath != null && !string.Equals(summary.LevelPath, levelPath, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -140,28 +230,96 @@ public static class ReplayLibrary
     }
 
     /// <summary>
-    /// 文件夹里的回放文件，新的在前（文件名带录制时间，按文件名倒序）。文件夹的修改时间没变（没有增删、改名）时用上次列出的结果
-    /// （2026-12-14 用户：打开设置窗口待一会儿后会卡一下；首页「最近一局」每个界面事件都问一次，每次都列文件夹、排序，每帧都产生垃圾，
-    /// 攒多了垃圾回收一次停几百毫秒）。每个文件的概要仍按它自己的修改时间检查（见 <see cref="Summary"/>），改了内容照样读到新的。
+    /// 文件夹里读得出的全部回放概要，新的在前（文件名带录制时间，按文件名倒序）。文件夹的修改时间没变（没有增删、改名）时直接用上次的结果，
+    /// 连每个文件的修改时间也不再读（2026-12-14 验收：设置窗口定时列一次（原来每秒，现在每 3 秒），每次最多 1000 个文件都在主线程读修改时间；
+    /// 更早 2026-12-14 用户：打开设置窗口待一会儿后会卡一下，原来每个界面事件都列文件夹、排序，攒多了垃圾回收一次停几百毫秒）。
+    /// Mod 自己保存、删除、清理、改保留标记后显式作废（<see cref="Invalidate"/>），不只靠文件夹的修改时间。
+    /// 别的程序在原处改写文件内容、或者在修改时间不可靠的盘上增删文件时，最晚 <see cref="MaxAge"/> 后读到。
+    /// 文件夹刚改完 <see cref="Racy"/> 以内列出的结果下次再列一遍。
     /// </summary>
-    private static string[] Files(string folder)
+    private static IReadOnlyList<ReplaySummary> Runs(string folder)
     {
-        var written = Directory.GetLastWriteTimeUtc(folder);
-        lock (Listings)
+        DateTime written;
+        string key;
+        try
         {
-            if (Listings.TryGetValue(folder, out var cached) && cached.Written == written)
+            if (!Directory.Exists(folder))
             {
-                return cached.Files;
+                return Array.Empty<ReplaySummary>();
+            }
+
+            key = FolderKey(folder);
+            written = Directory.GetLastWriteTimeUtc(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            Report("folder|" + folder + "|" + ex.Message, $"回放：读不了回放文件夹 {folder}（{ex.GetType().Name}：{ex.Message}），回放库先当作空的");
+            return Array.Empty<ReplaySummary>();
+        }
+
+        Shelf? before;
+        lock (Shelves)
+        {
+            Shelves.TryGetValue(key, out before);
+        }
+
+        var now = DateTime.UtcNow;
+        if (before != null && before.Written == written && before.Settled && now - before.Built < MaxAge)
+        {
+            return before.Runs;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(folder, "*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 列的时候文件夹刚被删掉、没有权限：当作空的，文件夹再变时重试
+            Report("folder|" + folder + "|" + ex.Message, $"回放：列不出回放文件夹 {folder} 里的文件（{ex.GetType().Name}：{ex.Message}），回放库先当作空的");
+            files = Array.Empty<string>();
+        }
+
+        Array.Sort(files, (a, b) => string.CompareOrdinal(System.IO.Path.GetFileName(b), System.IO.Path.GetFileName(a)));
+        var runs = new List<ReplaySummary>(files.Length);
+        foreach (var path in files)
+        {
+            if (Summary(path) is { } summary)
+            {
+                runs.Add(summary);
             }
         }
 
-        var files = Directory.GetFiles(folder, "*.json").OrderByDescending(p => System.IO.Path.GetFileName(p), StringComparer.Ordinal).ToArray();
-        lock (Listings)
+        var shelf = new Shelf(written, now - written > Racy, now, files, runs.AsReadOnly());
+        lock (Shelves)
         {
-            Listings[folder] = (written, files);
+            Shelves[key] = shelf;
         }
 
-        return files;
+        Forget(before, files);
+        return shelf.Runs;
+    }
+
+    /// <summary>上次列出、这次已经不在的文件，从每个文件的缓存里去掉（删掉的回放不一直占着内存）。</summary>
+    private static void Forget(Shelf? before, string[] files)
+    {
+        if (before == null || before.Files.Length == 0)
+        {
+            return;
+        }
+
+        var now = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+        lock (Cache)
+        {
+            foreach (var path in before.Files)
+            {
+                if (!now.Contains(path))
+                {
+                    Cache.Remove(path);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -196,11 +354,28 @@ public static class ReplayLibrary
 
             recording.Keep = keep;
             recording.Save(path);
+            Changed(path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 这个文件刚被回放库自己改写：丢掉它的概要（修改时间按 2 秒记的盘上，2 秒内改写一次修改时间可能不变）、作废它所在文件夹的结果。
+    /// </summary>
+    private static void Changed(string path)
+    {
+        lock (Cache)
+        {
+            Cache.Remove(path);
+        }
+
+        if (System.IO.Path.GetDirectoryName(path) is { Length: > 0 } folder)
+        {
+            Invalidate(folder);
         }
     }
 
@@ -235,13 +410,21 @@ public static class ReplayLibrary
             }
         }
 
+        if (deleted > 0)
+        {
+            Invalidate(folder); // 不只靠文件夹的修改时间（见 Invalidate）
+        }
+
         return deleted;
     }
 
     /// <summary>读一局的全部内容（播放用）。</summary>
     public static ReplayRecording Load(string path) => ReplayRecording.FromJson(File.ReadAllText(path));
 
-    /// <summary>读一个文件的概要；不是回放文件、读不了时 null。按文件修改时间缓存，列表反复刷新不重读。</summary>
+    /// <summary>
+    /// 读一个文件的概要；不是回放文件、读不了时 null，并记一次问题（同一个文件同一个修改时间只记一次，见 <see cref="TakeProblems"/>）。
+    /// 按文件修改时间缓存，列表反复刷新不重读。
+    /// </summary>
     public static ReplaySummary? Summary(string path)
     {
         DateTime written;
@@ -249,8 +432,9 @@ public static class ReplayLibrary
         {
             written = File.GetLastWriteTimeUtc(path);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
+            Report("file|" + path + "|" + ex.Message, $"回放：读不了 {path} 的修改时间（{ex.GetType().Name}：{ex.Message}），已跳过");
             return null;
         }
 
@@ -267,10 +451,21 @@ public static class ReplayLibrary
         {
             using var reader = new JsonTextReader(new StreamReader(path));
             summary = ReadSummary(reader);
+            if (summary == null)
+            {
+                Report(ProblemKey(path, written), $"回放：{path} 不是回放文件，或是更新版本的 Mod 写的，已跳过");
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            summary = null; // 列出来以后刚被删掉
+        }
+        // 值的类型不对、数字超出范围（Convert 抛 OverflowException、InvalidCastException、FormatException）原来没接，一个坏文件就让设置窗口打不开（2026-12-14 验收）
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException
+            or FormatException or OverflowException or InvalidCastException)
         {
             summary = null;
+            Report(ProblemKey(path, written), $"回放：读不了 {path}（{ex.GetType().Name}：{ex.Message}），已跳过");
         }
 
         if (summary != null)

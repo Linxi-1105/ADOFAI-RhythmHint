@@ -55,6 +55,15 @@ internal static class ReplayRecorder
 
     private static bool Recording => Current != null || ReplayPlayer.Active;
 
+    /// <summary>在录（平时录新的一局，或回放中录重演）：补丁据此在不录时直接返回，打歌时不为它分配（见 ReplayHooks）。</summary>
+    public static bool IsRecording => Recording;
+
+    /// <summary>SwitchChosen 前置开了一次判定、还没收尾（见 <see cref="EndHit"/>）。</summary>
+    public static bool HitPending => _pending != null;
+
+    /// <summary>正在等这一次判定的种类（AddHit 补丁只在这时取判定名）。</summary>
+    public static bool WantsMargin => _pending != null && _pending.Margin.Length == 0;
+
     public static void Begin(ReplayRecording recording)
     {
         _run = ++_runs;
@@ -226,6 +235,7 @@ internal static class ReplayRecorder
         try
         {
             recording.Save(path);
+            ReplayLibrary.Invalidate(folder); // 回放库重新列（不只靠文件夹的修改时间，见 ReplayLibrary.Invalidate）
             BackgroundWork.Log($"回放：已保存 {path}（{recording.Keys.Count} 个按键事件，{recording.Hits.Count} 次判定，{recording.Result}，第 {recording.StartFloor}–{recording.EndFloor} 块）");
             var pruned = ReplayLibrary.Prune(folder, recording.LevelPath, keepPerLevel);
             if (pruned > 0)
@@ -251,11 +261,19 @@ internal static class ReplayRecorder
             return false;
         }
 
+        if (recording.LevelPath.Length == 0)
+        {
+            // 同 Finish：还没保存过的新关卡没有文件路径，存了也找不回这一关（回放库按关卡文件分组、换关时按路径载入）
+            Main.Mod.Logger.Warning("回放：这一局所在的关卡还没有保存过，不能存进回放库（先在关卡编辑器里保存关卡，之后录的局才能保存）");
+            return false;
+        }
+
         var folder = ReplayFolder;
         var path = Path.Combine(folder, ReplayLibrary.FileName(recording));
         try
         {
             recording.Save(path);
+            ReplayLibrary.Invalidate(folder);
             Main.Mod.Logger.Log($"回放：手动保存 {path}");
             ReplayLibrary.Prune(folder, recording.LevelPath, Main.Settings.ReplaysPerLevel);
             return true;
@@ -289,6 +307,10 @@ internal static class ReplayRecorder
             {
                 Main.Mod.Logger.Warning($"回放：{full} 移不到回收站，没有删除");
             }
+            else
+            {
+                ReplayLibrary.Invalidate(ReplayFolder); // 回放库重新列（不只靠文件夹的修改时间）
+            }
 
             return recycled;
         }
@@ -296,6 +318,7 @@ internal static class ReplayRecorder
         try
         {
             File.Delete(full);
+            ReplayLibrary.Invalidate(ReplayFolder);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

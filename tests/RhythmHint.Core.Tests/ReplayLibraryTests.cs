@@ -13,7 +13,13 @@ public sealed class ReplayLibraryTests : IDisposable
 
     public ReplayLibraryTests() => Directory.CreateDirectory(_folder);
 
-    public void Dispose() => Directory.Delete(_folder, true);
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, true); // 有的测试自己删掉了文件夹
+        }
+    }
 
     private static ReplayRecording Recording(string title, string level, DateTime at, string result = "died") => new()
     {
@@ -235,6 +241,115 @@ public sealed class ReplayLibraryTests : IDisposable
 
     [Fact]
     public void MissingFolderIsEmpty() => Assert.Empty(ReplayLibrary.List(Path.Combine(_folder, "none")));
+
+    [Theory]
+    [InlineData("\"startFloor\":99999999999")] // 超出 int：OverflowException
+    [InlineData("\"endFloor\":123456789012345678901234567890")] // 超出 long，Newtonsoft 读成 BigInteger：InvalidCastException
+    [InlineData("\"floorCount\":\"2026-12-09T09:00:00\"")] // 读成日期：InvalidCastException
+    [InlineData("\"speed\":\"fast\"")] // FormatException
+    [InlineData("\"keep\":\"maybe\"")]
+    [InlineData("\"recordedAt\":12")]
+    public void AHeaderValueOfTheWrongKindSkipsOnlyThatFile(string bad)
+    {
+        // 一个坏的回放文件原来能让设置窗口打不开：ReadSummary 里 Convert 抛的 OverflowException、InvalidCastException 没人接（2026-12-14 验收）
+        Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        var broken = Path.Combine(_folder, "20261209-110000 broken.json");
+        File.WriteAllText(broken, "{\"format\":\"rhythmhint-replay\",\"schemaVersion\":1,\"title\":\"B\"," + bad + ",\"keys\":[],\"hits\":[]}");
+
+        Assert.Null(ReplayLibrary.Summary(broken));
+        Assert.Equal(new[] { "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+    }
+
+    [Fact]
+    public void AnUnreadableFileIsReportedOnce()
+    {
+        var broken = Path.Combine(_folder, "20261209-110000 broken.json");
+        File.WriteAllText(broken, "{\"format\":\"rhythmhint-replay\",\"schemaVersion\":1,\"startFloor\":99999999999}");
+
+        ReplayLibrary.List(_folder);
+        ReplayLibrary.List(_folder);
+        Assert.Null(ReplayLibrary.Summary(broken));
+
+        // 别的测试类也可能同时读坏文件：只看这个文件夹的
+        Assert.Single(ReplayLibrary.TakeProblems(), p => p.Contains(broken, StringComparison.Ordinal));
+        Assert.DoesNotContain(ReplayLibrary.TakeProblems(), p => p.Contains(broken, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFolderDeletedAfterItWasListedIsEmpty()
+    {
+        Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        Assert.Single(ReplayLibrary.List(_folder));
+
+        Directory.Delete(_folder, true);
+
+        Assert.Empty(ReplayLibrary.List(_folder));
+        Assert.Null(ReplayLibrary.Latest(_folder, "a"));
+        Assert.Equal(0, ReplayLibrary.Prune(_folder, "a", 1));
+    }
+
+    [Fact]
+    public void ListReusesTheLastResultWhileTheFolderIsUnchanged()
+    {
+        // 设置窗口定时列一次回放库：文件夹没变时不再逐个读文件的修改时间（2026-12-14 验收：每次最多 1000 个，都在主线程）
+        var path = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        var settled = DateTime.UtcNow.AddHours(-1); // 文件夹早就改完了（刚改过的几秒内每次都重新列，见 ReplayLibrary.Racy）
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        var first = ReplayLibrary.List(_folder, 1000);
+        Assert.Equal("A", first[0].Title);
+
+        // 在原处改写文件内容、文件夹的修改时间不变（回放自己保存时总是先写临时文件再换上，文件夹会变）
+        File.WriteAllText(path, Recording("Changed", "a", new DateTime(2026, 12, 9, 10, 0, 0)).ToJson());
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+
+        Assert.Same(first, ReplayLibrary.List(_folder, 1000));
+
+        Directory.SetLastWriteTimeUtc(_folder, settled.AddMinutes(1)); // 文件夹变了：重新列，改过的文件重新读
+        Assert.Equal("Changed", ReplayLibrary.List(_folder, 1000)[0].Title);
+    }
+
+    [Fact]
+    public void ChangesMadeThroughTheLibraryShowWithoutTheFolderTimeChanging()
+    {
+        // FAT32、exFAT、同步盘上文件夹的修改时间不可靠：Mod 自己保存、删除、清理、改保留标记后显式作废缓存（2026-12-14 验收）。
+        // 这里每次改完都把文件夹的修改时间拨回原样，模拟它不变
+        var settled = DateTime.UtcNow.AddHours(-1);
+        var a = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Single(ReplayLibrary.List(_folder));
+
+        Save(Recording("B", "a", new DateTime(2026, 12, 9, 11, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Single(ReplayLibrary.List(_folder)); // 只靠文件夹的修改时间就看不到新存的
+        ReplayLibrary.Invalidate(_folder + Path.DirectorySeparatorChar); // 写法不同的同一个文件夹
+        Assert.Equal(new[] { "B", "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+
+        Assert.True(ReplayLibrary.SetKeep(a, true)); // 改保留标记：自己作废
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.True(ReplayLibrary.List(_folder).Single(s => s.Title == "A").Keep);
+
+        Save(Recording("C", "a", new DateTime(2026, 12, 9, 9, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        ReplayLibrary.Invalidate(_folder);
+        Assert.Equal(new[] { "B", "A", "C" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+
+        Assert.Equal(1, ReplayLibrary.Prune(_folder, "a", 1)); // 清理：留最近一局 B 和标了保留的 A，删掉 C，自己作废
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Equal(new[] { "B", "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+    }
+
+    [Fact]
+    public void AnEmptyLevelPathMatchesNoRun()
+    {
+        // 关卡编辑器里还没保存过的新关卡路径是空串：原来 List(…, "") 会找出别的未保存关卡存下的回放，F7 播错关卡（2026-12-14 验收）
+        Save(Recording("A", string.Empty, new DateTime(2026, 12, 9, 10, 0, 0)));
+        Save(Recording("B", "b", new DateTime(2026, 12, 9, 11, 0, 0)));
+
+        Assert.Empty(ReplayLibrary.List(_folder, levelPath: string.Empty));
+        Assert.Null(ReplayLibrary.Latest(_folder, string.Empty));
+        Assert.Equal(2, ReplayLibrary.List(_folder).Count); // 不按关卡筛时照样列出
+    }
 
     [Fact]
     public void LoadRoundTripsKeysAndHits()

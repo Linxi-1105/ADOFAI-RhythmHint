@@ -39,6 +39,32 @@ internal static class ReplayPlayer
 
     private static float _savedNextSpeed;
 
+    /// <summary>回放前这一关的倍速（GCS.currentSpeedTrial）：练习模式下就是练习速度，退出时按它还原（见 <see cref="_practiceSpeedAfter"/>）。</summary>
+    private static float _savedSpeed = 1f;
+
+    /// <summary>
+    /// 练习模式下回放结束后，游戏下一次重开时要换回的练习速度；没有时 null（见 <see cref="TakePracticeSpeed"/>）。
+    /// 练习模式里回放直接写了 currentSpeedTrial（见 ReplayApi.Restart），结束时还原 nextSpeedRun 不管用。照不是练习模式时「下一局才换回原速」的样子，
+    /// 这一局的砖块、歌曲 pitch 和判定保持回放的倍速（彼此一致），游戏下一次重开时再写回、重建砖块（ReplayHooks.ResetCustomLevelPrefix）。
+    /// Left 是回放结束时的速度：这期间玩家自己在练习时间轴上改了速度的，听玩家的、不再换回。
+    /// </summary>
+    private static (float Restore, float Left)? _practiceSpeedAfter;
+
+    /// <summary>
+    /// 关掉 Mod 时（Main.OnToggle，在 <see cref="Stop"/> 之后）：清掉回放结束后还挂着、等游戏下一次重开才处理的东西（待换回的练习速度）。
+    /// 补丁随后撤掉，没人再换回；不清的话重新打开 Mod 后第一次看回放会把它当成回放前的练习速度。
+    /// 练习速度这时停在回放的倍速（这一局的砖块、pitch 和判定彼此一致），玩家可以在练习时间轴上自己改回。
+    /// </summary>
+    public static void Forget() => _practiceSpeedAfter = null;
+
+    /// <summary>取走回放结束后要换回的练习速度（游戏重开关卡时调一次）；不用换回时 null。</summary>
+    public static float? TakePracticeSpeed()
+    {
+        var pending = _practiceSpeedAfter;
+        _practiceSpeedAfter = null;
+        return pending is { } p && Math.Abs(ReplayApi.SpeedState().CurrentSpeed - p.Left) < 1e-3f ? p.Restore : null;
+    }
+
     /// <summary>退出回放后离开关卡（回放前不在这一关）；否则从 <see cref="_exitFloor"/> 重开。见 <see cref="ExitPlan"/>。</summary>
     private static bool _exitLeaves;
 
@@ -85,7 +111,7 @@ internal static class ReplayPlayer
     /// 这个方法也被补丁压成 false，所以由回放替玩家按（2026-12-09 实测卡在这里）。只在这次重开真的开始等了以后才按：
     /// 擦黑期间旧的一局可能也停在开始前，替它按了会让旧的一局开跑；同一次等待里多按几帧没关系，游戏收到第一下就不再问。
     /// </summary>
-    public static bool StartPressDue => Active && _waitingForStart && _state == "Start" && ResetStarted && ReplayApi.SongReady() && !ReplayApi.InLevelEditor();
+    public static bool StartPressDue => Active && _waitingForStart && !_exitQueued && _state == "Start" && ResetStarted && ReplayApi.SongReady() && !ReplayApi.InLevelEditor();
 
     /// <summary>
     /// 这次重开已经把关卡重置好、开始等「按任意键开始」了：游戏每重置一次关卡就新开一次等待（scnGame.Play → WaitForStartCo，
@@ -114,6 +140,12 @@ internal static class ReplayPlayer
 
     /// <summary>回放开始前控制器的不死模式；回放照录制时的设（<see cref="Core.ReplayRecording.NoFail"/>），结束后还原。没有记下时为 null。</summary>
     private static bool? _savedNoFail;
+
+    /// <summary>
+    /// 回放开始前关卡编辑器里选中的那块砖（试玩中是开始试玩前选中的，见 ReplayApi.EditorSelection）；结束时选回它，不在编辑器里或认不出时 null。
+    /// 回放在编辑器里重开时选中起点那块砖再试玩，游戏记下的「开始试玩前选中的砖」就成了回放的起点，原来退出后选中的是它，不是玩家原来选的。
+    /// </summary>
+    private static int? _editorSelection;
 
     private static int _forcedCount;
 
@@ -197,11 +229,13 @@ internal static class ReplayPlayer
     /// 就在这一关里开始时为 null。
     /// </summary>
     /// <param name="startAt">从这个歌曲时间开始、直接播放（死亡画面上看刚才这一局时从死亡前几秒开始，见 ReplayPlan.StartNearEnd）；null 从头开始。</param>
-    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null)
+    /// <param name="backToWindow">从设置窗口的回放库打开：正常退出回放后回到回放库（见 <see cref="Exit"/>）。</param>
+    public static void Start(ReplayRecording recording, ReplayOrigin? origin = null, double? startAt = null, bool backToWindow = false)
     {
         if (!Active)
         {
-            (_savedCheckpoint, _savedNextSpeed, _) = ReplayApi.SpeedState();
+            (_savedCheckpoint, _savedNextSpeed, var current) = ReplayApi.SpeedState();
+            _savedSpeed = TakePracticeSpeed() ?? current; // 上一次回放结束后还没重开过时，练习速度还是上一次回放的倍速，按要换回的算
             // 自动播放开着时星球自己走、注入的按键会打乱它（编辑器里试玩常开着）：回放期间关掉，结束后还原
             _savedAutoPlay = ReplayApi.AutoPlay();
             if (_savedAutoPlay)
@@ -210,6 +244,7 @@ internal static class ReplayPlayer
             }
 
             _savedNoFail = ReplayApi.NoFail();
+            _editorSelection = ReplayApi.EditorSelection(); // 编辑器里重开要选中起点那块砖，结束时选回玩家原来选的
 
             Origin = origin;
             (_exitLeaves, _exitFloor) = ExitPlan(origin != null);
@@ -219,6 +254,8 @@ internal static class ReplayPlayer
         Recording = recording;
         Analysis = new ReplayAnalysis(recording);
         Active = true;
+        _backToWindow = backToWindow; // 换看另一局时按这一局是从哪里打开的
+        _exitQueued = false; // 换看另一局：之前排着的退出作废
         _realignFloor = -1;
         ReplayApi.LockOtherInputs(true);
         ReplayApi.SetNoFail(recording.NoFail); // 照录制时：开着不死模式录的一局，漏按的地方星球要自己走过去，不然在第一处漏按就死
@@ -344,9 +381,45 @@ internal static class ReplayPlayer
 
     /// <summary>
     /// 刚退出回放：点「退出回放」的那一下还会被游戏收到（按钮在鼠标按下时响应，异步输入里的鼠标按键晚一帧才进队列），
-    /// 停在死亡、通关画面时游戏会拿它再重开一次或离开关卡，擦黑音效响两声（2026-12-09 用户）。这段时间里照回放中一样挡住。
+    /// 停在死亡、通关画面时游戏会拿它再重开一次或离开关卡，擦黑音效响两声（2026-12-09 用户）。这段时间里照回放中一样挡住；
+    /// 原地退出后的重开（<see cref="ExitRestarting"/>）没完成时也挡住，玩家的按键不交给正要被重置掉的旧的一局。
     /// </summary>
-    public static bool ExitGuard => ExitWatch.IsRunning && ExitWatch.Elapsed.TotalSeconds < ExitGuardSeconds;
+    public static bool ExitGuard => ExitRestarting || (ExitWatch.IsRunning && ExitWatch.Elapsed.TotalSeconds < ExitGuardSeconds);
+
+    /// <summary>
+    /// 原地退出回放后游戏重开这一关之前的等待计数（见 <see cref="ResetStarted"/>）；没有在等这次重开时为 null。
+    /// 退出时先结束回放（<see cref="Active"/> 为假）再让游戏重开，擦黑的半秒左右旧的一局还在走、没有按键：
+    /// 原来星球会死一次，SaveCustom 不再被跳过，官方关卡还会存「继续」进度。见 <see cref="ExitRestarting"/>。
+    /// </summary>
+    private static int? _exitWait;
+
+    /// <summary>记下 <see cref="_exitWait"/> 时的关卡控制器（scrController.instance）：场景整个重载后换成新的、计数从 0 重新数，比不出变化，换了就算重开好。</summary>
+    private static object? _exitController;
+
+    /// <summary>
+    /// 记下 <see cref="_exitWait"/> 以后见过游戏在擦黑（读不到等待计数时的退路：擦黑完了、新一局到了开局状态才算重开好）。
+    /// 原来的退路是「状态和退出时不同」，排队的退出是在开局前（Start）执行的，新一局也停在 Start，永远比不出来。
+    /// </summary>
+    private static bool _exitSawWipe;
+
+    /// <summary>
+    /// 原地退出回放后游戏还在擦黑、重置这一关，新的一局还没停到「按任意键开始」：这段时间补丁照回放中一样不判死、
+    /// 不写成绩和「继续」进度（<see cref="GuardsGame"/>）。自己带上限：从退出算起最多 <see cref="RestartTimeout"/> 秒，
+    /// 不靠 TickExit 每帧被调到（离开关卡、回放控制器停了的时候保护也不会一直挂着）。
+    /// </summary>
+    public static bool ExitRestarting => _exitWait != null && ExitWatch.Elapsed.TotalSeconds <= RestartTimeout;
+
+    /// <summary>回放中，或原地退出回放后的重开还没完成：补丁不让游戏写成绩、「继续」进度（只在这段时间，平时照常）。</summary>
+    public static bool GuardsGame => Active || ExitRestarting;
+
+    /// <summary>回放重开、原地退出后的重开期间：旧的一局不判死（scrPlayer.Die 补丁）。</summary>
+    public static bool HoldsDeath => Busy || ExitRestarting;
+
+    /// <summary>
+    /// 在跳转的擦黑里点了退出：等这次重置好再退出（见 <see cref="Exit"/>）。擦黑途中再重开，游戏不回调，重开会一直等；
+    /// 离开关卡换场景同样要擦黑。
+    /// </summary>
+    private static bool _exitQueued;
 
     /// <summary>
     /// 退出回放后去哪（2026-12-09 用户：退出后人在关卡里，倒计时已经开始，没操作就死了两次）。回放前不在这一关
@@ -376,13 +449,38 @@ internal static class ReplayPlayer
             return;
         }
 
+        if (_waitingForStart && !ResetStarted)
+        {
+            // 正在跳转的擦黑里：这时再重开会和这次叠在一起（同 RestartAt），换场景也要擦黑。等这次重置好再退出（见 Tick）
+            if (!_exitQueued)
+            {
+                _exitQueued = true;
+                Main.Mod.Logger.Log("回放：正在重开，等重置完成后退出");
+            }
+
+            return;
+        }
+
+        _exitQueued = false;
+        var back = _backToWindow; // ExitHere 里的 Stop 会清掉它
         ExitHere();
-        ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
+        if (back)
+        {
+            ReplayController.AfterExit(); // 从设置窗口回放库进来的：退出后回到回放库
+        }
     }
+
+    /// <summary>
+    /// 这一局是从设置窗口的回放库打开的：正常退出（<see cref="Exit"/>）后回到回放库（2026-12-14 用户：从 F8 进的回放，退出时应回到 F8）。
+    /// 跟着这一次回放走：开始时设，<see cref="Stop"/> 时清。原来记在 ReplayController 里，跳转超时、载入超时、没开异步输入这些失败路径不清，
+    /// 之后用快捷键看任意一局、退出时都会弹出回放库。
+    /// </summary>
+    private static bool _backToWindow;
 
     private static void ExitHere()
     {
-        var speed = _savedNextSpeed;
+        // 练习模式下下一局的速度不看 nextSpeedRun，按回放前的练习速度重开（见 ReplayApi.Restart）
+        var speed = ReplayApi.PracticeMode() ? _savedSpeed : _savedNextSpeed;
         var floor = _exitFloor;
         ExitWatch.Restart();
         if (_exitLeaves && Origin is { } origin)
@@ -398,7 +496,9 @@ internal static class ReplayPlayer
 
         if (ReplayApi.InLevelEditor())
         {
-            // 编辑器里：退出回放就回到编辑（同试玩中按 Esc），回到开始试玩的那块砖
+            // 编辑器里：退出回放就回到编辑（同试玩中按 Esc）。选中的是回放开始前玩家选的那块砖（试玩中开始看的，是开始试玩前选的）：
+            // Stop 先把游戏记下的「开始试玩前选中的砖」改回它，回到编辑时游戏就选中它。原来是回放的起点那块砖。
+            // 开始试玩前选的是装饰时，回到装饰旁的那块砖、不再选中装饰（游戏记装饰的字段是私有的，回放重开时被清掉了）
             Stop(unpause: false);
             ReplayApi.BackToEditing();
             Main.Mod.Logger.Log("回放：退出后回到关卡编辑器的编辑状态");
@@ -406,12 +506,60 @@ internal static class ReplayPlayer
         }
 
         Stop();
+        // 回放已经结束，但重开完成之前旧的一局还在走：照回放中一样不判死、不写成绩和进度、不收玩家的按键（见 ExitRestarting）
+        GuardUntilNewRun(ReplayApi.WaitForStartCount());
         Main.Mod.Logger.Log($"回放：退出后从第 {floor} 块重开，停在「按任意键开始」");
         ReplayApi.Restart(floor, speed, rebuild: true);
     }
 
+    /// <summary>
+    /// 回放已经结束、旧的一局还在等游戏重置时，照回放中一样护住它（见 <see cref="ExitRestarting"/>）：before 是游戏这次重置之前的等待计数。
+    /// 新一局到了开局状态、离开关卡（Stop）或过了 <see cref="RestartTimeout"/> 秒撤掉。
+    /// </summary>
+    private static void GuardUntilNewRun(int before)
+    {
+        _exitWait = before;
+        _exitController = ReplayApi.Controller();
+        _exitSawWipe = false;
+        ExitWatch.Restart();
+    }
+
+    /// <summary>原地退出后的重开（见 <see cref="ExitRestarting"/>）：新的一局到了开局状态就算完成；超时也不再等。</summary>
+    private static void TickExit(string state)
+    {
+        if (_exitWait is not int before)
+        {
+            return;
+        }
+
+        var count = ReplayApi.WaitForStartCount();
+        var wiping = ReplayApi.Wiping();
+        _exitSawWipe |= wiping;
+        // 控制器换了：场景整个重载，新控制器的计数从 0 重新数，比不出变化，旧的一局已经没了
+        var replaced = !ReferenceEquals(ReplayApi.Controller(), _exitController);
+        // 读得到计数时看计数涨了没有；读不到时看擦黑：见过擦黑、现在擦完了（游戏擦黑后马上重置关卡）
+        var reset = count >= 0 ? count > before : _exitSawWipe && !wiping;
+        if (replaced || (reset && state is "Start" or "Countdown" or "Checkpoint"))
+        {
+            _exitWait = null;
+            _exitController = null;
+            Main.Mod.Logger.Log($"回放：退出后的重开完成（{ExitWatch.ElapsedMilliseconds} 毫秒{(replaced ? "，关卡控制器已换成新的" : string.Empty)}）");
+        }
+        else if (ExitWatch.Elapsed.TotalSeconds > RestartTimeout)
+        {
+            _exitWait = null;
+            _exitController = null;
+            Main.Mod.Logger.Warning($"回放：退出后的重开 {RestartTimeout} 秒还没完成（游戏状态 {state}，等待计数 {count} / 退出前 {before}），不再挡住游戏");
+        }
+    }
+
     private static void RestartAt(int floor, double songTime, RestartReason reason)
     {
+        if (_exitQueued)
+        {
+            return; // 已经点了退出、在等这次重置好：不再跳转
+        }
+
         PendingTime = songTime;
         PendingSpeedChange = reason == RestartReason.Speed;
         if (_waitingForStart && !ResetStarted)
@@ -460,6 +608,7 @@ internal static class ReplayPlayer
     public static void Tick(string state)
     {
         _state = state;
+        TickExit(state);
         if (!Active || Recording == null)
         {
             return;
@@ -473,6 +622,14 @@ internal static class ReplayPlayer
                 _sawNewRun = true;
             }
 
+            if (_exitQueued && started && _sawNewRun)
+            {
+                // 跳转的擦黑里点了退出（见 Exit）：这次已经重置好，现在退出
+                Main.Mod.Logger.Log("回放：重置完成，执行之前点的退出");
+                Exit();
+                return;
+            }
+
             if (started && state == "Checkpoint" && ReplayApi.FixStartVolume())
             {
                 // 从检查点开局的淡入目标是 0（见 ReplayApi.FixStartVolume）：改成关卡音量，游戏自己的淡入就能淡上来
@@ -484,7 +641,11 @@ internal static class ReplayPlayer
                 // 兜底：不让回放永远卡在「正在跳转」（2026-12-09 用户：经常性卡死）。退出后游戏停在开始前，玩家按任意键可以自己打
                 Main.Mod.Logger.Warning($"回放：跳转 {RestartTimeout} 秒还没完成（游戏状态 {state}，重置{(started ? "已开始" : "未开始")}，"
                     + $"等待计数 {ReplayApi.WaitForStartCount()} / 跳转前 {_waitCount}），退出回放");
+                var before = _waitCount;
                 Stop();
+                // 保护不能跟着 Stop 马上撤：重置还没开始时旧的一局还停在 PlayerControl，随后死掉，死亡画面会对自制关卡 SaveCustom、
+                // 对官方关卡存「继续」进度，把回放这一局写进玩家的记录（2026-12-14 验收）。照原地退出那样护到新一局开局、离开关卡或 10 秒（排队的退出同样走这里）
+                GuardUntilNewRun(before);
                 ReplayHud.Notice(Lang.M("回放未能完成跳转，已退出回放。"));
                 return;
             }
@@ -763,8 +924,14 @@ internal static class ReplayPlayer
     /// <summary>结束回放。unpause：确实解除暂停（离开关卡时为 false：照游戏暂停菜单的退出，停着离开）。</summary>
     public static void Stop(bool unpause = true)
     {
+        // 离开关卡、关掉 Mod 时退出后的重开也不再等（不在回放中时也清，免得在别的关卡里继续挡住判死、成绩）
+        _exitWait = null;
+        _exitController = null;
+        _exitQueued = false;
+        _backToWindow = false; // 正常退出在 Exit 里已经先取走；其余停下的路（超时、出错、离开关卡）都不回回放库
         if (!Active)
         {
+            _practiceSpeedAfter = null; // 已经离开了那一关：不再把练习速度带到别的关卡
             return;
         }
 
@@ -781,6 +948,7 @@ internal static class ReplayPlayer
         ForcedMargin = null;
         _expectations = null;
         ReplayApi.RestoreSpeedState(_savedCheckpoint, _savedNextSpeed);
+        _practiceSpeedAfter = ReplayApi.PracticeMode() ? (_savedSpeed, ReplayApi.SpeedState().CurrentSpeed) : null; // 练习速度等游戏下一次重开时换回
         if (_savedAutoPlay)
         {
             ReplayApi.SetAutoPlay(true);
@@ -791,6 +959,13 @@ internal static class ReplayPlayer
         {
             ReplayApi.SetNoFail(noFail); // 记下的是这个场景的控制器进场景时读的选项（或编辑器的不死按钮）；已经换了场景时新控制器读的也是同一个选项
             _savedNoFail = null;
+        }
+
+        if (_editorSelection is int selection)
+        {
+            // 编辑器里：试玩中（退出回放）改回到编辑时要选的砖；已经回到编辑（试玩中按了 Esc，游戏选中了回放的起点）时直接选回它
+            ReplayApi.RestoreEditorSelection(selection);
+            _editorSelection = null;
         }
 
         _editorRestart = false;

@@ -56,8 +56,9 @@ public static class ReplayPlan
     }
 
     /// <summary>
-    /// 用快捷键或死亡画面的按钮观看刚才这一局时从哪里开始（2026-12-14 用户）：死了的局从死亡前 seconds 秒开始（不早于第一下），
-    /// 回放打开后暂停在那里；seconds 为 0（设成从头）或没有死（通关、中途退出）时为 null，照旧从头开始。
+    /// 在死亡画面上用快捷键或「观看这一局」看刚才这一局时从哪里开始（2026-12-14 用户：打开回放一律从头，只有死亡后看的那一局从死亡前 10 秒开始）：
+    /// 死了的局从死亡前 seconds 秒开始（不早于第一下），直接从那里播放、不暂停（原来到起点暂停，用户问为什么一进去就暂停）；
+    /// seconds 为 0 或没有死（通关、中途退出）时为 null，照旧从头开始。
     /// </summary>
     public static double? StartNearEnd(ReplayRecording recording, int seconds)
     {

@@ -14,7 +14,11 @@ internal static class ReplayPatches
 {
     private const string HarmonyId = "RhythmHint.Replay";
 
-    private static Harmony? _harmony;
+    /// <summary>
+    /// HarmonyLib.Harmony 的实例。字段用 object，Harmony 的类型只出现在不内联的方法里：Harmony 整个加载不了时只有那几个方法抛，
+    /// 读 RecordReady 这些属性、调 Remove 都不受牵连。
+    /// </summary>
+    private static object? _harmony;
 
     /// <summary>录制用的补丁都装上了。</summary>
     public static bool RecordReady { get; private set; }
@@ -37,7 +41,7 @@ internal static class ReplayPatches
             return;
         }
 
-        _harmony = new Harmony(HarmonyId);
+        _harmony = NewHarmony(); // Harmony 加载不了时在这里抛，由 Main.ApplyReplayPatches 接住、只关回放
         // scrController.ProcessKeyInputs(long)：游戏把这一时刻按下、松开的键放进 keyDownMask / keyUpMask 后逐个时刻调用它。
         // 非补不可：按键的系统时间戳只在这里出现，游戏不保存；在这里读才和游戏判定用的是同一批按键、同一个时间
         var keys = Try("scrController.ProcessKeyInputs", () => Prefix(ProcessKeyInputsTarget(), nameof(ReplayHooks.ProcessKeyInputsPrefix)));
@@ -82,7 +86,8 @@ internal static class ReplayPatches
         // scrController.ResetCustomLevel：换倍速重开时要重建砖块，不然砖块按 pitch 换算的时间还是旧倍速的，打击声对不上（见 ReplayApi.Restart）。
         // 回放自己的重开已经按需重建；这个补丁管回放结束后的重开：回放把这一局换成了别的倍速、因跳转失败退出时，玩家自己按键重开走的是不重建的路。
         // 非补不可：那条路在游戏里，回放不经手。只在下一局倍速和这一局不同时把 remakeFloors 改成 true（游戏自己换倍速时就是这样），不碰判定；
-        // 没装上时只有「回放跳转失败退出后玩家接着打」这一种情况打击声会错位
+        // 练习模式下回放没能自己重开就结束时（跳转超时、出错），在这里把练习速度换回回放前的（游戏换练习速度也是直接写 currentSpeedTrial 再重建）。
+        // 没装上时只有「回放跳转失败退出后玩家接着打」这一种情况打击声会错位，练习模式下还会停在回放的倍速，直到下一次看回放
         Try("scrController.ResetCustomLevel", () => Prefix(ResetCustomLevelTarget(), nameof(ReplayHooks.ResetCustomLevelPrefix)));
 
         // scrCamera.UpdateCustomFrameRateScreen：关卡开了自定义帧率时，游戏按那个帧率把摄像机的图拷到显示的面片上，画面比摄像机慢。
@@ -106,11 +111,16 @@ internal static class ReplayPatches
         Main.Mod.Logger.Log($"回放：补丁{(ForceReady ? "已全部装上" : PlayReady ? "倍速相关的没装上，回放只能原速" : RecordReady ? "只装上录制部分，重演关闭" : "没装全，回放关闭")}");
     }
 
+    /// <summary>撤掉已经装上的回放补丁（关掉 Mod、或装到一半出错时）。没有装过（Harmony 加载不了）时什么都不做，也不碰 Harmony 的类型。</summary>
     public static void Remove()
     {
-        _harmony?.UnpatchAll(HarmonyId);
+        RecordReady = PlayReady = ForceReady = OfficialReady = false; // 先关：撤补丁本身出错时回放也已经关了
+        var harmony = _harmony;
         _harmony = null;
-        RecordReady = PlayReady = ForceReady = OfficialReady = false;
+        if (harmony != null)
+        {
+            UnpatchAll(harmony);
+        }
     }
 
     private static bool Try(string what, Action patch)
@@ -120,23 +130,38 @@ internal static class ReplayPatches
             patch();
             return true;
         }
-        catch (Exception ex) when (ex is TypeLoadException or MissingMemberException or HarmonyException or ArgumentException or NullReferenceException)
+        // 接住全部异常：Harmony 2.3 在补丁的参数名对不上（Parameter "x" not found in method）、__result 类型不符时抛的是普通 Exception
+        // （生成替换方法时抛，只有改写机器码那一步才包成 HarmonyException），按名字找目标不唯一时是 AmbiguousMatchException。
+        // 原来只接几种具体类型，其余一路抛到 Main.OnToggle，UMM 把整个 Mod 判为没启用。这里记日志、只关用到这个补丁的部分
+        catch (Exception ex)
         {
-            Main.Mod.Logger.Warning($"回放：补丁 {what} 装不上（{ex.GetType().Name}：{ex.Message}），回放关闭，其他功能照常");
+            Main.Mod.Logger.Warning($"回放：补丁 {what} 装不上（{ex.GetType().Name}：{ex.Message}），用到它的部分关闭（见下面的汇总），其他功能照常");
             return false;
         }
     }
 
+    // 下面几个用到 Harmony 的类型（Harmony、HarmonyMethod），不内联：Harmony 加载不了时只在调用处抛
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static object NewHarmony() => new Harmony(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void UnpatchAll(object harmony) => ((Harmony)harmony).UnpatchAll(HarmonyId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Prefix(MethodBase target, string hook) =>
-        _harmony!.Patch(target, prefix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(hook, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, prefix: Hook(hook));
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Postfix(MethodBase target, string hook) =>
-        _harmony!.Patch(target, postfix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(hook, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, postfix: Hook(hook));
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void PrefixPostfix(MethodBase target, string prefix, string postfix) =>
-        _harmony!.Patch(target,
-            prefix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(prefix, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)),
-            postfix: new HarmonyMethod(typeof(ReplayHooks).GetMethod(postfix, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)));
+        ((Harmony)_harmony!).Patch(target, prefix: Hook(prefix), postfix: Hook(postfix));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static HarmonyMethod Hook(string name) =>
+        new(typeof(ReplayHooks).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
 
     // 找目标方法：游戏类型只写在不内联的方法里，缺了只在这里抛
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -196,20 +221,86 @@ internal static class ReplayPatches
     private static MethodBase Need(MethodBase? method, string name) => method ?? throw new MissingMethodException(name);
 }
 
-/// <summary>补丁的处理方法。参数名要和游戏方法的参数名一样（Harmony 按名字传）。出错只记日志、不往游戏里抛。</summary>
+/// <summary>
+/// 补丁的处理方法。参数名要和游戏方法的参数名一样（Harmony 按名字传）。出错只记日志、不往游戏里抛。
+/// 打歌时每帧、每次判定都会走到这里：不录制、不回放时直接返回；要做事时用不捕获变量的 static lambda（编译器缓存成一个委托）加参数，
+/// 判定名按枚举值缓存（2026-12-14 验收：原来每帧分配闭包和委托，每次判定还有一次 HitMargin.ToString()，不录制时也一样）。
+/// </summary>
 internal static class ReplayHooks
 {
-    internal static void ProcessKeyInputsPrefix(long eventTick) => Guard(() => ReplayRecorder.OnKeyInputs(eventTick));
+    internal static void ProcessKeyInputsPrefix(long eventTick)
+    {
+        if (ReplayRecorder.IsRecording) // 游戏每帧至少调一次
+        {
+            Guard(static tick => ReplayRecorder.OnKeyInputs(tick), eventTick);
+        }
+    }
 
-    internal static void SwitchChosenPrefix(scrPlanet __instance, long? hitTick) => Guard(() => ReplayRecorder.BeginHit(__instance, hitTick));
+    internal static void SwitchChosenPrefix(scrPlanet __instance, long? hitTick)
+    {
+        if (ReplayRecorder.IsRecording)
+        {
+            Guard(static hit => ReplayRecorder.BeginHit(hit.Planet, hit.Tick), (Planet: __instance, Tick: hitTick));
+        }
+    }
 
-    internal static void SwitchChosenPostfix(scrPlanet __result) => Guard(() => ReplayRecorder.EndHit(__result));
+    internal static void SwitchChosenPostfix(scrPlanet __result)
+    {
+        if (ReplayRecorder.HitPending || ReplayPlayer.ForcedMargin != null) // 前置里开了一次判定（录制中）或钉了判定（回放中）才要收尾
+        {
+            Guard(static planet => ReplayRecorder.EndHit(planet), __result);
+        }
+    }
 
-    internal static void AddHitPostfix(HitMargin hit) => Guard(() => ReplayRecorder.OnMargin(hit.ToString()));
+    internal static void AddHitPostfix(HitMargin hit)
+    {
+        if (ReplayRecorder.WantsMargin)
+        {
+            Guard(static margin => ReplayRecorder.OnMargin(MarginName(margin)), hit);
+        }
+    }
 
-    internal static void OnPlayerDiedPostfix(bool overload, bool multipress) => Guard(() => ReplayRecorder.OnDied(overload, multipress));
+    internal static void OnPlayerDiedPostfix(bool overload, bool multipress) =>
+        Guard(static died => ReplayRecorder.OnDied(died.Overload, died.Multipress), (Overload: overload, Multipress: multipress));
 
-    internal static void UpdateInputPrefix() => Guard(ReplayPlayer.Inject);
+    internal static void UpdateInputPrefix()
+    {
+        if (ReplayPlayer.Active || ReplayPlayer.ExitGuard) // 不在回放、也不在退出回放后挡按键的那一会儿时不用管
+        {
+            Guard(ReplayPlayer.Inject);
+        }
+    }
+
+    /// <summary>判定种类的名字（录进回放、和录制的比），按枚举值缓存；认不出的值（游戏以后加的）现取。</summary>
+    private static string MarginName(HitMargin margin)
+    {
+        var names = _marginNames ??= MarginNames();
+        var index = (int)margin;
+        return index >= 0 && index < names.Length && names[index] is { } name ? name : margin.ToString();
+    }
+
+    private static string[]? _marginNames;
+
+    private static string[] MarginNames()
+    {
+        var values = (HitMargin[])Enum.GetValues(typeof(HitMargin));
+        var size = 0;
+        foreach (var value in values)
+        {
+            size = Math.Max(size, (int)value + 1);
+        }
+
+        var names = new string[Math.Min(size, 256)]; // 游戏的判定是从 0 连着排的十几个值
+        foreach (var value in values)
+        {
+            if ((int)value >= 0 && (int)value < names.Length)
+            {
+                names[(int)value] = value.ToString();
+            }
+        }
+
+        return names;
+    }
 
     /// <summary>返回 false 时不执行游戏原来的 Show。</summary>
     internal static bool PauseMenuShowPrefix() => !ReplayPlayer.SuppressPauseMenu;
@@ -227,7 +318,7 @@ internal static class ReplayHooks
         {
             if (Enum.TryParse<HitMargin>(forced, out var margin))
             {
-                ReplayPlayer.NoteForced(__result.ToString() != forced);
+                ReplayPlayer.NoteForced(MarginName(__result) != forced);
                 __result = margin;
             }
         }
@@ -251,16 +342,12 @@ internal static class ReplayHooks
         }
     }
 
-    /// <summary>回放重开期间（擦黑、等开始）旧的一局不判死。</summary>
-    internal static bool DiePrefix() => !ReplayPlayer.Busy;
+    /// <summary>回放重开期间（擦黑、等开始）、原地退出回放后的重开完成之前，旧的一局不判死。</summary>
+    internal static bool DiePrefix() => !ReplayPlayer.HoldsDeath;
 
     /// <summary>回放中镜头事件只快进自己开的动画（见 <see cref="CameraScrub"/>）；出错时照游戏原样快进。</summary>
-    internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t)
-    {
-        var original = true;
-        Guard(() => original = CameraScrub.Run(__instance, t));
-        return original;
-    }
+    internal static bool CameraScrubPrefix(ffxCameraPlus __instance, float t) =>
+        !ReplayPlayer.Active || Guard(static scrub => CameraScrub.Run(scrub.Fx, scrub.T), (Fx: __instance, T: t), true); // 不在回放里照游戏原样
 
     /// <summary>游戏按自定义帧率拷图之后，记下这时的摄像机（标记按它换算）。</summary>
     internal static void CustomFramePostfix(scrCamera __instance)
@@ -271,9 +358,17 @@ internal static class ReplayHooks
         }
     }
 
-    /// <summary>下一局换了倍速时重建砖块（游戏自己换倍速时就这样重开）。</summary>
+    /// <summary>
+    /// 下一局换了倍速时重建砖块（游戏自己换倍速时就这样重开）。练习模式下回放结束后的第一次重开，先把练习速度换回回放前的
+    /// （见 ReplayPlayer.TakePracticeSpeed），变了同样重建。
+    /// </summary>
     internal static void ResetCustomLevelPrefix(ref bool remakeFloors)
     {
+        if (ReplayPlayer.TakePracticeSpeed() is float practice && ReplayApi.SetPracticeSpeed(practice))
+        {
+            remakeFloors = true;
+        }
+
         if (!remakeFloors && ReplayApi.SpeedChanges())
         {
             remakeFloors = true;
@@ -283,19 +378,22 @@ internal static class ReplayHooks
     /// <summary>回放中跳过原方法（官方关卡的尝试次数）。</summary>
     internal static bool SkipDuringReplayPrefix() => !ReplayPlayer.Active;
 
-    /// <summary>回放中官方关卡不存、不删、不读「继续」进度。</summary>
+    /// <summary>回放中（含原地退出后的重开完成之前）官方关卡不存、不删、不读「继续」进度。</summary>
     internal static void SaveProgressConditionsPostfix(ref bool __result)
     {
-        if (ReplayPlayer.Active)
+        if (ReplayPlayer.GuardsGame)
         {
             __result = false;
         }
     }
 
-    /// <summary>回放中不写成绩（自制关卡 SaveCustom、官方关卡 Save 共用）：跳过原方法，结果是「没有新纪录」（游戏据此不放掌声、不显示新纪录）。</summary>
+    /// <summary>
+    /// 回放中（含原地退出后的重开完成之前）不写成绩（自制关卡 SaveCustom、官方关卡 Save 共用）：跳过原方法，结果是「没有新纪录」
+    /// （游戏据此不放掌声、不显示新纪录）。
+    /// </summary>
     internal static bool SaveCustomPrefix(ref scrMistakesManager.EndLevelInfo __result)
     {
-        if (!ReplayPlayer.Active)
+        if (!ReplayPlayer.GuardsGame)
         {
             return true;
         }
@@ -309,6 +407,8 @@ internal static class ReplayHooks
 
     private static bool _reported;
 
+    // 下面几个 Guard 接住一切异常：补丁里的意外错误不能让游戏的方法跟着出错，只记一次日志（Failed），之后静默。
+    // 传参数而不是捕获变量的写法让调用处不分配（见类的说明）
     private static void Guard(Action action)
     {
         try
@@ -317,12 +417,42 @@ internal static class ReplayHooks
         }
         catch (Exception ex)
         {
-            // 补丁里的意外错误不能让游戏的方法跟着出错：只记一次日志，之后静默
-            if (!_reported)
-            {
-                _reported = true;
-                Main.Mod.Logger.Error($"回放：补丁处理出错（之后不再记录）：{ex}");
-            }
+            Failed(ex);
+        }
+    }
+
+    private static void Guard<T>(Action<T> action, T arg)
+    {
+        try
+        {
+            action(arg);
+        }
+        catch (Exception ex)
+        {
+            Failed(ex);
+        }
+    }
+
+    /// <summary>出错时返回 fallback。</summary>
+    private static TResult Guard<T, TResult>(Func<T, TResult> func, T arg, TResult fallback)
+    {
+        try
+        {
+            return func(arg);
+        }
+        catch (Exception ex)
+        {
+            Failed(ex);
+            return fallback;
+        }
+    }
+
+    private static void Failed(Exception ex)
+    {
+        if (!_reported)
+        {
+            _reported = true;
+            Main.Mod.Logger.Error($"回放：补丁处理出错（之后不再记录）：{ex}");
         }
     }
 }

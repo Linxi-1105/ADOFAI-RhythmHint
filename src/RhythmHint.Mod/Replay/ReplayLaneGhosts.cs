@@ -100,9 +100,10 @@ internal static class ReplayLaneGhosts
             var missed = _actual[i].Missed;
             var y = hitY - (float)(dt * speed);
             var shown = 0f;
-            foreach (var kv in note.Lanes)
+            var laneCount = f.LanesOf(i, out var noteLanes, out var noteHolds); // 按下标读，不遍历 SortedDictionary（每帧都走，2026-12-14 验收）
+            for (var k = 0; k < laneCount; k++)
             {
-                var laneFade = GhostFade(i, dt, kv.Key);
+                var laneFade = GhostFade(i, dt, noteLanes[k]);
                 if (laneFade <= 0)
                 {
                     continue;
@@ -111,7 +112,7 @@ internal static class ReplayLaneGhosts
                 shown = Mathf.Max(shown, laneFade);
                 var line = missed ? MissColor.WithAlpha(0.85f * laneFade) : GhostLine.WithAlpha(GhostLine.a * laneFade);
                 var fill = missed ? MissColor.WithAlpha(0.14f * laneFade) : GhostFill.WithAlpha(GhostFill.a * laneFade);
-                Shape(l, s, kv.Key, y, kv.Value * speed, line, fill, 1.5f * l.Scale);
+                Shape(l, s, noteLanes[k], y, noteHolds[k] * speed, line, fill, 1.5f * l.Scale);
             }
 
             var fade = shown;
@@ -123,9 +124,9 @@ internal static class ReplayLaneGhosts
             if (missed)
             {
                 var lane = 0;
-                foreach (var key in note.Lanes.Keys)
+                for (var k = 0; k < laneCount; k++)
                 {
-                    lane = Math.Max(lane, key);
+                    lane = Math.Max(lane, noteLanes[k]);
                 }
 
                 var size = Mathf.RoundToInt(12 * l.Scale);
@@ -159,10 +160,12 @@ internal static class ReplayLaneGhosts
             }
 
             var gy = hitY - (float)(ghost * speed);
-            foreach (var kv in note.Lanes)
+            var laneCount = f.LanesOf(i, out var noteLanes, out _); // 按下标读，不遍历 SortedDictionary
+            for (var k = 0; k < laneCount; k++)
             {
-                var judgment = Lanes.TryGetValue(LaneKey(i, kv.Key), out var lane) ? lane.Judgment : a.Worst;
-                var dt = TimeTo(f, i, kv.Key);
+                var key = noteLanes[k];
+                var judgment = Lanes.TryGetValue(LaneKey(i, key), out var lane) ? lane.Judgment : a.Worst;
+                var dt = TimeTo(f, i, key);
                 if (JudgmentRules.Severity(judgment) < 1 || dt < -0.15 || dt > lookAhead)
                 {
                     continue;
@@ -171,9 +174,9 @@ internal static class ReplayLaneGhosts
                 var color = GameJudgments.Color(judgment);
                 var y = hitY - (float)(dt * speed);
                 var width = (JudgmentRules.Severity(judgment) >= 2 ? 3f : 2f) * l.Scale;
-                var cx = l.LaneCenter(kv.Key);
+                var cx = l.LaneCenter(key);
                 Painter.Rect(new Rect(cx - (1 * l.Scale), Mathf.Min(y, gy), 2 * l.Scale, Mathf.Abs(gy - y)), color.WithAlpha(0.7f));
-                Shape(l, s, kv.Key, y, 0, color, Color.clear, width);
+                Shape(l, s, key, y, 0, color, Color.clear, width);
             }
         }
     }

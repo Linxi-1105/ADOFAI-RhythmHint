@@ -32,6 +32,18 @@ internal static class ReplayApi
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Paused() => scrController.instance.paused;
 
+    /// <summary>现在的关卡控制器（scrController.instance），只用来比是不是同一个：场景整个重载时换成新的。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static object? Controller() => scrController.instance;
+
+    /// <summary>游戏正在擦黑（scrUIController.isWipingToBlack）：重开关卡时先擦黑，黑了马上重置关卡。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool Wiping()
+    {
+        var ui = scrUIController.instance;
+        return ui != null && ui.isWipingToBlack;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool AsyncInputActive() => AsyncInputManager.isActive && Persistence.GetChosenAsynchronousInput();
 
@@ -57,6 +69,56 @@ internal static class ReplayApi
     {
         var editor = scnEditor.instance;
         return editor != null && editor.initialized && !editor.isLoading && editor.floors != null && editor.floors.Count > 1;
+    }
+
+    /// <summary>
+    /// 关卡编辑器里玩家选中的那块砖：试玩中是开始试玩前选中的（scnEditor.selectedFloorCached，scnEditor.Play 记下，回到编辑时游戏选中它），
+    /// 编辑中是现在单选的那一块。不在编辑器里、编辑中没有单选一块砖（多选、选的是装饰、什么都没选）时 null。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int? EditorSelection()
+    {
+        var editor = ADOBase.isLevelEditor ? scnEditor.instance : null;
+        if (editor == null)
+        {
+            return null;
+        }
+
+        if (editor.playMode)
+        {
+            return editor.selectedFloorCached;
+        }
+
+        var selected = editor.selectedFloors;
+        return selected != null && selected.Count == 1 && selected[0] != null ? selected[0].seqID : null;
+    }
+
+    /// <summary>
+    /// 把编辑器里选中的砖还原成 floor（回放开始前的，见 <see cref="EditorSelection"/>）：回放在编辑器里重开时要选中起点那块砖再试玩，
+    /// 游戏记下的「开始试玩前选中的砖」就成了回放的起点。还在试玩中时改回它（回到编辑时游戏选中它，同 Esc）；
+    /// 已经回到编辑（试玩中按了 Esc）时直接选中它，同玩家点那块砖（不动镜头）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void RestoreEditorSelection(int floor)
+    {
+        var editor = ADOBase.isLevelEditor ? scnEditor.instance : null;
+        var floors = editor != null ? editor.floors : null;
+        if (editor == null || floors == null || floors.Count == 0)
+        {
+            return;
+        }
+
+        floor = Math.Max(0, Math.Min(floor, floors.Count - 1));
+        if (editor.playMode)
+        {
+            editor.selectedFloorCached = floor;
+            return;
+        }
+
+        if (floors[floor] != null && !(editor.selectedFloors.Count == 1 && editor.selectedFloors[0] == floors[floor]))
+        {
+            editor.SelectFloor(floors[floor], cameraJump: false);
+        }
     }
 
     /// <summary>编辑器里回到编辑（同试玩中按 Esc，scnEditor.SwitchToEditMode）；不在试玩时什么都不做。</summary>
@@ -481,6 +543,9 @@ internal static class ReplayApi
     /// （暂停菜单里「重新开始」走的路）。
     /// 倍速和这一局不同时重建砖块（返回 true）：不重建的话游戏只换歌曲 pitch，砖块按 pitch 换算的时间（entryTimePitchAdj）还是旧倍速的，
     /// 打击声、倒计时、星球转动都按它排（2026-12-09 用户：回放切换倍率后打击声音对不上）。游戏自己换倍速（速度挑战下一轮、暂停菜单重开）也重建。
+    /// 练习模式下游戏重开时不拿 nextSpeedRun 换倍速（ResetCustomLevel 里只在不是练习模式时 currentSpeedTrial = nextSpeedRun），
+    /// 照游戏自己换练习速度的做法直接写 currentSpeedTrial、速度变了就重建砖块（scrController.SetPracticeMode、PracticeTimeline.SetPositions）。
+    /// 原来只写 nextSpeedRun，练习模式里回放的倍速按钮无效，控制栏写的倍速和实际不符（2026-12-14 验收）。
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Restart(int floor, float speed, bool rebuild = false)
@@ -492,7 +557,8 @@ internal static class ReplayApi
 
         GCS.checkpointNum = floor;
         GCS.nextSpeedRun = speed;
-        var remake = rebuild || SpeedChanges();
+        var practiceChanged = SetPracticeSpeed(speed); // 先写：rebuild 为真时也要换练习速度
+        var remake = rebuild || practiceChanged || SpeedChanges();
         var controller = scrController.instance;
         controller.StartCoroutine(controller.ResetCustomLevel(remake));
         return remake;
@@ -616,9 +682,30 @@ internal static class ReplayApi
             async != null && async.isActive, keyboard != null && keyboard.isActive, AsyncInputManager.keyMask.Count);
     }
 
-    /// <summary>下一局的倍速和这一局不同（重开时游戏会换歌曲 pitch，砖块时间要跟着重算）。只看关卡里的重开，练习模式游戏不换倍速。</summary>
+    /// <summary>下一局的倍速和这一局不同（重开时游戏会换歌曲 pitch，砖块时间要跟着重算）。只看关卡里的重开，练习模式游戏不换倍速（见 <see cref="SetPracticeSpeed"/>）。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SpeedChanges() => ADOBase.isScnGame && !GCS.practiceMode && Math.Abs(GCS.nextSpeedRun - GCS.currentSpeedTrial) > 1e-3f;
+
+    /// <summary>
+    /// 练习模式（GCS.practiceMode）下把这一关的速度设成 speed：游戏的练习速度就是 currentSpeedTrial（练习时间轴上的百分比，
+    /// 歌曲 pitch、判定窗口都按它算），由游戏直接写、再重建砖块重开（scrController.SetPracticeMode、PracticeTimeline.SetPositions）。
+    /// 返回速度变了没有（变了要重建砖块）；不在练习模式时什么都不做。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SetPracticeSpeed(float speed)
+    {
+        if (!ADOBase.isScnGame || !GCS.practiceMode || Math.Abs(GCS.currentSpeedTrial - speed) <= 1e-3f)
+        {
+            return false;
+        }
+
+        GCS.currentSpeedTrial = speed;
+        return true;
+    }
+
+    /// <summary>在练习模式里（回放结束时用：练习速度要另外还原，见 ReplayPlayer.Stop）。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool PracticeMode() => ADOBase.isScnGame && GCS.practiceMode;
 
     /// <summary>
     /// 砖块按 pitch 换算的时间和现在歌曲 pitch 的最大偏差（毫秒）。打击声、倒计时、星球转动按它排，应为 0；
@@ -710,8 +797,10 @@ internal static class ReplayApi
         var level = ADOBase.customLevel;
         var data = level.levelData;
         var path = level.levelPath ?? string.Empty;
+        // 关卡标识（LevelData.Hash）由作者、曲师、曲名算出，三样都没填时游戏每取一次都往日志写一条错误、返回 null：这时直接当作没有
+        var hash = string.IsNullOrEmpty(data.author) && string.IsNullOrEmpty(data.artist) && string.IsNullOrEmpty(data.song) ? string.Empty : data.Hash ?? string.Empty;
         // 曲名、曲师都没填时用歌曲文件名（见 LevelTitle，2026-12-14 用户：编辑器里做到一半的关卡回放没有名字）
-        return (path, data.Hash ?? string.Empty, Core.ReplayRecording.JoinTitle(data.artist, Core.LevelTitle.SongOrFiles(data.song, data.artist, data.songFilename, path)));
+        return (path, hash, Core.ReplayRecording.JoinTitle(data.artist, Core.LevelTitle.SongOrFiles(data.song, data.artist, data.songFilename, path)));
     }
 
     /// <summary>一局结束时：歌曲时间、这一关几块砖、游戏算的准确率（0–1）、最后一块砖的时间（进度条总长）。</summary>
