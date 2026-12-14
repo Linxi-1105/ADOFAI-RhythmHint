@@ -34,6 +34,12 @@ internal sealed partial class EditorLayer
     /// </summary>
     private void Hero(LibEntry entry, Rect r, float since, bool live)
     {
+        if (live && _libCardFor != entry.Path)
+        {
+            _libCard = null; // 换了关卡：上一关点过的卡片作废
+            _libCardFor = entry.Path;
+        }
+
         float B(float delay, float duration = 0.55f) => live ? Build(since, delay, duration) : 1;
 
         var size = Mathf.Min(340, r.width * 0.32f, r.height * 0.36f);
@@ -326,10 +332,12 @@ internal sealed partial class EditorLayer
 
         Stroke(r, Color.Lerp(With(Color.white, 0.07f + (0.05f * hover)), new Color(0.49f, 0.94f, 0.71f, 0.75f), lit), 1 + (0.5f * lit), 20);
 
-        var author = file.File.Author.Length > 0 ? CustomFingering.PlainText(file.File.Author) : Lang.T("未署名");
+        // 作者去掉标签和空白后可能是空的（全是空白、或整个被尖括号包住，如 <Rain>）：那时写「未署名」（2026-12-14 主会话审查：原来取首字越界，编辑器被关掉）
+        var plainAuthor = CleanAuthor(file.File.Author);
+        var author = plainAuthor.Length > 0 ? plainAuthor : Lang.T("未署名");
         var avatar = new Vector2(r.x + 20 + 17, r.y + 18 + 17);
         Circle(avatar, 17, AvatarColor(author));
-        Label(new Rect(avatar.x - 17, avatar.y - 17, 34, 34), author.Substring(0, 1).ToUpperInvariant(), 14, new Color(0.04f, 0.04f, 0.04f), Face.Body, true,
+        Label(new Rect(avatar.x - 17, avatar.y - 17, 34, 34), System.Globalization.StringInfo.GetNextTextElement(author).ToUpperInvariant(), 14, new Color(0.04f, 0.04f, 0.04f), Face.Body, true,
             TextAnchor.MiddleCenter);
         var keys = file.File.Keys + "K";
         var kw = Measure(keys, 12, Face.Mono, true).x + 14;
@@ -463,7 +471,9 @@ internal sealed partial class EditorLayer
                 StartEdit(entry);
             }
 
-            var note = entry.Current ? Lang.T("编辑当前关卡，无需重新载入。") : Lang.T("将在游戏中载入此关卡，载入完成后进入编辑。");
+            var note = entry.Current ? Lang.T("编辑当前关卡，无需重新载入。")
+                : ADOBase.isLevelEditor ? Lang.T("关卡编辑器中只能编辑当前关卡。")
+                : Lang.T("将在游戏中载入此关卡，载入完成后进入编辑。");
             Label(new Rect(cta.xMax + 26, r.y, 250, r.height), note, 13, Text3, wrap: true);
 
             // 次要操作：靠右排；同示意页 .ghost，平时只有图标和字，悬停时出浅底、字变亮

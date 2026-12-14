@@ -26,6 +26,9 @@ internal sealed partial class EditorLayer
     private string _saveName = string.Empty;
     private string _saveError = string.Empty;
 
+    /// <summary>手序作者存进文件前的样子：去掉富文本标签和两头的空白（抽屉、保存对话框里填的都按它存）。</summary>
+    private static string CleanAuthor(string author) => CustomFingering.PlainText(author).Trim();
+
     /// <summary>保存（保存按钮、Ctrl S）：先弹对话框填作者和说明。</summary>
     private void Save(EditSession s)
     {
@@ -50,7 +53,7 @@ internal sealed partial class EditorLayer
     {
         var tab = s.Tab;
         var doc = tab.Doc;
-        var author = _saveAuthor.Trim();
+        var author = CleanAuthor(_saveAuthor);
         if (author != doc.Author || _saveComment != doc.Comment)
         {
             doc.Author = author;
@@ -72,7 +75,7 @@ internal sealed partial class EditorLayer
     /// <summary>按作者框里现在的名字算将保存成的文件名（作者变了才重算）。</summary>
     private void RefreshSaveName(EditSession s)
     {
-        var author = _saveAuthor.Trim();
+        var author = CleanAuthor(_saveAuthor);
         if (author == _saveNameFor)
         {
             return;

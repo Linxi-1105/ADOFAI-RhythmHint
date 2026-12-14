@@ -508,6 +508,7 @@ internal sealed partial class EditorLayer
     private void SaveNow(EditSession s)
     {
         var tab = s.Tab;
+        tab.Doc.Author = CleanAuthor(tab.Doc.Author); // 抽屉里直接填的作者也去掉标签和空白
         try
         {
             var name = EditSaver.Save(tab.Doc, tab.History, FingeringSource.Folder, DateTimeOffset.Now);

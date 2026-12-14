@@ -38,6 +38,7 @@ internal sealed partial class EditorLayer
     private (int Tab, string Query, int Levels, int Recent, string Current, string Folders) _entriesKey = (-1, string.Empty, 0, 0, string.Empty, string.Empty);
     private List<string> _folderTabs = new();   // 常用文件夹（分页 2 起）
     private string _folderTabsFor = "\0";
+    private string _libCardFor = string.Empty; // _libCard 是哪一关的卡片（换了选中的关卡就作废，见 Hero）
     private string? _libCard;        // 选中的手序卡片：文件名；空串是新建；null 是游戏会用的那份
     private float _filesAt = float.NegativeInfinity; // 上次按歌分组手序文件的时间（列目录要读盘，两秒最多一次）
     private Dictionary<string, List<FingeringCandidate>> _filesBySong = new();
@@ -869,7 +870,14 @@ internal sealed partial class EditorLayer
 
     private void StartEdit(LibEntry entry)
     {
-        var prefer = _libCard; // 没点卡片：用游戏这一关会用的那份
+        // 没点卡片：用游戏这一关会用的那份。点过的卡片必须是这一关的（2026-12-14 主会话审查：搜索把选中换成 B 以后，
+        // 仍用 A 的卡片打开 B，保存时把 A 的手序覆盖）
+        var prefer = _libCardFor == entry.Path ? _libCard : null;
+        if (prefer is { Length: > 0 } && !CardsFor(entry).Exists(f => f.Name == prefer))
+        {
+            prefer = null;
+        }
+
         _flySource = _heroCover;
         if (entry.Current && Main.Overlay?.Current.Snapshot is { } snapshot && GameReader.TryGetLevel(out var level, out _))
         {
@@ -880,6 +888,13 @@ internal sealed partial class EditorLayer
         if (ReplayPlayer.Active)
         {
             Toast(Lang.T("请先退出回放。"), false);
+            return;
+        }
+
+        // 游戏的关卡编辑器里只能编辑本关：换关卡会换场景，关卡编辑器里没保存的改动全丢（2026-12-14 主会话审查）
+        if (ADOBase.isLevelEditor)
+        {
+            Toast(Lang.T("在关卡编辑器中只能编辑当前关卡。如需编辑其他关卡，请先保存并退出关卡编辑器。"), false);
             return;
         }
 

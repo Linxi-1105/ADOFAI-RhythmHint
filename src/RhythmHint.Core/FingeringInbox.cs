@@ -130,8 +130,10 @@ public static class FingeringInbox
         {
             var candidate = Numbered(name, k);
             var path = Path.Combine(folder, candidate);
-            if (!File.Exists(path) || (usedFile.Length > 0 && string.Equals(candidate, usedFile, StringComparison.OrdinalIgnoreCase))
-                || Overwritable(path, mine))
+            // 游戏这一关正用着的那份：同一关就直接覆盖（不看作者）；另一首谱的不覆盖（2026-12-14 主会话审查：曲库选过 A 的卡片再换到 B 编辑，
+            // B 的 UsedFile 成了 A.json，保存时把 A 的手序整份覆盖）
+            var used = usedFile.Length > 0 && string.Equals(candidate, usedFile, StringComparison.OrdinalIgnoreCase);
+            if (!File.Exists(path) || Overwritable(path, mine, sameAuthor: !used))
             {
                 return candidate;
             }
@@ -166,8 +168,8 @@ public static class FingeringInbox
         }
     }
 
-    /// <summary>已有的 <paramref name="path"/> 能不能被 <paramref name="mine"/> 覆盖：同一关（谱面指纹有重合、键数一样）、同一位作者。</summary>
-    private static bool Overwritable(string path, (HashSet<string> Charts, int Keys, string Author) mine)
+    /// <summary>已有的 <paramref name="path"/> 能不能被 <paramref name="mine"/> 覆盖：同一关（谱面指纹有重合、键数一样）、同一位作者（正用着的那份不看作者）。</summary>
+    private static bool Overwritable(string path, (HashSet<string> Charts, int Keys, string Author) mine, bool sameAuthor = true)
     {
         if (mine.Charts.Count == 0 || new FileInfo(path).Length > CustomFingering.MaxFileBytes)
         {
@@ -175,7 +177,7 @@ public static class FingeringInbox
         }
 
         var other = LevelOf(File.ReadAllText(path, Encoding.UTF8));
-        return other.Keys == mine.Keys && other.Charts.Overlaps(mine.Charts) && other.Author == mine.Author;
+        return other.Keys == mine.Keys && other.Charts.Overlaps(mine.Charts) && (!sameAuthor || other.Author == mine.Author);
     }
 
     private static string? Normalize(string? path)

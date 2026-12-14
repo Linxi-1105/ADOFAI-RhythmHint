@@ -858,5 +858,7 @@
   "谱师 {0}": "Charter {0}",
   "文件夹 {0}": "Folder {0}",
   "停止试听": "Stop preview",
-  "试听": "Preview"
+  "试听": "Preview",
+  "在关卡编辑器中只能编辑当前关卡。如需编辑其他关卡，请先保存并退出关卡编辑器。": "In the level editor, only the current level can be edited. To edit another level, save and exit the level editor first.",
+  "关卡编辑器中只能编辑当前关卡。": "Only the current level can be edited in the level editor."
 }

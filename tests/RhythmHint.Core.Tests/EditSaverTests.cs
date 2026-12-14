@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using RhythmHint.Core;
 using Xunit;
@@ -86,6 +87,17 @@ public sealed class EditSaverTests : IDisposable
         Put("Artist - Song.json", By("felix "));
         var doc = Doc();
         Assert.Equal("Artist - Song.json", EditSaver.Save(doc, new EditHistory(doc), _folder, Now));
+    }
+
+    [Fact]
+    public void AFileOfAnotherChartIsNotOverwrittenEvenWhenItWasOpenedAsTheUsedFile()
+    {
+        // 复现（2026-12-14 主会话审查）：曲库选过 A 的手序卡片、再换到 B 开始编辑，B 的文档 UsedFile 是 A.json，保存时把 A 的手序整份覆盖
+        var other = Fingering(hits: Hits.Select(h => h with { Time = (h.Time * 2) + 1 }).ToArray()); // 另一首谱：时间不同，谱面指纹也不同
+        Put("Artist - Song.json", other);
+        var doc = EditDocument.FromFingering(Fingering(), usedFile: "Artist - Song.json", sessionId: "8-abc");
+        Assert.Equal("Artist - Song (2).json", EditSaver.Save(doc, new EditHistory(doc), _folder, Now));
+        Assert.Equal(other.Charts, CustomFingering.Parse(File.ReadAllText(Path.Combine(_folder, "Artist - Song.json"))).Charts);
     }
 
     [Fact]

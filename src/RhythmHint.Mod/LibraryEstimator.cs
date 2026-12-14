@@ -15,7 +15,7 @@ namespace RhythmHint;
 /// </summary>
 internal sealed class LibraryEstimator
 {
-    private readonly ConcurrentQueue<(string Path, LevelStats? Stats)> _results = new();
+    private readonly ConcurrentQueue<(string Path, LevelStats? Stats, string? Error)> _results = new();
     private Thread? _thread;
     private volatile bool _cancel;
 
@@ -67,6 +67,10 @@ internal sealed class LibraryEstimator
             else
             {
                 Failed++;
+                if (r.Error != null)
+                {
+                    Main.Mod.Logger.Warning($"曲库：估算 {r.Path} 出错，已跳过：{r.Error}");
+                }
             }
         }
 
@@ -87,11 +91,20 @@ internal sealed class LibraryEstimator
                 return;
             }
 
-            _results.Enqueue((path, Estimate(path)));
+            // 每一首都接住全部异常：一张怪谱出错只算这一首失败，接着算下一首（原来只接住读文件和解析的异常，
+            // 别的异常会让线程直接结束、进度条一直卡着；2026-12-14 主会话审查）。日志交给主线程写。
+            try
+            {
+                _results.Enqueue((path, Estimate(path), null));
+            }
+            catch (Exception ex)
+            {
+                _results.Enqueue((path, null, $"{ex.GetType().Name}: {ex.Message}"));
+            }
         }
     }
 
-    /// <summary>估算一首：读不出来（文件坏、没有要按的砖）为 null。只接住读文件和解析的异常，其余照常抛（算法出错要看得见）。</summary>
+    /// <summary>估算一首：读不出来（文件坏、没有要按的砖）为 null；读文件和解析以外的异常往外抛，由 <see cref="Work"/> 记成失败并交给主线程写日志。</summary>
     private static LevelStats? Estimate(string path)
     {
         try
