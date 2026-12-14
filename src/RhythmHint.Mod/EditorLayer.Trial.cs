@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using RhythmHint.Core;
+using UnityEngine;
+using static RhythmHint.WindowSkin;
+
+namespace RhythmHint;
+
+/// <summary>从此处试玩时提示面板暂时改用的音符：哪一关（谱面指纹）、编辑器里还没保存的音符、几键。</summary>
+internal sealed record TrialNotes(string Chart, List<PlannedNote> Notes, int Keys);
+
+/// <summary>
+/// 从此处试玩（示意页 v2 第 4 页）：编辑器收起，提示面板改用编辑器里还没保存的手序，游戏从选中音符前两秒左右的砖重开
+/// （同回放跳转：ReplayApi.Restart，从检查点开始）。游戏画面不加东西，只在顶上放一条细胶囊说明在试玩。
+/// 按 Esc（游戏暂停）就回到编辑；失误或打完时在屏幕下方出一张卡：在第几块失误、返回编辑（选中那个音符）或再试一次。
+/// </summary>
+internal sealed partial class EditorLayer
+{
+    /// <summary>试玩从选中的音符往前多少秒开始（留出准备的时间）。</summary>
+    private const double TrialLeadIn = 2.0;
+
+    private TrialState? _trial;
+
+    private sealed class TrialState
+    {
+        public TrialState(int floor, string chart, int keys)
+        {
+            Floor = floor;
+            Chart = chart;
+            Keys = keys;
+        }
+
+        /// <summary>从哪块砖开始（检查点）。</summary>
+        public int Floor { get; }
+
+        public string Chart { get; }
+
+        public int Keys { get; }
+
+        public float StartedAt { get; set; } = Time.unscaledTime;
+
+        /// <summary>失误或打完了，结果卡片在等玩家选。</summary>
+        public bool Ended { get; set; }
+
+        public bool Won { get; set; }
+
+        /// <summary>在哪块砖失误。</summary>
+        public int FailFloor { get; set; } = -1;
+    }
+
+    /// <summary>结果卡片在等玩家选：游戏的输入要挡住（不然按任意键游戏自己就重开了）。</summary>
+    private bool TrialBlocking => _trial is { Ended: true };
+
+    /// <summary>编辑器收着、在试玩：画顶上的胶囊和结果卡片。</summary>
+    private bool TrialHudShown => _trial != null && !_visible;
+
+    private void StartTrial(EditSession s)
+    {
+        if (!GameReader.TryGetLevel(out var level, out _) || OutsideLevel())
+        {
+            Toast(Lang.T("请先进入本关再试玩。"), false);
+            return;
+        }
+
+        if (CustomFingering.ChartPrint(GameReader.ReadHits(level)) != s.Chart)
+        {
+            Toast(Lang.T("游戏当前不在本关，无法试玩。"), false);
+            return;
+        }
+
+        if (ReplayPlayer.Active)
+        {
+            Toast(Lang.T("请先退出回放。"), false);
+            return;
+        }
+
+        var notes = s.Doc.Notes;
+        var tab = s.Tab;
+        var focus = tab.Selected.Count > 0 ? notes[tab.Selected.Min] : notes.Count > 0 ? notes[Mathf.Clamp(s.FirstAtOrAfter(s.ViewTime), 0, notes.Count - 1)] : null;
+        if (focus == null)
+        {
+            return;
+        }
+
+        var floor = StartFloor(s.Doc.Hits, focus.First);
+        Main.Overlay!.Trial = new TrialNotes(s.Chart, s.Doc.ToFingering(DateTimeOffset.Now).Notes, s.Doc.Keys);
+        _session?.WriteDrafts(force: true);
+        Close();
+        _trial = new TrialState(floor, s.Chart, s.Doc.Keys);
+        ReplayApi.EnsureUnpaused();
+        ReplayApi.Restart(floor, 1f);
+        Main.Mod.Logger.Log($"手序编辑器：从第 {floor} 块试玩（{s.Doc.Keys} 键，未保存的修改 {s.Doc.Stats().Changed} 处）");
+    }
+
+    /// <summary>从第 first 个按键往前约两秒的那块砖开始；那块是特殊砖（自由区、中旋、长按）时再往前找。</summary>
+    private static int StartFloor(IReadOnlyList<TileHit> hits, int first)
+    {
+        if (hits.Count == 0)
+        {
+            return 0;
+        }
+
+        first = Mathf.Clamp(first, 0, hits.Count - 1);
+        var from = hits[first].Time - TrialLeadIn;
+        var j = first;
+        while (j > 0 && hits[j - 1].Time >= from)
+        {
+            j--;
+        }
+
+        var floor = Math.Max(0, hits[j].TileIndex - 1);
+        while (floor > 0 && !ReplayApi.CanRestartAt(floor))
+        {
+            floor--;
+        }
+
+        return floor;
+    }
+
+    /// <summary>每帧看试玩的情况：离开了关卡就结束；按了暂停就回编辑；失误、打完了出结果卡片，Esc 回编辑、R 再试一次。</summary>
+    private void TickTrial()
+    {
+        if (_trial == null)
+        {
+            return;
+        }
+
+        if (!GameReader.TryGetLevel(out var level, out _) || OutsideLevel())
+        {
+            EndTrial(returnToEditor: false);
+            return;
+        }
+
+        if (!_trial.Ended)
+        {
+            var settled = Time.unscaledTime - _trial.StartedAt > 1;
+            if (settled && level.Failed)
+            {
+                _trial.Ended = true;
+                _trial.FailFloor = ReplayApi.CurrentFloor();
+            }
+            else if (settled && level.Won)
+            {
+                _trial.Ended = true;
+                _trial.Won = true;
+            }
+            else if (settled && level.Controller.paused)
+            {
+                EndTrial(returnToEditor: true); // 玩家按了 Esc（游戏暂停了）：回编辑
+            }
+
+            return;
+        }
+
+        if (Pressed(KeyCode.Escape))
+        {
+            EndTrial(returnToEditor: true);
+        }
+        else if (Pressed(KeyCode.R))
+        {
+            RetryTrial();
+        }
+    }
+
+    private void RetryTrial()
+    {
+        if (_trial == null)
+        {
+            return;
+        }
+
+        var floor = _trial.Floor;
+        _trial = new TrialState(floor, _trial.Chart, _trial.Keys);
+        ReplayApi.EnsureUnpaused();
+        ReplayApi.Restart(floor, 1f);
+    }
+
+    /// <summary>结束试玩：提示面板换回平常的手序；要回编辑时打开编辑器、选中失误的那个音符。</summary>
+    private void EndTrial(bool returnToEditor)
+    {
+        var trial = _trial;
+        _trial = null;
+        if (Main.Overlay != null)
+        {
+            Main.Overlay.Trial = null;
+        }
+
+        if (!returnToEditor || trial == null || _session == null || _session.Chart != trial.Chart)
+        {
+            return;
+        }
+
+        if (GameReader.TryGetLevel(out var level, out _) && level.State == States.PlayerControl && !level.Controller.paused)
+        {
+            ReplayApi.TogglePause();
+        }
+
+        _visible = true;
+        _page = Page.Edit;
+        Motion.Set("ed:open", 0);
+        if (trial.FailFloor >= 0)
+        {
+            var notes = _session.Doc.Notes;
+            var at = notes.Count - 1;
+            for (var i = 0; i < notes.Count; i++)
+            {
+                if (notes[i].LastTile >= trial.FailFloor)
+                {
+                    at = i;
+                    break;
+                }
+            }
+
+            if (at >= 0)
+            {
+                _session.Tab.Select(at);
+                _viewTarget = double.NaN;
+                _session.ViewTime = Math.Max(0, notes[at].HintTime - (_fieldSpan.Above * 0.25));
+                Toast(Lang.T("在第 {0} 块失误，已选中对应的音符。", trial.FailFloor), false);
+            }
+        }
+    }
+
+    /// <summary>试玩中顶上的细胶囊和结束后的结果卡片（编辑器收着时画，不盖住游戏画面）。</summary>
+    private void TrialHud()
+    {
+        var trial = _trial;
+        if (trial == null)
+        {
+            return;
+        }
+
+        _ui.BeginFrame();
+        _ui.Interactive = trial.Ended;
+        _ui.Clip = new Rect(0, 0, _width, _height);
+        _ui.Scope = "ed:trial:";
+        Alpha = 1;
+
+        // 顶上的胶囊：试玩中、从哪开始、用的是没保存的手序、Esc 返回编辑
+        var parts = new[] { Lang.T("试玩中"), Lang.T("自第 {0} 块开始", trial.Floor), Lang.T("使用未保存的手序") };
+        var back = Lang.T("返回编辑");
+        var w = 40 + Measure(parts[0], 13, Face.Body, true).x + Measure(parts[1], 13).x + Measure(parts[2], 13).x + 40 + Measure(back, 13).x + 90;
+        var cap = new Rect((_width - w) / 2, 22, w, 38);
+        Fill(cap, new Color(0.06f, 0.065f, 0.075f, 0.88f), 19);
+        Stroke(cap, With(Color.white, 0.08f), 1, 19);
+        var x = cap.x + 18;
+        Circle(new Vector2(x + 4, cap.center.y), 4, Ok);
+        x += 16;
+        Label(new Rect(x, cap.y, 200, cap.height), parts[0], 13, Ok, bold: true);
+        x += Measure(parts[0], 13, Face.Body, true).x + 16;
+        Label(new Rect(x, cap.y, 300, cap.height), parts[1], 13, Text2);
+        x += Measure(parts[1], 13).x + 16;
+        Label(new Rect(x, cap.y, 300, cap.height), parts[2], 13, Gold);
+        x += Measure(parts[2], 13).x + 18;
+        KeyHint(new Rect(x, cap.y + 9, 36, 20), "Esc", Text3);
+        Label(new Rect(x + 44, cap.y, 200, cap.height), back, 13, Text2);
+
+        if (!trial.Ended)
+        {
+            return;
+        }
+
+        // 结果卡片
+        const float cw = 640;
+        const float ch = 280;
+        var card = new Rect((_width - cw) / 2, _height - ch - 70, cw, ch);
+        Shadow(card, 30, 0.7f, 12);
+        Fill(card, new Color(0.065f, 0.07f, 0.082f, 0.96f), 24);
+        Stroke(card, With(Color.white, 0.08f), 1, 24);
+        string title;
+        string body;
+        if (trial.Won)
+        {
+            title = Lang.T("试玩完成");
+            body = Lang.T("已从第 {0} 块完成至结尾。", trial.Floor);
+        }
+        else
+        {
+            title = Lang.T("于第 {0} 块失误", trial.FailFloor);
+            body = Lang.T("返回编辑后，画面定位到第 {0} 块，并选中对应的音符。", trial.FailFloor);
+        }
+
+        Label(new Rect(card.x, card.y + 34, cw, 52), title, 40, trial.Won ? Ok : Text, Face.Display, anchor: TextAnchor.MiddleCenter);
+        Label(new Rect(card.x, card.y + 96, cw, 22), body, 14, Text2, anchor: TextAnchor.MiddleCenter);
+
+        // 进度：从哪开始、在哪失误
+        var bar = new Rect(card.x + 48, card.y + 140, cw - 96, 4);
+        Fill(bar, With(Color.white, 0.08f), 2);
+        var total = Math.Max(1, (_session?.Doc.Hits.Count > 0 ? _session.Doc.Hits[_session.Doc.Hits.Count - 1].TileIndex : trial.Floor + 1));
+        var x0 = bar.x + (bar.width * Mathf.Clamp01(trial.Floor / (float)total));
+        var x1 = trial.Won ? bar.xMax : bar.x + (bar.width * Mathf.Clamp01(trial.FailFloor / (float)total));
+        Gradient(new Rect(x0, bar.y, Mathf.Max(2, x1 - x0), bar.height), Ok, trial.Won ? Ok : Danger, 2);
+        Fill(new Rect(x0 - 1, bar.y - 6, 2, 16), Ok);
+        if (!trial.Won)
+        {
+            Fill(new Rect(x1 - 1, bar.y - 6, 2, 16), Danger);
+        }
+
+        Label(new Rect(bar.x, bar.y + 12, 200, 18), Lang.T("开始于第 {0} 块", trial.Floor), 12, Text3);
+        if (!trial.Won)
+        {
+            Label(new Rect(bar.xMax - 200, bar.y + 12, 200, 18), Lang.T("失误于第 {0} 块", trial.FailFloor), 12, Text3, anchor: TextAnchor.MiddleRight);
+        }
+
+        var edit = Lang.T("返回编辑");
+        var again = Lang.T("再次试玩");
+        var ew = Ui.ButtonWidth(edit, "edit", true) + 60;
+        var aw = Ui.ButtonWidth(again, "refresh", true) + 40;
+        var bx = card.center.x - ((ew + aw + 14) / 2);
+        _ui.Hue = Ok;
+        if (_ui.Button("tedit", new Rect(bx, card.yMax - 78, ew, 50), edit, "edit", ButtonKind.Primary, true))
+        {
+            EndTrial(returnToEditor: true);
+        }
+
+        _ui.Hue = Accent;
+        KeyHint(new Rect(bx + ew - 50, card.yMax - 63, 40, 20), "Esc", Ink);
+        if (_ui.Button("tagain", new Rect(bx + ew + 14, card.yMax - 78, aw, 50), again, "refresh", ButtonKind.Normal, true))
+        {
+            RetryTrial();
+        }
+
+        KeyHint(new Rect(bx + ew + 14 + aw - 32, card.yMax - 63, 22, 20), "R", Text3);
+    }
+}

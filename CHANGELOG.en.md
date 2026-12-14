@@ -4,6 +4,10 @@
 
 What changed in each version, newest first.
 
+## Unreleased
+
+- New in-game fingering editor (in development): in a level, press F9 (or F8 → Custom fingering → Edit this level's fingering) to edit the level's fingering right in the game, no browser needed. Outside a level, F9 opens the library with recently edited levels and all custom levels (local and Workshop), a large cover and this level's fingering cards; pick a song to start. The editor centers on the note field: select notes and press a lane key to move single notes, click key caps to pick keys for chords, or drag a key to another lane. Comparison columns (both accent levels and other fingerings for the same level) light up only where they differ, and can be applied to the selection or the whole song. Undo/redo, review, mirror, shift and revert all have shortcuts. Space plays the level's music with hit sounds at 1×, 0.75× or 0.5×. Press T to test play from the selected note with the unsaved fingering; after a miss, one key brings you back with that note selected. Saving writes straight into the fingering folder and the game switches over at once; changes are kept in Documents\RhythmHint\EditorProgress and come back the next time you open the level. Change the editor shortcut under F8 → Custom fingering; the browser editor is still available there via Edit in browser
+
 ## 2.0.0 · 2026-12-14
 
 - Automatic key selection now defaults to 6K from P20 and 8K from U3. Only the previous default pair (G1 and U6) is migrated. Custom thresholds and manual choices are preserved.

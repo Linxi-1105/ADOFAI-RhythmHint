@@ -16,7 +16,7 @@ internal static class EmbeddedImage
     public static Texture2D? Load(string name, bool mipmaps = true)
     {
         using var stream = typeof(EmbeddedImage).Assembly.GetManifestResourceStream(name);
-        if (stream == null || LoadImageMethod == null)
+        if (stream == null)
         {
             return null;
         }
@@ -34,13 +34,25 @@ internal static class EmbeddedImage
             read += n;
         }
 
+        return FromBytes(bytes, mipmaps);
+    }
+
+    /// <summary>把一张 PNG / JPG 的内容解成贴图（手序编辑器曲库的关卡试听图）；解不开为 null。只能在主线程用。</summary>
+    /// <param name="readable">留着像素数据（之后要读颜色）；默认读完就扔，省内存。</param>
+    public static Texture2D? FromBytes(byte[] bytes, bool mipmaps = true, bool readable = false)
+    {
+        if (LoadImageMethod == null)
+        {
+            return null;
+        }
+
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, mipmaps)
         {
             filterMode = mipmaps ? FilterMode.Trilinear : FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp,
             hideFlags = HideFlags.HideAndDontSave,
         };
-        if (LoadImageMethod.Invoke(null, new object[] { texture, bytes, true }) is true)
+        if (LoadImageMethod.Invoke(null, new object[] { texture, bytes, !readable }) is true)
         {
             return texture;
         }

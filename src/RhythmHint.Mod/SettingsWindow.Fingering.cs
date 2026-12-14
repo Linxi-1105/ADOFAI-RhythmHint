@@ -248,10 +248,20 @@ internal sealed partial class SettingsWindow
             overlay.OpenFingeringFolder();
         }
 
+        // 网页版编辑器（2.0.0 及以前的做法）仍可从这里打开：游戏内编辑器是默认入口
+        var web = Lang.T("在浏览器中编辑");
+        var ww = Ui.ButtonWidth(web, "external");
+        if (_ui.Button("web", new Rect(x + fw + 8, by, ww, 36), web, "external", ButtonKind.Ghost))
+        {
+            overlay.OpenWebEditor();
+        }
+
         if (Application.platform == RuntimePlatform.WindowsPlayer)
         {
             var shortcut = Lang.T("创建桌面快捷方式");
-            if (_ui.Button("shortcut", new Rect(x + fw + 8, by, Ui.ButtonWidth(shortcut, "shortcut"), 36), shortcut, "shortcut"))
+            var sx = x + fw + 8 + ww + 8;
+            var sw = Ui.ButtonWidth(shortcut, "shortcut");
+            if (sx + sw <= textX + textW && _ui.Button("shortcut", new Rect(sx, by, sw, 36), shortcut, "shortcut", ButtonKind.Ghost))
             {
                 overlay.CreateEditorShortcut();
             }
@@ -269,7 +279,77 @@ internal sealed partial class SettingsWindow
         _ui.Mark("edit", r);
         _ui.Gap(6);
         _ui.Feedback(overlay.Feedback, Overlay.EditorArea);
+        EditorHotkeyRow(Main.Settings);
         _ui.EndCard();
+    }
+
+    private readonly KeyRecorder _editorKeyRecorder = new();
+    private bool _recordingEditorKey;
+    private string _editorRefused = string.Empty;
+    private float _editorRefusedUntil;
+
+    private bool RecordingEditorKey => _recordingEditorKey && Visible && GameInputBlock.Ready;
+
+    /// <summary>
+    /// 打开游戏内手序编辑器的快捷键（默认 F9）：点键帽后直接按新键；按键框的键、设置窗口和观看回放的快捷键不能用。
+    /// 录键用不了（补丁没装上）时从几个常用的里选。同观看回放的快捷键那一行。
+    /// </summary>
+    private void EditorHotkeyRow(Settings s)
+    {
+        var taken = Array.ConvertAll(KeyLayout.Modes, k => KeyBindings.Split(s.KeyLabelsFor(k), k)).SelectMany(k => k)
+            .Append(s.SettingsHotkey).Append(s.ReplayHotkey.Trim()).ToArray();
+        if (RecordingEditorKey && _editorKeyRecorder.Poll() is { } pressed)
+        {
+            if (pressed == KeyRecorder.Cancel)
+            {
+                _recordingEditorKey = false;
+            }
+            else if (Array.Exists(taken, k => KeyBindings.Same(k, pressed)))
+            {
+                _editorRefused = pressed;
+                _editorRefusedUntil = Time.unscaledTime + 3f;
+            }
+            else
+            {
+                s.EditorHotkey = pressed;
+                _recordingEditorKey = false;
+            }
+        }
+
+        var shown = KeyBindings.Display(s.EditorHotkey.Trim());
+        var capW = Mathf.Max(72, Measure(shown, 18, Face.Mono, true).x + 32);
+        var sub = Time.unscaledTime < _editorRefusedUntil ? Lang.T("{0} 已被占用，无法用作打开手序编辑器的快捷键。", KeyBindings.Display(_editorRefused))
+            : RecordingEditorKey ? Lang.T("请按下新的快捷键，Esc 取消。")
+            : Lang.T("在关卡中按下时编辑本关，在关卡外按下时打开曲库。");
+        var r = _ui.Row("keyboard", Lang.T("打开手序编辑器的快捷键"), sub, capW, 48, id: "editorhotkey");
+        if (_ui.Keycap("editorCap", r, shown, _recordingEditorKey ? KeyState.Selected : KeyState.Normal, 18) && GameInputBlock.Ready)
+        {
+            _recordingEditorKey = !_recordingEditorKey;
+            _editorKeyRecorder.Arm();
+        }
+
+        if (GameInputBlock.Ready)
+        {
+            return;
+        }
+
+        var row = _ui.Take(46);
+        var x = row.x + Ui.Pad;
+        foreach (var preset in new[] { "F9", "F6", "F10", "F11" })
+        {
+            var w = Mathf.Max(52, Measure(preset, 14, Face.Mono, true).x + 22);
+            var blocked = Array.Exists(taken, k => KeyBindings.Same(k, preset));
+            var state = KeyBindings.Same(preset, s.EditorHotkey.Trim()) ? KeyState.Selected : blocked ? KeyState.Blocked : KeyState.Normal;
+            if (_ui.Keycap("editor" + preset, new Rect(x, row.y + 2, w, 38), preset, state))
+            {
+                s.EditorHotkey = preset;
+                _recordingEditorKey = false;
+            }
+
+            x += w + 8;
+        }
+
+        _ui.Gap(6);
     }
 
     /// <summary>本关用的是哪份手序 + 开关；分不清是哪份、或者玩家选过时列出候选（选择按谱面指纹记住）。</summary>

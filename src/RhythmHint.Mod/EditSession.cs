@@ -1,0 +1,424 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using RhythmHint.Core;
+using UnityEngine;
+
+namespace RhythmHint;
+
+/// <summary>编辑一种键数：文档、撤销记录、套上的进度（可放弃）、选中的音符和检查器里点选的键。</summary>
+internal sealed class EditTab
+{
+    public EditTab(EditDocument doc)
+    {
+        Doc = doc;
+        History = new EditHistory(doc);
+    }
+
+    public EditDocument Doc { get; }
+
+    public EditHistory History { get; }
+
+    /// <summary>打开时自动套上的进度（顶上提示里可以放弃）；放弃或之后保存了为 null。</summary>
+    public DraftRestore? Restored { get; set; }
+
+    /// <summary>选中的音符（按时间排）。</summary>
+    public SortedSet<int> Selected { get; } = new();
+
+    /// <summary>Shift 连选的起点。</summary>
+    public int Anchor { get; set; } = -1;
+
+    /// <summary>检查器里给多押点选的键（点够了才改）。</summary>
+    public List<int> Pick { get; } = new();
+
+    /// <summary>上次写进度以后又改过（作者、说明、文件名也算），过一会儿写一次。</summary>
+    public bool DraftPending { get; set; }
+
+    /// <summary>上次改动的时间（不缩放），进度在停手一会儿后再写。</summary>
+    public float ChangedAt { get; set; }
+
+    /// <summary>每个对照和这一份不同的音符数（按撤销记录的步编号缓存，改了才重算）。</summary>
+    public Dictionary<string, int> RefDiffs { get; } = new(StringComparer.Ordinal);
+
+    public int RefDiffStep { get; set; } = -1;
+
+    /// <summary>单选的那一个；没选或多选时 null。</summary>
+    public EditNote? Single => Selected.Count == 1 ? Doc.Notes[Selected.Min] : null;
+
+    public List<EditNote> SelectedNotes() => Selected.Select(id => Doc.Notes[id]).ToList();
+
+    public void Select(int id, bool extend = false)
+    {
+        Pick.Clear();
+        if (!extend || Anchor < 0)
+        {
+            Selected.Clear();
+            Selected.Add(id);
+            Anchor = id;
+            return;
+        }
+
+        Selected.Clear();
+        for (var i = Math.Min(Anchor, id); i <= Math.Max(Anchor, id); i++)
+        {
+            Selected.Add(i);
+        }
+    }
+
+    public void Toggle(int id)
+    {
+        Pick.Clear();
+        if (!Selected.Remove(id))
+        {
+            Selected.Add(id);
+            Anchor = id;
+        }
+    }
+
+    public void SelectRange(double from, double to, bool add)
+    {
+        Pick.Clear();
+        if (!add)
+        {
+            Selected.Clear();
+        }
+
+        foreach (var n in Doc.Notes)
+        {
+            if (n.HintTime >= from && n.HintTime <= to)
+            {
+                Selected.Add(n.Id);
+            }
+        }
+
+        Anchor = Selected.Count > 0 ? Selected.Min : -1;
+    }
+
+    public void ClearSelection()
+    {
+        Selected.Clear();
+        Pick.Clear();
+        Anchor = -1;
+    }
+
+    /// <summary>每个对照和这一份不一样的音符有多少（对照里没有这个音符的不算）。</summary>
+    public int RefDiff(string name)
+    {
+        if (RefDiffStep != History.Current)
+        {
+            RefDiffs.Clear();
+            RefDiffStep = History.Current;
+        }
+
+        if (!RefDiffs.TryGetValue(name, out var count))
+        {
+            count = 0;
+            foreach (var n in Doc.Notes)
+            {
+                var r = Doc.ReferenceLanes(n, name);
+                if (r != null && !SameLanes(r, n.Lanes))
+                {
+                    count++;
+                }
+            }
+
+            RefDiffs[name] = count;
+        }
+
+        return count;
+    }
+
+    public static bool SameLanes(IReadOnlyList<LanePress> a, IReadOnlyList<LanePress> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (a[i].Lane != b[i].Lane)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+/// <summary>
+/// 游戏内手序编辑器正在编辑的这一关：每种键数一份（切换键数时才建，建一份要排一遍参考、对一遍手序文件），
+/// 这一关的砖块、节拍线、音乐偏移，以及进度存档放在哪。从 Overlay 的快照建（和网页版编辑器拿到的数据一样，见 EditorLauncher.Keyed）。
+/// </summary>
+internal sealed class EditSession
+{
+    private readonly Dictionary<int, EditTab> _tabs = new();
+    private readonly LevelPlans _plans;
+    private readonly FingeringSource _source;
+    private readonly IReadOnlyList<FingeringCandidate> _files;
+
+    private EditSession(LevelSnapshot snapshot, LevelPlans plans, FingeringSource source, string? preferFile, string levelPath, double musicOffset)
+    {
+        Snapshot = snapshot;
+        _plans = plans;
+        _source = source;
+        _files = source.EditorFiles();
+        PreferFile = preferFile;
+        LevelPath = levelPath;
+        MusicOffset = musicOffset;
+        Chart = CustomFingering.ChartPrint(snapshot.Hits);
+        End = snapshot.Hits.Count > 0 ? snapshot.Hits[snapshot.Hits.Count - 1].Time : 0;
+    }
+
+    public LevelSnapshot Snapshot { get; }
+
+    /// <summary>谱面指纹：重新打开同一关时接着用这一份（撤销记录都在）。</summary>
+    public string Chart { get; }
+
+    /// <summary>关卡文件（官方关卡是编号）；最近编辑记它。</summary>
+    public string LevelPath { get; }
+
+    /// <summary>音乐文件里的位置 = 谱面时间 + 这个数（EditorLauncher.MusicOffset）。</summary>
+    public double MusicOffset { get; }
+
+    /// <summary>最后一块砖的时间。</summary>
+    public double End { get; }
+
+    /// <summary>从曲库选了某一份手序打开（空串是新建、从自动排键开始）；null 是游戏这一关在用的那份。</summary>
+    public string? PreferFile { get; }
+
+    public EditTab Tab { get; private set; } = null!;
+
+    public EditDocument Doc => Tab.Doc;
+
+    public EditHistory History => Tab.History;
+
+    public IEnumerable<EditTab> Tabs => _tabs.Values;
+
+    /// <summary>判定线对着的时间（谱面时间，秒）。</summary>
+    public double ViewTime { get; set; }
+
+    /// <summary>每秒多少像素（缩放）。</summary>
+    public float PixelsPerSecond { get; set; } = 360;
+
+    /// <summary>不显示的对照列（名字）。</summary>
+    public HashSet<string> HiddenRefs { get; } = new(StringComparer.Ordinal);
+
+    private float[]? _density;
+
+    /// <summary>全曲分成几段、每段音符多少（最多的一段为 1），概览条画疏密用。音符的时间不会变，算一次。</summary>
+    public float[] Density(int buckets)
+    {
+        if (_density != null && _density.Length == buckets)
+        {
+            return _density;
+        }
+
+        var notes = Doc.Notes;
+        var start = Math.Min(0, notes.Count > 0 ? notes[0].HintTime - 1 : 0);
+        var length = Math.Max(1, End + 1 - start);
+        var counts = new float[buckets];
+        foreach (var n in notes)
+        {
+            counts[Math.Min(buckets - 1, Math.Max(0, (int)((n.HintTime - start) / length * buckets)))]++;
+        }
+
+        var most = counts.Length > 0 ? counts.Max() : 0;
+        for (var i = 0; i < counts.Length && most > 0; i++)
+        {
+            counts[i] /= most;
+        }
+
+        _density = counts;
+        return counts;
+    }
+
+    private int[]? _measures;
+
+    /// <summary>每条节拍线属于第几小节（从 1 数），音符区左边写小节号用。</summary>
+    public int[] MeasureNumbers => _measures ??= Measures(Snapshot.Beats);
+
+    private static int[] Measures(IReadOnlyList<BeatLine> beats)
+    {
+        var result = new int[beats.Count];
+        var measure = 0;
+        for (var i = 0; i < beats.Count; i++)
+        {
+            if (beats[i].IsMeasure || i == 0)
+            {
+                measure++;
+            }
+
+            result[i] = measure;
+        }
+
+        return result;
+    }
+
+    /// <summary>进度存档的文件夹：文档\RhythmHint\EditorProgress（找不到文档文件夹时放在 Mod 目录下）。</summary>
+    public static string ProgressFolder
+    {
+        get
+        {
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return string.IsNullOrEmpty(documents)
+                ? Path.Combine(Main.Mod.Path, "EditorProgress")
+                : Path.Combine(documents, "RhythmHint", "EditorProgress");
+        }
+    }
+
+    /// <summary>最近编辑的列表文件（和进度放在一起）。</summary>
+    public static string RecentFile => Path.Combine(ProgressFolder, "recent.json");
+
+    /// <summary>从这一关现在的快照建；没有要按的砖时为 null。</summary>
+    public static EditSession? Build(LevelSnapshot snapshot, LevelState level, FingeringSource source, string? preferFile, string levelPath)
+    {
+        if (snapshot.Hits.Count == 0)
+        {
+            return null;
+        }
+
+        var settings = Main.Settings;
+        var plans = new LevelPlans(snapshot.Hits, settings.ToFingering(levelBeat: snapshot.LevelBeat), GameReader.ReadPath(level, snapshot.Hits));
+        // 建好后由调用方 Switch 到这一关显示的键数（Switch 的返回值里有要不要接上进度）
+        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info));
+    }
+
+    /// <summary>换到 keys 键的那一份（没建过就现建，并按进度存档接上上次没保存的修改）。返回这次要不要问玩家接不接上进度。</summary>
+    public (EditDraft? Ask, DraftRestore? Restored) Switch(int keys)
+    {
+        if (_tabs.TryGetValue(keys, out var tab))
+        {
+            Tab = tab;
+            return (null, null);
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var settings = Main.Settings;
+        var hits = Snapshot.Hits;
+        FingeringResult result;
+        if (PreferFile != null)
+        {
+            result = _source.ChooseWith(hits, _plans.Automatic, settings, keys, PreferFile);
+        }
+        else if (keys == Snapshot.Fingering.Keys)
+        {
+            result = Snapshot.Fingering;
+        }
+        else
+        {
+            result = _source.ChooseFor(hits, _plans.Automatic, settings, keys);
+        }
+
+        var variant = EditorLauncher.Keyed(Snapshot, _source, result, _plans, _files);
+        tab = new EditTab(EditDocument.FromVariant(variant));
+        _tabs[keys] = tab;
+        _tabs[tab.Doc.Keys] = tab; // 选的手序键数和要的不一样时（4K 手序放进 6K 显示），按两个键数都认得这一份
+        Tab = tab;
+        Main.Mod.Logger.Log($"手序编辑器：建好 {keys} 键的文档（{tab.Doc.Notes.Count} 个音符，参考 {tab.Doc.References.Count} 份，{watch.ElapsedMilliseconds} 毫秒）");
+
+        var draft = LoadDraft(tab.Doc.DraftId);
+        switch (EditProgress.Check(tab.Doc, draft))
+        {
+            case DraftVerdict.Restore:
+                tab.Restored = EditProgress.Apply(tab.Doc, tab.History, draft!);
+                return (null, tab.Restored);
+            case DraftVerdict.Ask:
+                return (draft, null);
+            default:
+                return (null, null);
+        }
+    }
+
+    /// <summary>读一份进度；读不了当作没有（坏文件已在 EditProgressStore 里跳过）。</summary>
+    public static EditDraft? LoadDraft(string id)
+    {
+        try
+        {
+            return new EditProgressStore(ProgressFolder).Load(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Main.Mod.Logger.Warning($"手序编辑器：读进度 {id} 失败：{ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把改动写进进度存档（每份改过、停手一会儿的都写；force 时不等）。和打开时一样、也没有要保存的就删掉那一份。
+    /// 写不进去只记日志：进度是怕游戏崩了丢改动，不影响编辑和保存。
+    /// </summary>
+    public void WriteDrafts(bool force)
+    {
+        var now = Time.unscaledTime;
+        foreach (var tab in _tabs.Values)
+        {
+            if (!tab.DraftPending || (!force && now - tab.ChangedAt < 1.5f))
+            {
+                continue;
+            }
+
+            tab.DraftPending = false;
+            try
+            {
+                var store = new EditProgressStore(ProgressFolder);
+                var draft = EditProgress.ToWrite(tab.Doc, tab.History, DateTimeOffset.Now);
+                if (draft == null)
+                {
+                    store.Delete(tab.Doc.DraftId);
+                }
+                else
+                {
+                    store.Save(draft);
+                    store.Prune(tab.Doc.DraftId);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Main.Mod.Logger.Warning($"手序编辑器：写进度失败（{tab.Doc.DraftId}）：{ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>有没有没保存的修改（任何一种键数）。</summary>
+    public bool Dirty => _tabs.Values.Any(t => t.History.Dirty || t.Doc.MetaDirty);
+
+    /// <summary>这一种键数改了文档（键位、作者、说明、文件名）：之后写进度。</summary>
+    public void Touched(EditTab tab)
+    {
+        tab.DraftPending = true;
+        tab.ChangedAt = Time.unscaledTime;
+    }
+
+    /// <summary>对照的显示名：强弱拍两档用中文名，手序文件去掉 .json。</summary>
+    public static string RefName(string key) => key switch
+    {
+        "accentRegular" => Lang.T("强弱拍 中"),
+        "accentHigh" => Lang.T("强弱拍 高"),
+        _ when key.StartsWith("file:", StringComparison.Ordinal) => Path.GetFileNameWithoutExtension(key.Substring(5)),
+        _ => key,
+    };
+
+    /// <summary>第一个时间不早于 time 的音符（二分查找，音符按时间排）；都早于时为音符数。</summary>
+    public int FirstAtOrAfter(double time)
+    {
+        var notes = Doc.Notes;
+        int lo = 0, hi = notes.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (notes[mid].HintTime < time)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return lo;
+    }
+}
