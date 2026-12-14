@@ -525,7 +525,8 @@ internal sealed partial class EditorLayer
         }
     }
 
-    private void Save(EditSession s)
+    /// <summary>真正写进手序文件夹（保存对话框确认以后）。</summary>
+    private void SaveNow(EditSession s)
     {
         var tab = s.Tab;
         try

@@ -134,6 +134,13 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 BrowseKeys();
             }
+            else if (_saving)
+            {
+                if ((Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && _session != null)
+                {
+                    ConfirmSave(_session); // 保存对话框开着：Enter 保存，编辑页的快捷键不读
+                }
+            }
             else if (_page == Page.Edit && _session != null && !_drawer)
             {
                 EditKeys(_session);
@@ -163,7 +170,14 @@ internal sealed partial class EditorLayer : MonoBehaviour
             }
             else if ((Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter)) && !InComment())
             {
-                GUIUtility.keyboardControl = 0; // Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+                if (_saving && _session != null && GUI.GetNameOfFocusedControl() == SaveAuthorField)
+                {
+                    ConfirmSave(_session); // 保存对话框的作者框里按 Enter 直接保存
+                }
+                else
+                {
+                    GUIUtility.keyboardControl = 0; // Enter 离开输入框（输入框不自己放焦点）；说明框里 Enter 是换行
+                }
             }
         }
 
@@ -189,7 +203,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
     }
 
     /// <summary>说明框有焦点：Enter 是换行，不当作离开输入框。</summary>
-    private static bool InComment() => GUI.GetNameOfFocusedControl() == CommentField;
+    private static bool InComment() => GUI.GetNameOfFocusedControl() is CommentField or SaveCommentField;
 
     /// <summary>输入框有焦点（打字时）：快捷键不读。</summary>
     private static bool Typing => GUIUtility.keyboardControl != 0;
@@ -301,6 +315,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
 
         _visible = false;
         _browsing = false;
+        _saving = false;
         _closedAt = Now;
         _blockUntil = Now + CurtainOut + 0.2f;
         _player.Stop();
@@ -318,6 +333,10 @@ internal sealed partial class EditorLayer : MonoBehaviour
         if (_browsing)
         {
             CloseBrowser();
+        }
+        else if (_saving)
+        {
+            CancelSave();
         }
         else if (_refMenu)
         {
@@ -664,7 +683,7 @@ internal sealed partial class EditorLayer : MonoBehaviour
         _ui.BeginFrame();
         Alpha = Presence;
         var whole = new Rect(0, 0, _width, _height);
-        _ui.Interactive = _visible && _modal == null && !_browsing;
+        _ui.Interactive = _visible && _modal == null && !_browsing && !_saving;
         _ui.Clip = whole;
         _ui.Scope = "ed:";
         _ui.Hue = Accent; // 精简动效由 Motion.Reduced 直接读设置
@@ -692,6 +711,12 @@ internal sealed partial class EditorLayer : MonoBehaviour
             {
                 _ui.Interactive = _visible && _modal == null;
                 DrawBrowser(whole);
+            }
+
+            if (_saving && _page == Page.Edit && _session != null)
+            {
+                _ui.Interactive = _visible && _modal == null;
+                DrawSaveDialog(whole, _session);
             }
 
             DrawFlight(_heroCover);
