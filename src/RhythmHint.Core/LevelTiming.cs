@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace RhythmHint.Core;
@@ -10,19 +9,33 @@ namespace RhythmHint.Core;
 /// <summary>不开游戏从关卡文件算出的砖块。</summary>
 /// <param name="Floors">每块砖（含第 0 块起点砖），可直接交给 <see cref="FloorHits.From"/>。</param>
 /// <param name="Crotchet">起始 BPM 下一拍的秒数（60 / settings.bpm），即 FloorHits.From 的 crotchet。</param>
-public sealed record LevelTimes(IReadOnlyList<FloorInfo> Floors, double Crotchet);
+public sealed record LevelTimes(IReadOnlyList<FloorInfo> Floors, double Crotchet)
+{
+    /// <summary>settings.pitch / 100：实际播放比原曲快多少倍（砖块时间不含它）。</summary>
+    public double PlaybackRate { get; init; } = 1;
+
+    /// <summary>每块砖出去的方向（度，右为 0、逆时针为正；999 是中旋），第 k 项是第 k 块砖，共 Floors.Count − 1 项。</summary>
+    public IReadOnlyList<double> Angles { get; init; } = Array.Empty<double>();
+
+    /// <summary>用到了、但这里只是近似的事件（自由移动区），有的话这一关的时间可能和游戏里不同。</summary>
+    public IReadOnlyCollection<string> Approximated { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>
 /// 只读 .adofai 关卡文件的文本，复现游戏载入关卡时算出的砖块数据（scrFloor 的 entryTime、angleLength、speed、
-/// holdLength、auto、midSpin、tapsNeeded），供手序编辑器的曲库在后台线程估算没在游戏里载入过的关卡的难度。
+/// holdLength、auto、midSpin、tapsNeeded）。游戏内曲库估算没载入过的关卡的难度、离线的难度校准和排键对照都用这一份。
 /// 不引用 Unity，可在任意线程调用。
 ///
 /// 依据（反编译的 Assembly-CSharp）：
-/// - 砖块方向：scrLevelMaker.InstantiateFloatFloors（angleData，999 为中旋：出角等于入角，这块砖记 midSpin）；
-///   老关卡（version &lt; 5 或 legacySpriteTiles，LevelData.Decode 的 isOldLevel）走 InstantiateStringFloors，
-///   相对字母按入角加减（FloorHelper.PathIdToRadians）；新关卡的 pathData 先由 FloorHelper.MigratePathData 换成 angleData。
-/// - 事件分到砖上：scnGame.ApplyEventsToFloors 里的 ApplyCoreEventsToFloors（只看事件所在的砖，不看 RepeatEvents）；
-///   自动砖、星球数取自同一方法后半段的逐砖循环（AutoPlayTiles 的 enabled 从这块砖起一直生效）。
+/// - 读文件：LevelData.Decode。有 pathData 时优先用它：老关卡（version &lt; 5 或 legacySpriteTiles，isOldLevel）走
+///   scrLevelMaker.InstantiateStringFloors（见 LevelTiming.Legacy.cs），新关卡先由 FloorHelper.MigratePathData 换成 angleData；
+///   没有 pathData 才读 angleData（RDEditorUtils.DecodeFloatArray：逐项 Convert.ToSingle，null 得 0）。没写 version 按 1。
+///   9–16 版关卡的 Pause、FreeRoam 时长在读文件时迁移一次（LevelData.Decode 后半段，见 LevelTiming.Legacy.cs）。
+/// - 砖块方向：scrLevelMaker.InstantiateFloatFloors（999 为中旋：出角等于入角，这块砖记 midSpin）。
+///   出角公式里的 π / 180、取模用的 π、2π 都是单精度常数换成 double（3.1415927410125732、6.2831854820251465），
+///   这里照抄，掉头砖（转角接近 0 或 2π）的判定才和游戏一致（见 ExitOf）。
+/// - 事件分到砖上：scnGame.ApplyEventsToFloors 里的 ApplyCoreEventsToFloors（只看事件所在的砖，不看 RepeatEvents；"active": false 的不要）；
+///   速度、暂停拍数在游戏里是 float，这里也按 float 算。自动砖取自同一方法后半段的逐砖循环（AutoPlayTiles 的 enabled 从这块砖起一直生效）。
 /// - 时间和转角：scrLevelMaker.CalculateFloorEntryTimes、CalculateSingleFloorAngleLength、CalculateFloorAngleLengths；
 ///   角度工具在 scrMisc（GetAngleMoved、GetTimeBetweenAngles、GetInverseAnglePerBeatMultiplanet）。
 ///
@@ -34,23 +47,26 @@ public sealed record LevelTimes(IReadOnlyList<FloorInfo> Floors, double Crotchet
 /// 只是近似或没做的：
 /// - FreeRoam：只照 ApplyCoreEventsToFloors 加上额外拍数（max(转角拍数, duration − 转角拍数)），自由移动区里的砖不是 listFloors，
 ///   这里和 GameReader 一样不算；转角拍数按载入时的初始状态（顺时针、两颗星球、无长按）算，游戏用的是上一次算出的 angleLength。
-/// - SetSpeed 的 angleOffset（砖中途变速）照游戏算这块砖的平均速度；BPM 为 0 或读不出的变速事件忽略（游戏会得出无穷大）。
+///   用到 FreeRoam 的关卡记进 <see cref="LevelTimes.Approximated"/>。
+/// - SetSpeed 的 BPM 为 0 或读不出时忽略这一组（游戏会得出无穷大）。
 /// - 最后一块砖的转角按事件处理后的状态算（游戏在事件处理之前算一次，第一次载入时都是 180°）；FloorHits 不用它。
-/// - 主线关卡 pathData 里的速度、旋转标记字母（游戏编辑器专用）不认，当作不是砖跳过。
 /// - 游戏 isFake 砖只在编辑器里出现，这里没有。
 /// </summary>
-public static class LevelTiming
+public static partial class LevelTiming
 {
-    private const double Tau = Math.PI * 2;
+    /// <summary>游戏里的单精度 π、2π（MathF.PI 换成 double）；scrMisc 取模、换算时间都用它们。</summary>
+    private const double FloatPi = 3.1415927410125732;
 
-    /// <summary>第 0 块的入角（scrLevelMaker.CalculateFloorAngleLengths）：从左边进来。</summary>
+    private const double FloatTau = 6.2831854820251465;
+
+    /// <summary>建砖时第 0 块的入角（InstantiateFloatFloors、InstantiateStringFloors）。</summary>
+    private const double BuildEntry = 4.71238899230957;
+
+    /// <summary>算时间时第 0 块的入角（scrLevelMaker.CalculateFloorAngleLengths 重设为从左边进来）。</summary>
     private const double StartEntry = 4.71238898038469;
 
-    /// <summary>老关卡 pathData 里算砖的字母（scrLevelMaker.InstantiateStringFloors）；别的字母是修饰，不算砖。</summary>
-    private const string OldTileLetters = "UDLRQEZCthTFGByjHJMN!56789qWVYAxop";
-
-    /// <summary>pathData 绝对方向字母（度，逆时针、右为 0）；同 FloorHelper.TryGetPathInDegrees。</summary>
-    private static readonly Dictionary<char, double> PathDegrees = new()
+    /// <summary>新关卡 pathData 绝对方向字母（度，逆时针、右为 0）；同 FloorHelper.TryGetPathInDegrees。</summary>
+    private static readonly Dictionary<char, float> PathDegrees = new()
     {
         ['R'] = 0,
         ['p'] = 15,
@@ -79,8 +95,8 @@ public static class LevelTiming
         ['!'] = 999,
     };
 
-    /// <summary>新关卡 pathData 相对字母：在上一块的方向上加多少度（FloorHelper.MigratePathData）。</summary>
-    private static readonly Dictionary<char, double> MigrateDeltas = new()
+    /// <summary>新关卡 pathData 相对字母：在上一块的方向上加多少度（FloorHelper.MigratePathData）；别的字母加 0。</summary>
+    private static readonly Dictionary<char, float> MigrateDeltas = new()
     {
         ['5'] = 72,
         ['6'] = -72,
@@ -93,18 +109,10 @@ public static class LevelTiming
         ['y'] = 300,
     };
 
-    /// <summary>老关卡 pathData 相对字母：在入角上加多少弧度（FloorHelper.PathIdToRadians，顺时针为正；老关卡不会反向）。</summary>
-    private static readonly Dictionary<char, double> OldDeltas = new()
+    /// <summary>只是近似的事件（自由移动区），出现时记进 <see cref="LevelTimes.Approximated"/>。</summary>
+    private static readonly HashSet<string> ApproximateEvents = new(StringComparer.Ordinal)
     {
-        ['t'] = Math.PI / 3,
-        ['h'] = 2.094395160675049,
-        ['y'] = -Math.PI / 3,
-        ['j'] = -2.094395160675049,
-        ['5'] = 1.8849555253982544,
-        ['6'] = -1.8849555253982544,
-        ['7'] = 2.243994951248169,
-        ['8'] = -2.243994951248169,
-        ['9'] = 3.665191411972046,
+        "FreeRoam", "FreeRoamTwirl", "FreeRoamRemove", "FreeRoamWarning",
     };
 
     private sealed class Tile
@@ -115,11 +123,14 @@ public static class LevelTiming
         public bool Ccw;
         public int Planets = 2;
         public int Hold = -1;
-        public double ExtraBeats;
-        public double Speed = 1;
+        public float ExtraBeats;
+        public float Speed = 1;
         public bool Auto;
         public int Taps = 1;
     }
+
+    /// <summary>读出的砖块方向：建好的砖、每块砖的方向（度）、迁移用的逐字符方向和事件砖号上限（LevelData.Decode 的 num）。</summary>
+    private sealed record Path(List<Tile> Tiles, List<double> Angles, float[] MigrationAngles);
 
     /// <summary>读一份关卡文件；读不出来（不是合法关卡、没有砖、BPM 不是正数）时返回 null。</summary>
     public static LevelTimes? Read(string levelText)
@@ -135,162 +146,191 @@ public static class LevelTiming
             return null;
         }
 
-        var bpm = Num(settings, "bpm", 0);
-        if (!(bpm > 0) || double.IsInfinity(bpm))
+        var bpm = (float)Num(settings, "bpm", 0);
+        if (!(bpm > 0) || float.IsInfinity(bpm))
         {
             return null;
         }
 
-        var tiles = ReadTiles(levelText, spans, settings);
-        if (tiles == null || tiles.Count < 2)
+        var version = settings["version"] == null ? 1 : (int)Num(settings, "version", 1);
+        var path = ReadPath(levelText, spans, version, settings);
+        if (path == null || path.Tiles.Count < 2)
         {
             return null;
         }
 
-        var events = ReadEvents(levelText, spans, tiles.Count);
+        var events = ReadEvents(levelText, spans, path.MigrationAngles.Length);
         if (events == null)
         {
             return null;
         }
 
-        ApplyEvents(tiles, events, bpm);
-        var countdown = (int)Num(settings, "countdownTicks", 4);
-        return new LevelTimes(Compute(tiles, bpm, countdown), 60 / bpm);
-    }
-
-    /// <summary>每块砖的入角、出角（游戏的弧度：上为 0、顺时针为正）和中旋标记。</summary>
-    private static List<Tile>? ReadTiles(string text, Dictionary<string, (int Start, int Length)> spans, JObject settings)
-    {
-        var degrees = new List<double>();
-        if (spans.TryGetValue("angleData", out var angleSpan))
+        if (version >= 9 && version <= 16)
         {
-            if (Parse(text, angleSpan) is not JArray array)
-            {
-                return null;
-            }
-
-            var previous = 0.0;
-            foreach (var item in array)
-            {
-                previous = Num(item, previous);
-                degrees.Add(previous);
-            }
-
-            return Build(degrees);
+            MigrateLegacyDurations(events, path.MigrationAngles, version);
         }
 
-        if (!spans.TryGetValue("pathData", out var pathSpan) || Parse(text, pathSpan) is not JValue { Type: JTokenType.String } pathToken)
-        {
-            return null;
-        }
-
-        var path = (string)pathToken!;
-        var old = Num(settings, "version", 0) < 5 || Bool(settings["legacySpriteTiles"], false);
-        if (old)
-        {
-            return BuildOld(path);
-        }
-
-        var last = 0.0;
-        foreach (var c in path)
-        {
-            last = PathDegrees.TryGetValue(c, out var absolute) ? absolute
-                : last + (MigrateDeltas.TryGetValue(c, out var delta) ? delta : 0);
-            degrees.Add(last);
-        }
-
-        return Build(degrees);
-    }
-
-    /// <summary>scrLevelMaker.InstantiateFloatFloors：出角 = (90° − 方向)，999 时出角等于入角；下一块入角 = 出角 + 180°。</summary>
-    private static List<Tile> Build(List<double> degrees)
-    {
-        var tiles = new List<Tile>(degrees.Count + 1) { new() { Entry = StartEntry } };
-        foreach (var a in degrees)
-        {
-            var current = tiles[tiles.Count - 1];
-            current.MidSpin = a == 999;
-            current.Exit = current.MidSpin ? current.Entry : (90 - a) * Math.PI / 180;
-            tiles.Add(new Tile { Entry = (current.Exit + Math.PI) % Tau });
-        }
-
-        Close(tiles);
-        return tiles;
-    }
-
-    /// <summary>scrLevelMaker.InstantiateStringFloors：老关卡逐字母取出角，相对字母按入角加减。</summary>
-    private static List<Tile> BuildOld(string path)
-    {
-        var tiles = new List<Tile> { new() { Entry = StartEntry } };
-        foreach (var c in path)
-        {
-            if (OldTileLetters.IndexOf(c) < 0)
-            {
-                continue;
-            }
-
-            var current = tiles[tiles.Count - 1];
-            current.MidSpin = c == '!';
-            current.Exit = current.MidSpin ? current.Entry
-                : PathDegrees.TryGetValue(c, out var absolute) ? (90 - absolute) * Math.PI / 180
-                : Mod(current.Entry + OldDeltas[c], Tau);
-            tiles.Add(new Tile { Entry = (current.Exit + Math.PI) % Tau });
-        }
-
-        Close(tiles);
-        return tiles;
-    }
-
-    /// <summary>最后一块砖的出角是入角 + 180°（两个 InstantiateXxxFloors 的结尾）。</summary>
-    private static void Close(List<Tile> tiles)
-    {
-        var last = tiles[tiles.Count - 1];
-        last.Exit = last.Entry + Math.PI;
-    }
-
-    /// <summary>每块砖上开着的事件（"active": false 的不要，砖号越界的不要），按文件里的顺序。</summary>
-    private static List<JObject>[]? ReadEvents(string text, Dictionary<string, (int Start, int Length)> spans, int count)
-    {
-        var perFloor = new List<JObject>[count];
-        for (var i = 0; i < count; i++)
+        var tiles = path.Tiles;
+        var perFloor = new List<JObject>[tiles.Count];
+        for (var i = 0; i < perFloor.Length; i++)
         {
             perFloor[i] = new List<JObject>();
         }
 
+        var approximated = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var e in events)
+        {
+            var floor = (int)Num(e["floor"], -1);
+            if (Bool(e["active"], true) && floor < tiles.Count)
+            {
+                perFloor[floor].Add(e);
+                if (ApproximateEvents.Contains(Str(e["eventType"])))
+                {
+                    approximated.Add(Str(e["eventType"]));
+                }
+            }
+        }
+
+        ApplyEvents(tiles, perFloor, bpm);
+        var countdown = (int)Num(settings, "countdownTicks", 4);
+        var pitch = Num(settings, "pitch", 100);
+        return new LevelTimes(Compute(tiles, bpm, countdown), 60.0 / bpm)
+        {
+            PlaybackRate = pitch > 0 ? pitch / 100 : 1,
+            Angles = path.Angles,
+            Approximated = approximated,
+        };
+    }
+
+    /// <summary>LevelData.Decode：有 pathData 先用它（老关卡逐字母建砖，新关卡先换成 angleData），否则读 angleData。</summary>
+    private static Path? ReadPath(string text, Dictionary<string, (int Start, int Length)> spans, int version, JObject settings)
+    {
+        if (spans.TryGetValue("pathData", out var pathSpan))
+        {
+            if (Parse(text, pathSpan) is not JValue { Type: JTokenType.String } pathToken)
+            {
+                return null;
+            }
+
+            var pathData = (string)pathToken!;
+            if (version < 5 || Bool(settings["legacySpriteTiles"], false))
+            {
+                return BuildOld(pathData);
+            }
+
+            var migrated = new float[pathData.Length];
+            var last = 0f;
+            for (var i = 0; i < pathData.Length; i++)
+            {
+                var c = pathData[i];
+                last = PathDegrees.TryGetValue(c, out var absolute) ? absolute
+                    : last + (MigrateDeltas.TryGetValue(c, out var delta) ? delta : 0f);
+                migrated[i] = last;
+            }
+
+            return Build(migrated);
+        }
+
+        if (!spans.TryGetValue("angleData", out var angleSpan) || Parse(text, angleSpan) is not JArray array)
+        {
+            return null;
+        }
+
+        var angles = new float[array.Count];
+        for (var i = 0; i < angles.Length; i++)
+        {
+            switch (array[i].Type)
+            {
+                case JTokenType.Integer or JTokenType.Float:
+                    angles[i] = (float)array[i];
+                    break;
+                case JTokenType.Null:
+                    angles[i] = 0f; // Convert.ToSingle(null) 得 0
+                    break;
+                case JTokenType.String when float.TryParse((string)array[i]!, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
+                    angles[i] = parsed;
+                    break;
+                default:
+                    return null; // 游戏的 Convert.ToSingle 会抛异常，关卡载入失败
+            }
+        }
+
+        return Build(angles);
+    }
+
+    /// <summary>scrLevelMaker.InstantiateFloatFloors：出角按单精度算，999 时出角等于入角；下一块入角 = 出角 + π（取模 2π）。</summary>
+    private static Path Build(float[] degrees)
+    {
+        var tiles = new List<Tile>(degrees.Length + 1) { new() { Entry = BuildEntry } };
+        var angles = new List<double>(degrees.Length);
+        foreach (var a in degrees)
+        {
+            var current = tiles[tiles.Count - 1];
+            current.MidSpin = a == 999f;
+            current.Exit = current.MidSpin ? (float)current.Entry : ExitOf(a);
+            tiles.Add(new Tile { Entry = (current.Exit + FloatPi) % FloatTau });
+            angles.Add(a);
+        }
+
+        Close(tiles);
+        return new Path(tiles, angles, degrees);
+    }
+
+    /// <summary>
+    /// 方向（度）换成游戏的出角（弧度，上为 0、顺时针为正）：InstantiateFloatFloors 的 (0f − 方向 + 90f) × (MathF.PI / 180f)。
+    /// 操作数是单精度（方向、π / 180f），乘法按双精度算：游戏跑在 Mono 上，中间结果不截成单精度。
+    /// 依据是真实关卡：方向写成 −900、−1080 这类大角度的掉头砖（TUF 11741 第 106 块、工坊 2965703047 第 4362 块），
+    /// 按单精度乘会差出约 2e-6 弧度、不再算掉头，转角变成 0；按双精度仍是掉头、转满一圈，和谱面的节奏对得上。
+    /// </summary>
+    private static double ExitOf(float degrees) => (90.0 - degrees) * PiOver180;
+
+    /// <summary>MathF.PI / 180f（单精度常数）。</summary>
+    private const double PiOver180 = (float)Math.PI / 180f;
+
+    /// <summary>建完砖：最后一块砖的出角是入角 + π；第 0 块的入角按 CalculateFloorAngleLengths 重设。</summary>
+    private static void Close(List<Tile> tiles)
+    {
+        var last = tiles[tiles.Count - 1];
+        last.Exit = last.Entry + FloatPi;
+        tiles[0].Entry = StartEntry;
+    }
+
+    /// <summary>
+    /// LevelData.Decode：留下砖号在 0 到 limit（含）之间的事件，按文件里的顺序；"active": false 的也留着（9–16 版迁移时照样算），
+    /// 分到砖上时再去掉。没有事件照常算；事件读不出来时返回 null（变速、长按都不知道，算出来的时间不可信）。
+    /// </summary>
+    private static List<JObject>? ReadEvents(string text, Dictionary<string, (int Start, int Length)> spans, int limit)
+    {
+        var result = new List<JObject>();
         if (!spans.TryGetValue("actions", out var actionsSpan))
         {
-            return perFloor; // 没有事件：照常算
+            return result;
         }
 
         if (Parse(text, actionsSpan) is not JArray actions)
         {
-            return null; // 事件读不出来：变速、长按都不知道，算出来的时间不可信
+            return null;
         }
 
         foreach (var item in actions)
         {
-            if (item is not JObject e || !Bool(e["active"], true))
+            var floor = item is JObject ? Num(item["floor"], -1) : -1;
+            if (floor >= 0 && floor <= limit && floor == Math.Floor(floor))
             {
-                continue;
-            }
-
-            var floor = Num(e["floor"], -1);
-            if (floor >= 0 && floor < count && floor == Math.Floor(floor))
-            {
-                perFloor[(int)floor].Add(e);
+                result.Add((JObject)item);
             }
         }
 
-        return perFloor;
+        return result;
     }
 
     /// <summary>
     /// scnGame.ApplyEventsToFloors 的 ApplyCoreEventsToFloors：逐砖处理这块砖上的事件，旋转方向、速度、星球数、自动砖往后一直生效；
-    /// 长按、多押、暂停只管这一块。
+    /// 长按、多押、暂停只管这一块。速度、倍率按 float 算（游戏的 scrFloor.speed、extraBeats 是 float）。
     /// </summary>
-    private static void ApplyEvents(List<Tile> tiles, List<JObject>[] events, double bpm)
+    private static void ApplyEvents(List<Tile> tiles, List<JObject>[] events, float bpm)
     {
-        var multiplier = 1.0; // 相对起始 BPM 的倍率
+        var multiplier = 1f; // 相对起始 BPM 的倍率
         var ccw = false;
         var planets = 2;
         var auto = false;
@@ -312,7 +352,7 @@ public static class LevelTiming
                     case "Pause":
                         if (hasNext && !tile.MidSpin)
                         {
-                            tile.ExtraBeats += Num(e["duration"], 0);
+                            tile.ExtraBeats += (float)Num(e["duration"], 0);
                         }
 
                         break;
@@ -320,8 +360,8 @@ public static class LevelTiming
                         var duration = (int)Num(e["duration"], 0);
                         if (hasNext && duration >= 2)
                         {
-                            var beats = InitialAngle(tile) / Math.PI;
-                            tile.ExtraBeats += Math.Max(beats, duration - beats);
+                            var beats = InitialAngle(tile) / FloatPi;
+                            tile.ExtraBeats += (float)Math.Max(beats, duration - beats);
                         }
 
                         break;
@@ -354,51 +394,51 @@ public static class LevelTiming
     }
 
     /// <summary>
-    /// 一块砖上的 SetSpeed（ApplyCoreEventsToFloors）：按 angleOffset 分组，每组最后一个是 Bpm 时直接取 beatsPerMinute，
+    /// 一块砖上的 SetSpeed（ApplyCoreEventsToFloors，全部 float）：按 angleOffset 分组，每组最后一个是 Bpm 时直接取 beatsPerMinute，
     /// 否则从头依次套用（Multiplier 在当前 BPM 上乘 bpmMultiplier）。全都在砖的起点（angleOffset 0）时这块砖的速度就是新倍率；
     /// 有砖中途变速时，这块砖的速度取走完它的平均速度。之后的砖沿用最后的倍率。
     /// </summary>
-    private static double Speed(Tile tile, List<JObject> events, double bpm, bool ccw, ref double multiplier)
+    private static float Speed(Tile tile, List<JObject> events, float bpm, bool ccw, ref float multiplier)
     {
-        var offsets = events.Select(e => Num(e["angleOffset"], 0)).Distinct().OrderBy(o => o).ToList();
-        var tileDegrees = Math.Abs(tile.Entry - tile.Exit) < 0.001 ? 360 : GetAngleMoved(tile.Entry, tile.Exit, !ccw) * 180 / Math.PI;
-        var seconds = offsets[0] / 180 * (60 / (bpm * multiplier));
+        var offsets = events.Select(e => (float)Num(e["angleOffset"], 0)).Distinct().OrderBy(o => o).ToList();
+        var tileDegrees = Math.Abs(tile.Entry - tile.Exit) < 0.001 ? 360f : (float)GetAngleMoved(tile.Entry, tile.Exit, !ccw) * 57.29578f;
+        var seconds = offsets[0] / 180f * (60f / (bpm * multiplier));
         var midway = false;
         foreach (var offset in offsets)
         {
-            var group = events.Where(e => Num(e["angleOffset"], 0) == offset).ToList();
+            var group = events.Where(e => (float)Num(e["angleOffset"], 0) == offset).ToList();
             var next = offsets.FirstOrDefault(o => o > offset); // 游戏用 List.Find，找不到得 0
-            if (next == 0)
+            if (next == 0f)
             {
                 next = tileDegrees;
             }
 
-            double newBpm;
+            float newBpm;
             if (IsBpm(group[group.Count - 1]))
             {
-                newBpm = Num(group[group.Count - 1]["beatsPerMinute"], 0);
+                newBpm = (float)Num(group[group.Count - 1]["beatsPerMinute"], 0);
             }
             else
             {
-                newBpm = 0;
+                newBpm = 0f;
                 for (var k = 0; k < group.Count; k++)
                 {
-                    newBpm = IsBpm(group[k]) ? Num(group[k]["beatsPerMinute"], 0)
-                        : (k == 0 ? bpm * multiplier : newBpm) * Num(group[k]["bpmMultiplier"], 1);
+                    newBpm = IsBpm(group[k]) ? (float)Num(group[k]["beatsPerMinute"], 0)
+                        : (k == 0 ? bpm * multiplier : newBpm) * (float)Num(group[k]["bpmMultiplier"], 1);
                 }
             }
 
-            if (!(newBpm > 0) || double.IsInfinity(newBpm))
+            if (!(newBpm > 0) || float.IsInfinity(newBpm))
             {
                 continue; // 游戏里会除以 0；这里当作没有这一组
             }
 
-            seconds += (next - offset) / 180 * (60 / newBpm);
+            seconds += (next - offset) / 180f * (60f / newBpm);
             midway |= offset > 0 && offset <= tileDegrees;
             multiplier = newBpm / bpm;
         }
 
-        return midway && seconds > 0 ? 60 / seconds * (tileDegrees / 180) / bpm : multiplier;
+        return midway ? 60f / seconds * (tileDegrees / 180f) / bpm : multiplier;
     }
 
     /// <summary>SetSpeed 的 speedType：Bpm 或 Multiplier（字符串或枚举序号），没写按 Bpm（老关卡只有 beatsPerMinute）。</summary>
@@ -409,7 +449,7 @@ public static class LevelTiming
         _ => true,
     };
 
-    /// <summary>MultiPlanet 的 planets：数字，或枚举名 TwoPlanets / ThreePlanets（PlanetCount）。</summary>
+    /// <summary>MultiPlanet 的 planets：数字，或枚举名 TwoPlanets / ThreePlanets（PlanetCount 的值是 2、3）。</summary>
     private static int Planets(JToken? token) => token is JValue { Type: JTokenType.String } v
         ? (string)v! switch
         {
@@ -422,31 +462,34 @@ public static class LevelTiming
     /// <summary>
     /// scrLevelMaker.CalculateFloorEntryTimes 和 CalculateSingleFloorAngleLength、CalculateFloorAngleLengths。
     /// </summary>
-    private static List<FloorInfo> Compute(List<Tile> tiles, double bpm, int countdownTicks)
+    private static List<FloorInfo> Compute(List<Tile> tiles, float bpm, int countdownTicks)
     {
-        var crotchet = 60 / bpm;
+        var crotchet = 60.0 / bpm;
         var floors = new List<FloorInfo>(tiles.Count);
         var first = tiles[0];
 
         // 第 0 块：倒计时减一拍 + 第 0 块的转角（不按星球数、中旋修正，也没有转满一圈的特例）
+        var ticks = countdownTicks - 1f;
         var firstMoved = GetAngleMoved(first.Entry, first.Exit, !first.Ccw);
-        var time = (crotchet * (countdownTicks - 1)) + (firstMoved / Math.PI * (crotchet / first.Speed));
-        floors.Add(Info(0, 0, first, ((countdownTicks - 1) * Math.PI) + firstMoved));
+        var time = (crotchet * ticks) + (firstMoved / FloatPi * (crotchet / first.Speed));
+        floors.Add(Info(0, 0, first, (ticks * Math.PI) + firstMoved));
 
         for (var i = 1; i < tiles.Count; i++)
         {
             var tile = tiles[i];
-            var beat = crotchet / tile.Speed; // 这块砖上一拍几秒
-            var moved = Moved(tile, tiles[i - 1].MidSpin);
+            var previousMidSpin = tiles[i - 1].MidSpin;
+
+            // 转角（CalculateSingleFloorAngleLength）：上一块中旋时退一圈用的是 Math.PI * 2
+            var moved = Moved(tile, previousMidSpin, Math.PI * 2.0);
             var angle = moved;
             if (moved <= 1E-06 || moved >= 6.283184307179586)
             {
-                angle = tile.MidSpin ? 0 : Tau; // 发夹弯：转满一圈
+                angle = tile.MidSpin ? 0 : FloatTau; // 发夹弯：转满一圈
             }
 
             if (tile.Hold > 0)
             {
-                angle += tile.Hold * Tau; // 长按 n：多转 n 圈
+                angle += (float)(tile.Hold * 2) * (float)Math.PI; // 长按 n：多转 n 圈
             }
 
             floors.Add(Info(i, time, tile, angle));
@@ -455,8 +498,10 @@ public static class LevelTiming
                 break;
             }
 
-            // 时间用的阈值和转角略有不同（游戏两处常数不一样），照抄
-            var span = moved <= 1E-06 || moved >= 6.283184482025146 ? (tile.MidSpin ? 0 : 2 * beat) : moved / Math.PI * beat;
+            // 时间（CalculateFloorEntryTimes）：退一圈用单精度 2π，掉头的阈值也和转角不同，照抄
+            var beat = crotchet / tile.Speed; // 这块砖上一拍几秒（GetTimeBetweenAngles(0, π)）
+            var timeMoved = Moved(tile, previousMidSpin, FloatTau);
+            var span = timeMoved <= 1E-06 || timeMoved >= 6.283184482025146 ? (tile.MidSpin ? 0 : 2 * beat) : timeMoved / FloatPi * beat;
             time += span;
             if (tile.Hold > 0)
             {
@@ -474,11 +519,11 @@ public static class LevelTiming
 
     /// <summary>
     /// 星球在这块砖上转过的角度（弧度，未处理转满一圈）：三颗星球时少转 60°（GetInverseAnglePerBeatMultiplanet）；
-    /// 中旋砖不修正；上一块是中旋且三颗星球时再退一圈加 60°。
+    /// 中旋砖不修正；上一块是中旋且三颗星球时再退一圈（fullTurn，算转角和算时间时游戏用的常数不同）加 60°。
     /// </summary>
-    private static double Moved(Tile tile, bool previousMidSpin)
+    private static double Moved(Tile tile, bool previousMidSpin, double fullTurn)
     {
-        var sign = tile.Ccw ? -1 : 1;
+        double sign = tile.Ccw ? -1 : 1;
         var shift = InverseAnglePerBeat(tile.Planets) * sign;
         if (tile.MidSpin)
         {
@@ -487,7 +532,7 @@ public static class LevelTiming
 
         if (previousMidSpin && tile.Planets > 2)
         {
-            shift -= (Tau + InverseAnglePerBeat(tile.Planets)) * sign;
+            shift -= (fullTurn + InverseAnglePerBeat(tile.Planets)) * sign;
         }
 
         return GetAngleMoved(tile.Entry + shift, tile.Exit + (tile.MidSpin ? shift : 0), !tile.Ccw);
@@ -497,27 +542,18 @@ public static class LevelTiming
     private static double InitialAngle(Tile tile)
     {
         var moved = GetAngleMoved(tile.Entry, tile.Exit, true);
-        return moved <= 1E-06 || moved >= 6.283184307179586 ? (tile.MidSpin ? 0 : Tau) : moved;
+        return moved <= 1E-06 || moved >= 6.283184307179586 ? (tile.MidSpin ? 0 : FloatTau) : moved;
     }
 
     private static double InverseAnglePerBeat(int planets) => 3.1415926 * (planets - 2.0) / planets;
 
-    private static double GetAngleMoved(double entry, double exit, bool clockwise) => Mod((exit - entry) * (clockwise ? 1 : -1), Tau);
+    /// <summary>scrMisc.GetAngleMoved：按单精度 2π 取模。</summary>
+    private static double GetAngleMoved(double entry, double exit, bool clockwise) => Mod((exit - entry) * (clockwise ? 1 : -1), FloatTau);
 
     private static double Mod(double x, double m) => ((x % m) + m) % m;
 
-    /// <summary>容错地解析一段 JSON（游戏写的文件常有尾随逗号、注释）；解析失败为 null。</summary>
-    private static JToken? Parse(string text, (int Start, int Length) span)
-    {
-        try
-        {
-            return JToken.Parse(text.Substring(span.Start, span.Length));
-        }
-        catch (JsonReaderException)
-        {
-            return null;
-        }
-    }
+    /// <summary>容错地解析一段 JSON（游戏写的文件常有尾随逗号、注释，老谱还有漏写的逗号，见 <see cref="LevelJson"/>）；解析失败为 null。</summary>
+    private static JToken? Parse(string text, (int Start, int Length) span) => LevelJson.TryParse(text.Substring(span.Start, span.Length));
 
     private static string Str(JToken? token) => token is JValue { Type: JTokenType.String } v ? (string)v! : string.Empty;
 
