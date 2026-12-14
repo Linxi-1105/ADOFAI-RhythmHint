@@ -24,7 +24,9 @@ public static class Main
     {
         Mod = modEntry;
         Settings = LoadSettings(modEntry);
+#if RHYTHMHINT_DEV
         AutoShot.Start(); // 开发用的后台静音自动截图：只有带 -rhythmhint-autoshot 启动时生效（docs/自动截图测试.md），要在下面那次保存之前
+#endif
 
         // 读失败时 LoadSettings 已经先把原文件另存好（另存不了就不让保存），这里保存不会覆盖掉玩家原来的设置
         if (Settings.MigrateDefaults())

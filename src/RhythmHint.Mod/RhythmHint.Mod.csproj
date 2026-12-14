@@ -28,6 +28,15 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- 开发用的后台静音自动截图（AutoShot*.cs，docs/自动截图测试.md）：会写注册表里的屏幕设置、直接结束进程，
+       只编进带后缀的测试版（装进游戏的 -dev、-p:VersionSuffix=dev 的测试包），正式包不带 -->
+  <PropertyGroup Condition="'$(VersionSuffix)' != ''">
+    <DefineConstants>$(DefineConstants);RHYTHMHINT_DEV</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(VersionSuffix)' == ''">
+    <Compile Remove="AutoShot*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="..\RhythmHint.Core\DifficultyKernel.bin" LogicalName="RhythmHint.DifficultyKernel.bin" />
     <!-- Core 的源码直接编进本 DLL，游戏里只需要一个文件 -->

@@ -19,6 +19,7 @@ public sealed partial class Settings : UnityModManager.ModSettings
 
     public override void Save(UnityModManager.ModEntry modEntry)
     {
+#if RHYTHMHINT_DEV
         if (AutoShot.Active)
         {
             // 后台自动截图（开发用，见 AutoShot）运行时一律不落盘：脚本会开关设置窗口、播放引导动画、走设置向导，
@@ -26,6 +27,7 @@ public sealed partial class Settings : UnityModManager.ModSettings
             AutoShot.CountBlockedSave();
             return;
         }
+#endif
 
         if (SaveBlocked)
         {
