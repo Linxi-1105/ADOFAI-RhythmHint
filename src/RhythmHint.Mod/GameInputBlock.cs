@@ -48,7 +48,7 @@ internal static class GameInputBlock
     private static int _ownFrame = -1;
     private static bool _ownActive;
     private static (KeyCode Settings, KeyCode Replay, KeyCode Editor) _labelKeys;
-    private static string[] _labels = Array.Empty<string>();
+    private static ushort[] _labels = Array.Empty<ushort>();
 
     /// <summary>
     /// 装补丁。补丁装不上时只关输入屏蔽（<see cref="Ready"/> 为假：设置窗口不放搜索框、键位退回屏幕键盘），不往外抛；
@@ -202,7 +202,7 @@ internal static class GameInputBlock
     {
         try
         {
-            FilterKeyQueue(OwnLabels());
+            FilterKeyQueue();
         }
         catch (Exception ex) when (ex is TypeLoadException or MissingMemberException)
         {
@@ -211,21 +211,23 @@ internal static class GameInputBlock
     }
 
     /// <summary>
-    /// Mod 快捷键在异步输入里的键名（SkyHook 的 KeyLabel，大多和 Unity 的 KeyCode 同名，不同名的见 <see cref="KeyBindings.AsyncLabel"/>）。
-    /// 每帧都要用：键没变就用上次的，不每帧分配。
+    /// Mod 快捷键在异步输入里的键（SkyHook 的 KeyLabel 的值，ushort；键名大多和 Unity 的 KeyCode 同名，不同名的见 <see cref="KeyBindings.AsyncLabel"/>）。
+    /// 每帧都要用：键没变就用上次的，不每帧分配。存成数值而不是 KeyLabel：静态字段里不放 SkyHook 的类型（没有异步输入的旧版游戏里，
+    /// 整个类都会跟着加载失败）。
     /// </summary>
-    private static string[] OwnLabels()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ushort[] OwnLabels()
     {
         var keys = (SettingsKey, ReplayController.Hotkey, EditorKey);
         if (keys != _labelKeys)
         {
             _labelKeys = keys;
-            var labels = new List<string>(3);
+            var labels = new List<ushort>(3);
             foreach (var key in new[] { keys.SettingsKey, keys.Hotkey, keys.EditorKey })
             {
-                if (key != KeyCode.None)
+                if (key != KeyCode.None && Enum.TryParse<KeyLabel>(KeyBindings.AsyncLabel(key.ToString()), out var label))
                 {
-                    labels.Add(KeyBindings.AsyncLabel(key.ToString()));
+                    labels.Add((ushort)label);
                 }
             }
 
@@ -235,39 +237,62 @@ internal static class GameInputBlock
         return _labels;
     }
 
+    /// <summary>
+    /// 扔掉异步输入队列里 Mod 快捷键的事件。原来先枚举并发队列看一眼、每个事件 Label.ToString() 再比字符串，
+    /// 有按键的帧都要分配（枚举器、装箱）（2026-12-14 验收）。现在比 KeyLabel 的数值；整个取空再把别的放回，不枚举：
+    /// 并发队列的枚举器要分配，有的实现还会让下一次入队另开一段。游戏的 UpdateInput 取按键时按时间戳排序，放回的先后不影响。
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void FilterKeyQueue(string[] labels)
+    private static void FilterKeyQueue()
     {
         var queue = AsyncInputManager.keyQueue;
-        if (labels.Length == 0 || queue.IsEmpty)
+        if (queue.IsEmpty)
         {
             return;
         }
 
-        var found = false;
-        foreach (var e in queue) // 只是看一眼（并发队列的枚举是一份快照）：没有快捷键时不动队列
-        {
-            found |= Array.IndexOf(labels, e.Label.ToString()) >= 0;
-        }
-
-        if (!found)
+        var labels = OwnLabels();
+        if (labels.Length == 0)
         {
             return;
         }
 
-        var keep = new List<SkyHookEvent>();
+        var kept = AsyncKeys.Kept;
+        kept.Clear();
         while (queue.TryDequeue(out var e))
         {
-            if (Array.IndexOf(labels, e.Label.ToString()) < 0)
+            if (!IsOwn(labels, (ushort)e.Label))
             {
-                keep.Add(e);
+                kept.Add(e);
             }
         }
 
-        foreach (var e in keep)
+        for (var i = 0; i < kept.Count; i++)
         {
-            queue.Enqueue(e);
+            queue.Enqueue(kept[i]);
         }
+
+        kept.Clear();
+    }
+
+    private static bool IsOwn(ushort[] labels, ushort label)
+    {
+        for (var i = 0; i < labels.Length; i++)
+        {
+            if (labels[i] == label)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>用到 SkyHook 类型的静态缓存放在单独的类里：只有异步输入那几条路（不内联）第一次用到时才加载，没有异步输入的旧版游戏不受牵连。</summary>
+    private static class AsyncKeys
+    {
+        /// <summary>扔掉快捷键时暂存要放回队列的事件（复用，不每帧分配）。</summary>
+        public static readonly List<SkyHookEvent> Kept = new();
     }
 
     /// <summary>
