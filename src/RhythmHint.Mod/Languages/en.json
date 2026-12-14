@@ -391,7 +391,6 @@
   "四个按键，适合大多数关卡。": "Four keys. Suits most levels.",
   "六个按键，适合高难度关卡。": "Six keys. Suits difficult levels.",
   "八个按键，适合极高难度关卡。": "Eight keys. Suits extremely difficult levels.",
-  "选择惯用手": "Choose your dominant hand",
   "校准画面偏移": "Calibrate visual offset",
   "对照后方演示的节拍：音符偏晚时调高，偏早时调低。仅影响显示，不影响判定。": "Compare with the beat of the demo behind this window: raise it if notes arrive late, lower it if they arrive early. Affects display only, not judgment.",
   "当前未播放演示；开启后可对照演示调整。": "No demo is playing. Turn it on to adjust against the demo.",
@@ -522,8 +521,6 @@
   "各套不同": "Varies by key set",
   "双押由同一只手的一号、二号一起按": "Doubles use the primary and secondary keys of one hand",
   "底力不足时调高此值。": "Raise this if your fundamentals are not yet strong enough.",
-  "左手的一号键负责慢速单点和停顿后起手。": "The left primary key plays slow taps and the first hit after a pause.",
-  "右手的一号键负责慢速单点和停顿后起手。": "The right primary key plays slow taps and the first hit after a pause.",
   "负责慢速单点的手指": "Finger for slow taps",
   "一号 二号 食指 中指 主力 辅助 手指 单点 互换 换指": "primary secondary index middle finger tap swap",
   "按当前设置的 4K 示例": "4K example with current settings",
@@ -625,5 +622,7 @@
   "自动保存：关闭": "Autosave: off",
   "自动保存：开启": "Autosave: on",
   "进度": "Progress",
-  "选择一局后在此查看详情。": "Select a run to see its details here."
+  "选择一局后在此查看详情。": "Select a run to see its details here.",
+  "设置惯用手与手区": "Set your dominant hand and hand zones",
+  "惯用手的一号键负责慢速单点和停顿后起手。此处的设置与排键页相同，之后可在设置窗口的排键页修改。": "The primary key of your dominant hand plays slow taps and the first hit after a pause. These are the same settings as the Fingering page and can be changed there later."
 }

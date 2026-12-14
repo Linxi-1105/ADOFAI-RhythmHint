@@ -721,67 +721,6 @@ internal static class SettingsArt
     }
 
     /// <summary>
-    /// 手区示意（2026-12-13 用户：惯用手、排键页按现在的排法重做）：两只手的键各一组，从中间往外第一、二个键标一号、二号
-    /// （互换过的照互换后的标），6K、8K 更外侧的键压暗；一号橙边、二号蓝边；惯用手那一组橙色底框，名字后面写「惯用手」。
-    /// id 区分动画状态：向导的两张选项卡片同时画这张图，共用一份状态时两张会画成一样（原来键位图的毛病：左手那张也框着右手）。
-    /// </summary>
-    public static void ZoneMap(string id, Rect r, string[] keys, HandRoles roles, bool mainLeft, string leftLabel, string rightLabel, string mainLabel, string firstLabel, string secondLabel)
-    {
-        var layout = KeyLayout.Of(keys.Length);
-        var per = layout.FingersPerHand;
-        const float gap = 8;
-        const float pad = 14;
-        const float handGap = 28;
-        var cap = Mathf.Min(52, (r.width - handGap - (4 * pad) - (2 * (per - 1) * gap)) / (2 * per), r.height - 64);
-        var groupW = (per * cap) + ((per - 1) * gap) + (2 * pad);
-        var groupH = 10 + cap + 4 + 16 + 4 + 20 + 6;
-        var x = r.center.x - groupW - (handGap / 2);
-        var y = r.y + Mathf.Max(0, (r.height - groupH) / 2);
-        var size = cap >= 44 ? 18 : 15;
-        var lightBlue = new Color(0.56f, 0.79f, 0.95f);
-        for (var hand = 0; hand < 2; hand++)
-        {
-            var g = new Rect(x + (hand * (groupW + handGap)), y, groupW, groupH);
-            var main = Motion.Ease(id + ":main" + hand, (hand == 0) == mainLeft ? 1 : 0, 0.3f);
-            Fill(g, With(Accent, 0.07f * main), 12);
-            Stroke(g, With(Accent, 0.4f * main), 1, 12);
-            for (var i = 0; i < per; i++)
-            {
-                var lane = (hand * per) + i;
-                var finger = layout.Finger(lane);
-                var role = finger < 2 && roles.Swapped(layout, hand) ? 1 - finger : finger;
-                var first = Motion.Ease(id + ":first" + lane, role == 0 ? 1 : 0, 0.25f);
-                var second = Motion.Ease(id + ":second" + lane, role == 1 ? 1 : 0, 0.25f);
-                var c = new Rect(g.x + pad + (i * (cap + gap)), g.y + 10, cap, cap);
-                var edge = first >= second ? Accent : Blue;
-                var strength = Mathf.Max(first, second);
-                Fill(new Rect(c.x, c.y + 3, c.width, c.height - 3), new Color(0.09f, 0.1f, 0.11f), 8);
-                var face = new Rect(c.x, c.y, c.width, c.height - 3);
-                Fill(face, Surface3, 8);
-                Stroke(face, Mix(With(Color.white, 0.06f), edge, strength), 1 + (strength * 0.5f), 8);
-                var text = KeyBindings.Display(lane < keys.Length ? keys[lane] : string.Empty);
-                Label(face, text, text.Length > 3 ? 12 : size, Mix(Text3, Text, strength), Face.Mono, true, TextAnchor.MiddleCenter);
-                if (role < 2)
-                {
-                    Label(new Rect(c.x - 8, c.yMax + 4, c.width + 16, 16), role == 0 ? firstLabel : secondLabel, 12,
-                        role == 0 ? Accent2 : lightBlue, bold: true, anchor: TextAnchor.MiddleCenter);
-                }
-            }
-
-            var label = hand == 0 ? leftLabel : rightLabel;
-            var lw = Measure(label, 13).x;
-            var mw = Measure(mainLabel, 13, Face.Body, true).x;
-            var total = lw + (main > 0.5f ? 10 + mw : 0);
-            var lx = g.center.x - (total / 2);
-            Label(new Rect(lx, g.yMax - 26, lw + 2, 20), label, 13, Text3);
-            if (main > 0.01f)
-            {
-                Label(new Rect(lx + lw + 10, g.yMax - 26, mw + 2, 20), mainLabel, 13, With(Accent2, main), bold: true);
-            }
-        }
-    }
-
-    /// <summary>
     /// 三档速度和双押各按哪几个键（排键页、向导；键由调用方按玩家现在的设置算好）：每档一块浅色底，
     /// 上面档名、下面一行间隔（等宽字），再下面一排小键帽；双押的键帽之间写加号。
     /// keysAppear 0–1：键变了以后键帽淡入、上浮（调用方从变的那一刻算起）。

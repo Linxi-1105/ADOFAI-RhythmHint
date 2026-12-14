@@ -347,36 +347,22 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 惯用手（2026-12-13 用户：按现在的排法重做）：两张选项卡片选惯用手（插图是 4K 两只手的手区，一号、二号标在键上），
-    /// 下面选一号键用哪根手指、多押用哪只手，最后按玩家现在的设置写出 4K 三档速度和双押各按哪几个键。
+    /// 惯用手（2026-12-14 用户：照现在的排键页重做）：和排键页用同一套卡片，手区（<see cref="ZoneCard"/>：4K、6K、8K 键盘图，互换、点键帽改键，
+    /// 惯用手、一号键、多押用手）和时间分组（<see cref="GroupingCard"/>：节奏分界色带、换手间隔、极快时同手轮指），两边改一处另一处跟着变；
+    /// 最后按玩家现在的设置写出 4K 三档速度和双押各按哪几个键（排键页去掉了这块示例，只留在向导里）。
     /// </summary>
     private void HandStep(Settings s)
     {
-        StepTitle(Lang.T("选择惯用手"), Lang.T("按相邻两下的间隔分为三档：较慢时惯用手的一号键连点，较快时两只手的一号键交替，极快时每只手先按二号、再按一号。"));
-        var keys = KeyBindings.Split(s.KeyLabelsFor(4), 4);
-        var (right, left) = (Lang.T("右手"), Lang.T("左手"));
-        var (main, first, second) = (Lang.T("惯用手"), Lang.T("一号"), Lang.T("二号"));
-        var picked = Options("whand", new (string, string?, string, Action<Rect>?, bool)[]
-        {
-            (right, Lang.T("默认"), Lang.T("右手的一号键负责慢速单点和停顿后起手。"),
-                r => SettingsArt.ZoneMap("wiz:zone:r", r, keys, s.Roles, false, left, right, main, first, second), !s.LeftHanded),
-            (left, null, Lang.T("左手的一号键负责慢速单点和停顿后起手。"),
-                r => SettingsArt.ZoneMap("wiz:zone:l", r, keys, s.Roles, true, left, right, main, first, second), s.LeftHanded),
-        }, 120, 0);
-        if (picked >= 0)
-        {
-            s.LeftHanded = picked == 1;
-        }
-
-        _ui.Gap(12);
-        _ui.BeginCard("wzone");
-        FirstKeyChoice(s, "wfirst");
-        s.ChordsOnOtherHand = _ui.Choice("wchordhand", "chord", Lang.T("多押用手"), Lang.T("双押由同一只手的一号、二号一起按"), s.ChordsOnOtherHand, Lang.T("同惯用手"), Lang.T("另一只手"));
-        _ui.EndCard();
-
+        StepTitle(Lang.T("设置惯用手与手区"), Lang.T("惯用手的一号键负责慢速单点和停顿后起手。此处的设置与排键页相同，之后可在设置窗口的排键页修改。"));
+        var count = _keyPicker.SelectedCount(s);
+        KeyPicker.ShowInDemo(s, count);
+        ZoneCard(s, count);
+        _ui.Point = OverlayPart.Lanes;
+        GroupingCard(s);
         _ui.BeginCard("wtiers", "gauge", Lang.T("按当前设置的 4K 示例"));
         TiersRow(s, 4);
         _ui.EndCard();
+        _ui.Point = OverlayPart.None;
     }
 
     /// <summary>
