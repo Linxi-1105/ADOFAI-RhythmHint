@@ -423,7 +423,10 @@ internal sealed class Overlay : MonoBehaviour
         _playing = levelShown && !paused && !_window.Visible;
         _window.AutoOpen(inLevel); // 升级到 2.0.0 后在关卡外自动打开一次设置向导
         _pacing = FrameCadence.Wanted(settings.NativeFramePacing, PanelOverride.Lanes(settings) || PanelOverride.Taiko(settings), levelShown, paused, demoRunning);
-        Frame.Presence = (float)_presence.Update((levelShown && !pausedHide) || preview, Time.unscaledDeltaTime);
+        // 回放重开（跳转、换倍速、对齐）的那一两秒里关卡短暂读不到、砖块在重建：面板照原样留着，不收起再滑回来
+        // （2026-12-14 用户：切换时提示栏会缩一下再起来；游戏画面让出的边距、回放控制栏的宽度也跟着一缩一放）
+        var replayHold = ReplayPlayer.Busy && Frame.Presence > 0;
+        Frame.Presence = (float)_presence.Update((levelShown && !pausedHide) || preview || replayHold, Time.unscaledDeltaTime);
         Frame.Judgments.Expire(Time.unscaledTime);
 
         // 界面文字在关卡里始终跟着面板一起缩放（暂停、开关本 Mod 设置窗口、本关结束都一样）：
