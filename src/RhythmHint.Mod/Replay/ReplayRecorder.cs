@@ -235,6 +235,7 @@ internal static class ReplayRecorder
         try
         {
             recording.Save(path);
+            ReplayLibrary.Invalidate(folder); // 回放库重新列（不只靠文件夹的修改时间，见 ReplayLibrary.Invalidate）
             BackgroundWork.Log($"回放：已保存 {path}（{recording.Keys.Count} 个按键事件，{recording.Hits.Count} 次判定，{recording.Result}，第 {recording.StartFloor}–{recording.EndFloor} 块）");
             var pruned = ReplayLibrary.Prune(folder, recording.LevelPath, keepPerLevel);
             if (pruned > 0)
@@ -272,6 +273,7 @@ internal static class ReplayRecorder
         try
         {
             recording.Save(path);
+            ReplayLibrary.Invalidate(folder);
             Main.Mod.Logger.Log($"回放：手动保存 {path}");
             ReplayLibrary.Prune(folder, recording.LevelPath, Main.Settings.ReplaysPerLevel);
             return true;
@@ -305,6 +307,10 @@ internal static class ReplayRecorder
             {
                 Main.Mod.Logger.Warning($"回放：{full} 移不到回收站，没有删除");
             }
+            else
+            {
+                ReplayLibrary.Invalidate(ReplayFolder); // 回放库重新列（不只靠文件夹的修改时间）
+            }
 
             return recycled;
         }
@@ -312,6 +318,7 @@ internal static class ReplayRecorder
         try
         {
             File.Delete(full);
+            ReplayLibrary.Invalidate(ReplayFolder);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

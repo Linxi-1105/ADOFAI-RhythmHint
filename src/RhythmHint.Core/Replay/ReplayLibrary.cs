@@ -110,7 +110,39 @@ public static class ReplayLibrary
     private const int MaxProblems = 200;
 
     /// <summary>一个文件夹上次列出的结果：文件夹的修改时间、列出时离它改完够不够久（见 <see cref="Racy"/>）、文件和读得出的概要（新的在前）。</summary>
-    private sealed record Shelf(DateTime Written, bool Settled, string[] Files, IReadOnlyList<ReplaySummary> Runs);
+    private sealed record Shelf(DateTime Written, bool Settled, DateTime Built, string[] Files, IReadOnlyList<ReplaySummary> Runs);
+
+    /// <summary>
+    /// 作废这个文件夹上次列出的结果，下次 <see cref="List"/> 重新列。Mod 自己保存、删除回放后调；这里的 <see cref="SetKeep"/>、<see cref="Prune"/> 自己会调。
+    /// 不只靠文件夹的修改时间：FAT32、exFAT、同步盘上它不一定跟着文件的增删改变（2026-12-14 验收）。可以在后台线程调。
+    /// </summary>
+    public static void Invalidate(string folder)
+    {
+        string key;
+        try
+        {
+            key = FolderKey(folder);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or System.Security.SecurityException)
+        {
+            return; // 认不出的路径：本来就不会有它的缓存
+        }
+
+        lock (Shelves)
+        {
+            Shelves.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// 列出的结果最多用这么久，到时即使文件夹的修改时间没变也重新列一遍：别的程序在 FAT32、exFAT、同步盘上增删回放时，
+    /// 文件夹的修改时间不一定会变，靠它兜个底（重新列只是读一遍每个文件的修改时间，内容按文件各自的修改时间缓存）。
+    /// </summary>
+    internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
+
+    /// <summary>缓存里认文件夹用的写法：完整路径，去掉末尾的分隔符（「…\Replays」「…\Replays\」是同一个）。</summary>
+    private static string FolderKey(string folder) =>
+        System.IO.Path.GetFullPath(folder).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
 
     /// <summary>
     /// 取走攒下的问题（读不了、跳过的回放文件，列不出的文件夹），每条只出现一次。Core 不引用日志库，由 Mod 在主线程取出写日志；
@@ -201,12 +233,14 @@ public static class ReplayLibrary
     /// 文件夹里读得出的全部回放概要，新的在前（文件名带录制时间，按文件名倒序）。文件夹的修改时间没变（没有增删、改名）时直接用上次的结果，
     /// 连每个文件的修改时间也不再读（2026-12-14 验收：设置窗口定时列一次（原来每秒，现在每 3 秒），每次最多 1000 个文件都在主线程读修改时间；
     /// 更早 2026-12-14 用户：打开设置窗口待一会儿后会卡一下，原来每个界面事件都列文件夹、排序，攒多了垃圾回收一次停几百毫秒）。
-    /// 回放自己改文件（保存、改保留标记）都是先写临时文件再换上，文件夹的修改时间会变；别的程序在原处改写文件内容不会，要等文件夹下次变了才读到。
+    /// Mod 自己保存、删除、清理、改保留标记后显式作废（<see cref="Invalidate"/>），不只靠文件夹的修改时间。
+    /// 别的程序在原处改写文件内容、或者在修改时间不可靠的盘上增删文件时，最晚 <see cref="MaxAge"/> 后读到。
     /// 文件夹刚改完 <see cref="Racy"/> 以内列出的结果下次再列一遍。
     /// </summary>
     private static IReadOnlyList<ReplaySummary> Runs(string folder)
     {
         DateTime written;
+        string key;
         try
         {
             if (!Directory.Exists(folder))
@@ -214,9 +248,10 @@ public static class ReplayLibrary
                 return Array.Empty<ReplaySummary>();
             }
 
+            key = FolderKey(folder);
             written = Directory.GetLastWriteTimeUtc(folder);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
             Report("folder|" + folder + "|" + ex.Message, $"回放：读不了回放文件夹 {folder}（{ex.GetType().Name}：{ex.Message}），回放库先当作空的");
             return Array.Empty<ReplaySummary>();
@@ -225,10 +260,11 @@ public static class ReplayLibrary
         Shelf? before;
         lock (Shelves)
         {
-            Shelves.TryGetValue(folder, out before);
+            Shelves.TryGetValue(key, out before);
         }
 
-        if (before != null && before.Written == written && before.Settled)
+        var now = DateTime.UtcNow;
+        if (before != null && before.Written == written && before.Settled && now - before.Built < MaxAge)
         {
             return before.Runs;
         }
@@ -255,10 +291,10 @@ public static class ReplayLibrary
             }
         }
 
-        var shelf = new Shelf(written, DateTime.UtcNow - written > Racy, files, runs.AsReadOnly());
+        var shelf = new Shelf(written, now - written > Racy, now, files, runs.AsReadOnly());
         lock (Shelves)
         {
-            Shelves[folder] = shelf;
+            Shelves[key] = shelf;
         }
 
         Forget(before, files);
@@ -318,11 +354,28 @@ public static class ReplayLibrary
 
             recording.Keep = keep;
             recording.Save(path);
+            Changed(path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 这个文件刚被回放库自己改写：丢掉它的概要（修改时间按 2 秒记的盘上，2 秒内改写一次修改时间可能不变）、作废它所在文件夹的结果。
+    /// </summary>
+    private static void Changed(string path)
+    {
+        lock (Cache)
+        {
+            Cache.Remove(path);
+        }
+
+        if (System.IO.Path.GetDirectoryName(path) is { Length: > 0 } folder)
+        {
+            Invalidate(folder);
         }
     }
 
@@ -355,6 +408,11 @@ public static class ReplayLibrary
             {
                 // 删不掉的留着，下次保存这一关时再试
             }
+        }
+
+        if (deleted > 0)
+        {
+            Invalidate(folder); // 不只靠文件夹的修改时间（见 Invalidate）
         }
 
         return deleted;

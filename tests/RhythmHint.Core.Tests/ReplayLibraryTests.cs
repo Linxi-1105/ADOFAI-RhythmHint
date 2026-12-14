@@ -310,6 +310,36 @@ public sealed class ReplayLibraryTests : IDisposable
     }
 
     [Fact]
+    public void ChangesMadeThroughTheLibraryShowWithoutTheFolderTimeChanging()
+    {
+        // FAT32、exFAT、同步盘上文件夹的修改时间不可靠：Mod 自己保存、删除、清理、改保留标记后显式作废缓存（2026-12-14 验收）。
+        // 这里每次改完都把文件夹的修改时间拨回原样，模拟它不变
+        var settled = DateTime.UtcNow.AddHours(-1);
+        var a = Save(Recording("A", "a", new DateTime(2026, 12, 9, 10, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Single(ReplayLibrary.List(_folder));
+
+        Save(Recording("B", "a", new DateTime(2026, 12, 9, 11, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Single(ReplayLibrary.List(_folder)); // 只靠文件夹的修改时间就看不到新存的
+        ReplayLibrary.Invalidate(_folder + Path.DirectorySeparatorChar); // 写法不同的同一个文件夹
+        Assert.Equal(new[] { "B", "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+
+        Assert.True(ReplayLibrary.SetKeep(a, true)); // 改保留标记：自己作废
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.True(ReplayLibrary.List(_folder).Single(s => s.Title == "A").Keep);
+
+        Save(Recording("C", "a", new DateTime(2026, 12, 9, 9, 0, 0)));
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        ReplayLibrary.Invalidate(_folder);
+        Assert.Equal(new[] { "B", "A", "C" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+
+        Assert.Equal(1, ReplayLibrary.Prune(_folder, "a", 1)); // 清理：留最近一局 B 和标了保留的 A，删掉 C，自己作废
+        Directory.SetLastWriteTimeUtc(_folder, settled);
+        Assert.Equal(new[] { "B", "A" }, ReplayLibrary.List(_folder).Select(s => s.Title));
+    }
+
+    [Fact]
     public void AnEmptyLevelPathMatchesNoRun()
     {
         // 关卡编辑器里还没保存过的新关卡路径是空串：原来 List(…, "") 会找出别的未保存关卡存下的回放，F7 播错关卡（2026-12-14 验收）
