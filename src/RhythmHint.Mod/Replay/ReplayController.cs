@@ -232,9 +232,15 @@ internal sealed class ReplayController : MonoBehaviour
     /// <summary>
     /// 回放的快捷键（第四版原型）：空格播放或暂停；播放时 ← → 前后 5 秒，暂停时逐下；[ ] 上一处或下一处失误；Tab 收起或展开右侧卡片。
     /// F7 在死亡或通关画面看刚才这一局。回放中游戏的按键已被扔掉，这些键不会打到砖上；死亡、通关画面的「按任意键」也已屏蔽。
+    /// 设置窗口、手序编辑器开着时都不响应（见 <see cref="KeysTaken"/>）。
     /// </summary>
     private static void HandleKeys()
     {
+        if (KeysTaken)
+        {
+            return;
+        }
+
         if (!ReplayPlayer.Active)
         {
             // 正在打（含打到一半按 Esc 暂停）时不响应：免得误触打断这一局；死亡、通关画面和开始前可以（F8 回放页、死亡画面的按钮随时能点）
@@ -282,10 +288,16 @@ internal sealed class ReplayController : MonoBehaviour
         {
             ReplayHud.ToggleCard();
         }
-
     }
 
-    private static bool HotkeyDown() => Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey);
+    /// <summary>
+    /// 键盘这时归设置窗口（开着，或引导动画挡着）或手序编辑器：回放的快捷键、观看回放的快捷键都不处理。
+    /// 回放中按 F8 打开设置窗口后，在搜索框里打空格、[ ]，按方向键、Tab，或者录键位时原来都会操作回放（2026-12-14 验收）。
+    /// 两个标记由设置窗口、编辑器每帧写（GameInputBlock 只在不在回放时据此挡游戏的输入，这里只读）。
+    /// </summary>
+    private static bool KeysTaken => GameInputBlock.Capturing || GameInputBlock.EditorOpen;
+
+    private static bool HotkeyDown() => Hotkey != KeyCode.None && !KeysTaken && Input.GetKeyDown(Hotkey);
 
     /// <summary>
     /// 刚死在这一关、在死亡画面看这一局时从死亡前几秒开始，直接播放（2026-12-14 用户：打开回放一律从头，只有游戏里死亡后看的那一局从死亡前 10 秒开始；
