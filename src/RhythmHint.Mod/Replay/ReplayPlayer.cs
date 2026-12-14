@@ -391,9 +391,10 @@ internal static class ReplayPlayer
 
     /// <summary>
     /// 原地退出回放后游戏还在擦黑、重置这一关，新的一局还没停到「按任意键开始」：这段时间补丁照回放中一样不判死、
-    /// 不写成绩和「继续」进度（<see cref="GuardsGame"/>）。
+    /// 不写成绩和「继续」进度（<see cref="GuardsGame"/>）。自己带上限：从退出算起最多 <see cref="RestartTimeout"/> 秒，
+    /// 不靠 TickExit 每帧被调到（离开关卡、回放控制器停了的时候保护也不会一直挂着）。
     /// </summary>
-    public static bool ExitRestarting => _exitWait != null;
+    public static bool ExitRestarting => _exitWait != null && ExitWatch.Elapsed.TotalSeconds <= RestartTimeout;
 
     /// <summary>回放中，或原地退出回放后的重开还没完成：补丁不让游戏写成绩、「继续」进度（只在这段时间，平时照常）。</summary>
     public static bool GuardsGame => Active || ExitRestarting;
