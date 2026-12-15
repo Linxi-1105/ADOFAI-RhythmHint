@@ -173,8 +173,30 @@ internal sealed class TrackScene
             hidden += scene.Motion.State(i, times[0]).Alpha < 0.5 ? 1 : 0;
         }
 
+        LogShape(floors, scene);
         Main.Mod.Logger.Log($"手序编辑器：轨道预览读入 {floors.Count} 块砖（游戏网格 {meshes} 块），{(fx?["actions"] as JArray)?.Count ?? 0} 个轨道事件，开头被轨道事件藏起来的砖 {hidden} 块");
         return scene;
+    }
+
+    /// <summary>
+    /// 记下前几块砖的变换和网格范围（2026-12-14 用户截图 Triple Sec：砖块挤在预览上沿、和星球对不上，游戏外复现不了）：
+    /// 砖块本身和画砖物体的位置、朝向、缩放，网格的中心和大小，预览按哪个矩阵画。只在读入时写一次。
+    /// </summary>
+    private static void LogShape(List<scrFloor> floors, TrackScene scene)
+    {
+        for (var i = 0; i < floors.Count && i < 3; i++)
+        {
+            var f = floors[i];
+            if (f == null || scene.Meshes[i] is not { } mesh)
+            {
+                continue;
+            }
+
+            var drawn = f.floorRenderer != null && f.floorRenderer.renderer != null ? f.floorRenderer.renderer.transform : f.transform;
+            var b = mesh.bounds;
+            Main.Mod.Logger.Log($"手序编辑器：轨道预览第 {i} 块砖 {f.floorRenderer?.GetType().Name} pos={f.transform.position} startPos={f.startPos} rot={f.transform.eulerAngles} startRot={f.startRot} scale={f.transform.localScale}"
+                + $" drawn={drawn.name} localPos={drawn.localPosition} localRot={drawn.localEulerAngles} localScale={drawn.localScale} meshCenter={b.center} meshSize={b.size} local={scene.Local[i].GetColumn(3)}");
+        }
     }
 
     /// <summary>这块砖的样子：网格砖取游戏生成的网格和这块砖的材质，贴图砖取贴图和材质。</summary>
