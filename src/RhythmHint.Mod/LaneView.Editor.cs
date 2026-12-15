@@ -84,12 +84,13 @@ internal static partial class LaneView
         Painter.Rect(new Rect(x, hitY - unit, width, 2 * unit), JudgeLine);
 
     /// <summary>
-    /// 一条轨道的接收器（中心在 hitY）：pressed 是按下（同面板按下对应键：底色变亮、描边变白），
-    /// flash 是 0–1 的闪光（刚按到这条轨道时，颜色 flashColor），label 是键名。横条样式的键名写在接收器下面，圆形、箭头写在里面。
+    /// 一条轨道的接收器（中心在 hitY），和面板同一套画法（<see cref="BarReceptor"/>、<see cref="BallSkin.Judge"/>、<see cref="ArrowReceptor"/>）：
+    /// pressed 是按下（底色变亮、描边变白），held 是按住中的长按的颜色（横条样式整个染上，没有为 null），
+    /// flash 是 0–1 的命中闪光（颜色 flashColor），label 是键名。横条样式的键名写在接收器下面，圆形、箭头写在里面。
     /// 接收器亮起只表示按下或命中；选中音符用的轨道另画 <see cref="EditorLaneMarker"/>，不染接收器
     /// （2026-12-14 用户：选中音符后这条轨道的接收器一直亮着，像卡键）。
     /// </summary>
-    internal static void EditorReceptor(Settings s, float laneX, float laneWidth, float hitY, int lane, int keys, bool pressed, float flash, Color flashColor, string label)
+    internal static void EditorReceptor(Settings s, float laneX, float laneWidth, float hitY, int lane, int keys, bool pressed, Color? held, float flash, Color flashColor, string label)
     {
         var unit = EditorUnit(laneWidth);
         var c = new Vector2(laneX + (laneWidth / 2), hitY);
@@ -97,10 +98,7 @@ internal static partial class LaneView
         if (s.ArrowNotes)
         {
             var size = ReceptorSize * unit;
-            var rim = ReceptorRim * unit;
-            var degrees = ArrowShape.Direction(keys, lane);
-            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, pressed ? ReceptorFillLit : ReceptorFill, rim, degrees);
-            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Ring, pressed ? Color.white : ReceptorEdge, rim, degrees, 1 + (0.3f * flash));
+            ArrowReceptor(c, size, ReceptorRim * unit, ArrowShape.Direction(keys, lane), pressed, flash, flashColor, 1);
             var r = size * 0.32f;
             Painter.FitText(new Rect(c.x - r, c.y - r, r * 2, r * 2), label, Mathf.RoundToInt(15 * unit), text, true);
         }
@@ -114,19 +112,76 @@ internal static partial class LaneView
         {
             var inset = OverlayLayout.BarReceptorInset * unit;
             var h = OverlayLayout.BarReceptorHeight * unit;
-            var radius = 5 * unit;
-            var rim = 2 * unit;
             var box = new Rect(laneX + inset, hitY - (h / 2), laneWidth - (inset * 2), h);
-            Painter.Rect(box, pressed ? ReceptorFillLit : ReceptorFill, radius);
-            Painter.Border(box, pressed ? Color.white : ReceptorEdge, rim, radius);
-            if (flash > 0)
-            {
-                var grow = 5 * unit * flash;
-                Painter.Border(new Rect(box.x - grow, box.y - grow, box.width + (2 * grow), box.height + (2 * grow)), flashColor.WithAlpha(flash), rim, radius + grow);
-            }
-
+            BarReceptor(box, pressed, held, flash, flashColor, 1, unit);
             var size = Mathf.RoundToInt(OverlayLayout.BarLabelSize * unit);
             Painter.FitText(new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * unit), box.width, size * 1.4f), label, size, text, true);
+        }
+    }
+
+    /// <summary>
+    /// 接收器底下的光（先于接收器画），同面板：横条样式是从接收器往上的光柱（命中时一闪、按住长按时一直亮着并脉动），
+    /// 圆形样式是判定圈周围的柔光（命中一闪、按住长按时一呼一吸），箭头样式只有按住长按时的柔光（命中闪在接收器上）。
+    /// held 是按住中的长按的颜色（没有为 null），time 是谱面时间（脉动按它算，往回拖也一样）。
+    /// </summary>
+    internal static void EditorLaneGlow(Settings s, float laneX, float laneWidth, float hitY, Color? held, float flash, Color flashColor, float time)
+    {
+        var unit = EditorUnit(laneWidth);
+        var c = new Vector2(laneX + (laneWidth / 2), hitY);
+        if (s.ArrowNotes)
+        {
+            if (held is { } h)
+            {
+                HoldGlow(c, ReceptorSize * unit, h, HoldBreathAt(time));
+            }
+        }
+        else if (s.BallNotes)
+        {
+            var r = JudgeRadius * unit;
+            if (held is { } h)
+            {
+                HoldGlow(c, r * 2, h, HoldBreathAt(time));
+            }
+
+            if (flash > 0)
+            {
+                CircleFlashGlow(c, r, flashColor, flash);
+            }
+        }
+        else
+        {
+            if (flash > 0)
+            {
+                LaneBeam(false, laneX, laneWidth, hitY, unit, FlashBeamColor(flashColor, flash));
+            }
+
+            if (held is { } h)
+            {
+                LaneBeam(false, laneX, laneWidth, hitY, unit, HoldBeamColor(h, HoldPulse(time)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按住中的长按（同面板）：身体下端钉在接收器上、上端随时间往下缩（tail 是还剩的长度，像素），头停在接收器上亮一档；
+    /// 横条样式的头随时间脉动（time 是谱面时间）。
+    /// </summary>
+    internal static void EditorActiveHold(Settings s, float laneX, float laneWidth, float hitY, int lane, int keys, Color color, float tail, float time)
+    {
+        var unit = EditorUnit(laneWidth);
+        var x = laneX + (laneWidth / 2);
+        if (s.ArrowNotes)
+        {
+            ArrowActiveHold(x, hitY, tail, ArrowSize * unit, ArrowHoldRadius * unit, ArrowRim * unit, color, ArrowShape.Direction(keys, lane));
+        }
+        else if (s.BallNotes)
+        {
+            BallActiveHold(x, hitY, tail, BallRadius * unit, BallRim * unit, color);
+        }
+        else
+        {
+            var inset = 6 * unit;
+            BarActiveHold(laneX + inset, laneWidth - (inset * 2), hitY, tail, color, HoldPulse(time), unit);
         }
     }
 

@@ -11,7 +11,9 @@ namespace RhythmHint;
 /// 编辑页的音符区（示意页 v2：音符区是主角）：时间往上走，判定线在下面，判定线对着 <see cref="EditSession.ViewTime"/>。
 /// 从左到右：判定线这里的时间、当前手序（最宽最亮）、和前一个音符的间隔、各对照（窄、压暗，只有和当前不同的地方亮起来）。
 /// 音符和判定线上的接收器用下落面板原本的样式（<see cref="LaneView"/> 的编辑器入口，横条、圆形、箭头跟着设置；2026-12-14 用户：不要单独去做）。
-/// 越过判定线的音符不再画（原来压在按键框上、判定线下面还露半截）。整块按内容宽度排，由编辑页居中（见 EditPage）。
+/// 打击效果同面板（2026-12-14 用户：尽量还原游戏里的，尤其是按键受打击、长按时的效果）：判定线这里的时间到了音符，就当作按下——
+/// 音符不再画，接收器命中闪光、按下变亮，长按缩短着钉在接收器上、接收器染色并亮着光；全由谱面时间算出，播放、拖动时间、往回拖都一样，
+/// 画法和面板共用 LaneView 的同一套函数。整块按内容宽度排，由编辑页居中（见 EditPage）。
 /// 点音符选中（Shift 连选、Ctrl 加选），在空白处拖动框选一段时间，把音符的某个键拖到别的轨道就是改那个键；滚轮前后滚，Ctrl + 滚轮缩放。
 /// </summary>
 internal sealed partial class EditorLayer
@@ -47,6 +49,18 @@ internal sealed partial class EditorLayer
         _laneMoves.Clear();
     }
     private readonly float[] _laneFlash = new float[8]; // 每条轨道最近一次改到这条轨道的时间（接收器闪一下）
+
+    /// <summary>播放、拖动时间时每下单押按住多久（秒，接收器亮起）：编辑器没有真实按键，按满打时手指按下抬起的大致时长算。</summary>
+    private const double PressSeconds = 0.1;
+
+    // 当前时刻每条轨道的样子（LaneStates 每帧按谱面时间算）：按下、按住中的长按颜色、命中闪光剩多少和颜色；按住中的长按（音符、第几个键、颜色、还剩多长）
+    private readonly bool[] _autoPressed = new bool[8];
+    private readonly Color?[] _autoHeld = new Color?[8];
+    private readonly float[] _autoFlash = new float[8];
+    private readonly Color[] _autoFlashColor = new Color[8];
+    private readonly List<(int Note, int Index, Color Color, float Tail)> _activeHolds = new();
+    private EditDocument? _holdDoc;
+    private double _maxHold;
     private readonly Dictionary<string, float> _refSince = new(); // 每列对照开始显示的时间（新显示的一列淡入）
     private readonly List<string> _refGone = new();
 
@@ -169,12 +183,19 @@ internal sealed partial class EditorLayer
 
             // 音符只画到判定线（越过判定线半个音符就不画，不压在接收器下面的键名上）
             var half = LaneView.EditorNoteBounds(Main.Settings, 0, l.LaneW, 0).height / 2;
-            GUI.BeginGroup(new Rect(0, 0, area.width, l.JudgeY + half + 2));
+            var notesClip = new Rect(0, 0, area.width, l.JudgeY + half + 2);
+            GUI.BeginGroup(notesClip);
             BeatLines(s, l, t0, t1);
             Watermark(s, l);
+            GUI.EndGroup();
+
+            // 同面板的先后：节拍线、接收器底下的光、接收器，再是按住中的长按和音符（压在接收器上）
+            LaneStates(s, l, s.ViewTime);
+            Judge(s, l);
+            GUI.BeginGroup(notesClip);
+            ActiveHolds(s, l);
             Notes(s, l, refs, t0, t1);
             GUI.EndGroup();
-            Judge(s, l);
             if (_boxing)
             {
                 var y0 = l.Y(Math.Max(_boxStart, _boxEnd));
@@ -249,7 +270,6 @@ internal sealed partial class EditorLayer
         var doc = s.Doc;
         var tab = s.Tab;
         var notes = doc.Notes;
-        var settings = Main.Settings;
         var mouse = Event.current.mousePosition;
         var hoverNote = _ui.Interactive && _ui.Clip.Contains(mouse) ? NoteAt(s, l, mouse, refs.Count) : (-1, -1);
         var lastGapY = float.MaxValue;
@@ -261,81 +281,14 @@ internal sealed partial class EditorLayer
             var y = l.Y(n.HintTime);
             if (y < HeadHeight - 40 || y > l.JudgeY + 40)
             {
-                // 长按尾巴可能从下面伸上来：只画尾巴
-                if (y > l.JudgeY + 40 && n.Lanes.Any(p => p.Hold > 0))
-                {
-                    HoldTails(l, n, y);
-                }
-
-                continue;
+                continue; // 已经按过、还没松开的长按由 ActiveHolds 画在接收器上
             }
 
             var selected = tab.Selected.Contains(i);
             var color = NoteColor(n);
-
-            // 选中：这一行在轨道里垫一道这个音符颜色的渐变（原来在轨道左边画一个空的深色块）
-            if (selected)
+            if (!Passed(s, i, s.ViewTime))
             {
-                Gradient(new Rect(l.LanesX - 4, y - 18, l.LanesW + 8, 36), With(color, 0.16f), With(color, 0.02f), 8);
-            }
-
-            // 待检查：黄色虚线框住这一行；改过的：左边一道绿
-            if (n.NeedsReview)
-            {
-                Dashed(new Rect(l.LanesX - 2, y - 15, l.LanesW + 4, 30), With(Warn, 0.85f));
-            }
-
-            if (n.Changed)
-            {
-                Fill(new Rect(l.LanesX - 14, y - 7, 4, 14), With(Ok, 0.9f), 2);
-            }
-
-            // 多押之间连一道细线
-            if (n.Lanes.Count > 1)
-            {
-                var a = l.LaneX(LaneOf(n, 0, n.Lanes[0].Lane)) + (l.LaneW / 2);
-                var b = l.LaneX(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane)) + (l.LaneW / 2);
-                Fill(new Rect(a, y - 1, b - a, 2), With(color, 0.35f));
-            }
-
-            var ripple = selected ? RippleFor(i) : null;
-            for (var j = 0; j < n.Lanes.Count; j++)
-            {
-                var press = n.Lanes[j];
-                var lane = LaneOf(n, j, press.Lane);
-                var x = l.LaneX(lane);
-                var bounds = LaneView.EditorNoteBounds(settings, x, l.LaneW, y);
-                var radius = LaneView.EditorNoteRadius(settings, bounds);
-                var dragging = _dragNote == i && _dragFrom == press.Lane && _dragTo >= 0 && _dragTo != _dragFrom;
-                var hover = hoverNote.Item1 == i && hoverNote.Item2 == press.Lane;
-                var tail = press.Hold > 0 ? y - l.Y(n.HintTime + press.Hold) : 0;
-                if (selected)
-                {
-                    Glow(new Rect(bounds.x - 14, bounds.y - 12, bounds.width + 28, bounds.height + 24), With(color, 0.45f));
-                }
-
-                Painter.Alpha = alpha * (dragging ? 0.35f : 1);
-                LaneView.EditorNote(settings, x, l.LaneW, y, press.Lane, l.Keys, hover ? Color.Lerp(color, Color.white, 0.25f) : color, tail);
-                Painter.Alpha = alpha;
-                if (selected)
-                {
-                    Stroke(Grow(bounds, 4), Color.white, 2, radius + 4);
-                }
-
-                if (ripple is { } rp)
-                {
-                    Stroke(Grow(bounds, 4 + rp.Grow), With(Color.white, rp.Alpha), 1.5f, radius + 4 + rp.Grow);
-                }
-
-                if (dragging)
-                {
-                    var gx = l.LaneX(_dragTo);
-                    Painter.Alpha = alpha * 0.85f;
-                    LaneView.EditorNote(settings, gx, l.LaneW, y, _dragTo, l.Keys, color, tail);
-                    Painter.Alpha = alpha;
-                    var ghost = LaneView.EditorNoteBounds(settings, gx, l.LaneW, y);
-                    Stroke(Grow(ghost, 4), With(Color.white, 0.8f), 2, LaneView.EditorNoteRadius(settings, ghost) + 4);
-                }
+                NoteLanes(s, l, i, y, selected, color, hoverNote, alpha);
             }
 
             // 间隔（和前一个音符；挤在一起时跳过，免得字叠在一起）
@@ -382,6 +335,79 @@ internal sealed partial class EditorLayer
         }
     }
 
+    /// <summary>
+    /// 当前手序一列里的一个音符（还没到判定线的；到了的同面板一样按掉，见 <see cref="Passed"/>）：选中、待检查、改过的标记，多押连线，各个键。
+    /// </summary>
+    private void NoteLanes(EditSession s, in FieldLayout l, int i, float y, bool selected, Color color, (int Note, int Lane) hoverNote, float alpha)
+    {
+        var n = s.Doc.Notes[i];
+        var settings = Main.Settings;
+        // 选中：这一行在轨道里垫一道这个音符颜色的渐变（原来在轨道左边画一个空的深色块）
+        if (selected)
+        {
+            Gradient(new Rect(l.LanesX - 4, y - 18, l.LanesW + 8, 36), With(color, 0.16f), With(color, 0.02f), 8);
+        }
+
+        // 待检查：黄色虚线框住这一行；改过的：左边一道绿
+        if (n.NeedsReview)
+        {
+            Dashed(new Rect(l.LanesX - 2, y - 15, l.LanesW + 4, 30), With(Warn, 0.85f));
+        }
+
+        if (n.Changed)
+        {
+            Fill(new Rect(l.LanesX - 14, y - 7, 4, 14), With(Ok, 0.9f), 2);
+        }
+
+        // 多押之间连一道细线
+        if (n.Lanes.Count > 1)
+        {
+            var a = l.LaneX(LaneOf(n, 0, n.Lanes[0].Lane)) + (l.LaneW / 2);
+            var b = l.LaneX(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane)) + (l.LaneW / 2);
+            Fill(new Rect(a, y - 1, b - a, 2), With(color, 0.35f));
+        }
+
+        var ripple = selected ? RippleFor(i) : null;
+        for (var j = 0; j < n.Lanes.Count; j++)
+        {
+            var press = n.Lanes[j];
+            var lane = LaneOf(n, j, press.Lane);
+            var x = l.LaneX(lane);
+            var bounds = LaneView.EditorNoteBounds(settings, x, l.LaneW, y);
+            var radius = LaneView.EditorNoteRadius(settings, bounds);
+            var dragging = _dragNote == i && _dragFrom == press.Lane && _dragTo >= 0 && _dragTo != _dragFrom;
+            var hover = hoverNote.Item1 == i && hoverNote.Item2 == press.Lane;
+            var tail = press.Hold > 0 ? y - l.Y(n.HintTime + press.Hold) : 0;
+            if (selected)
+            {
+                Glow(new Rect(bounds.x - 14, bounds.y - 12, bounds.width + 28, bounds.height + 24), With(color, 0.45f));
+            }
+
+            Painter.Alpha = alpha * (dragging ? 0.35f : 1);
+            LaneView.EditorNote(settings, x, l.LaneW, y, press.Lane, l.Keys, hover ? Color.Lerp(color, Color.white, 0.25f) : color, tail);
+            Painter.Alpha = alpha;
+            if (selected)
+            {
+                Stroke(Grow(bounds, 4), Color.white, 2, radius + 4);
+            }
+
+            if (ripple is { } rp)
+            {
+                Stroke(Grow(bounds, 4 + rp.Grow), With(Color.white, rp.Alpha), 1.5f, radius + 4 + rp.Grow);
+            }
+
+            if (dragging)
+            {
+                var gx = l.LaneX(_dragTo);
+                Painter.Alpha = alpha * 0.85f;
+                LaneView.EditorNote(settings, gx, l.LaneW, y, _dragTo, l.Keys, color, tail);
+                Painter.Alpha = alpha;
+                var ghost = LaneView.EditorNoteBounds(settings, gx, l.LaneW, y);
+                Stroke(Grow(ghost, 4), With(Color.white, 0.8f), 2, LaneView.EditorNoteRadius(settings, ghost) + 4);
+            }
+        }
+    }
+
     /// <summary>记下每列对照什么时候开始显示（新勾上的一列淡入；取消的清掉，下次勾上再淡入）。</summary>
     private void TrackRefs(List<string> refs)
     {
@@ -410,18 +436,93 @@ internal sealed partial class EditorLayer
 
     private float RefAlpha(string key) => _refSince.TryGetValue(key, out var at) ? Build(at, 0, 0.35f) : 1;
 
-    /// <summary>音符在下面（已越过判定线）、长按还没完：只画伸上来的尾巴。</summary>
-    private void HoldTails(in FieldLayout l, EditNote n, float y)
+    /// <summary>
+    /// 第 i 个音符在 t 时是否已经按过（同面板：到判定线就按掉，不再画音符，长按改由 <see cref="ActiveHolds"/> 画在接收器上）。
+    /// 正好停在判定线上的不算；暂停时选中的音符照常画出来，免得看不到选中了什么。
+    /// </summary>
+    private bool Passed(EditSession s, int i, double t) =>
+        t - s.Doc.Notes[i].HintTime > 0.0001 && (_player.Playing || !s.Tab.Selected.Contains(i));
+
+    /// <summary>文档里最长的长按（秒）：往回找按住中的长按找到这里为止（长按跟着键走，换键不改变它）。</summary>
+    private double MaxHold(EditDocument doc)
     {
-        var color = NoteColor(n);
-        foreach (var press in n.Lanes)
+        if (!ReferenceEquals(doc, _holdDoc))
         {
-            if (press.Hold > 0)
+            _holdDoc = doc;
+            _maxHold = 0;
+            foreach (var n in doc.Notes)
             {
-                var x = l.LaneX(press.Lane) + (l.LaneW / 2);
-                var topY = l.Y(n.HintTime + press.Hold);
-                Fill(new Rect(x - (l.LaneW * 0.15f), topY, l.LaneW * 0.3f, y - topY), With(color, 0.45f), 4);
+                foreach (var p in n.Lanes)
+                {
+                    _maxHold = Math.Max(_maxHold, p.Hold);
+                }
             }
+        }
+
+        return Math.Min(_maxHold, Holds.MaxHoldSeconds);
+    }
+
+    /// <summary>
+    /// t 时每条轨道的样子（同面板打歌时的效果，按满打算：每个音符在判定线上按下）：命中闪光（<see cref="LaneView.FlashSeconds"/> 内淡掉）、
+    /// 按下（按住 <see cref="PressSeconds"/>，长按按到松开）、按住中的长按。只由谱面时间算出来，往回拖也对，不读真实的按键。
+    /// </summary>
+    private void LaneStates(EditSession s, in FieldLayout l, double t)
+    {
+        Array.Clear(_autoPressed, 0, _autoPressed.Length);
+        Array.Clear(_autoHeld, 0, _autoHeld.Length);
+        Array.Clear(_autoFlash, 0, _autoFlash.Length);
+        _activeHolds.Clear();
+        var notes = s.Doc.Notes;
+        var reach = Math.Max(MaxHold(s.Doc), Math.Max(PressSeconds, LaneView.FlashSeconds));
+        // 从最近按下的往前找：每条轨道先找到的是最近一次（同面板 Flash 记最近一次命中）
+        for (var i = Math.Min(s.FirstAtOrAfter(t), notes.Count) - 1; i >= 0 && t - notes[i].HintTime <= reach; i--)
+        {
+            if (!Passed(s, i, t))
+            {
+                continue;
+            }
+
+            var n = notes[i];
+            var dt = t - n.HintTime;
+            var color = NoteColor(n);
+            for (var j = 0; j < n.Lanes.Count; j++)
+            {
+                var p = n.Lanes[j];
+                if (p.Lane < 0 || p.Lane >= _autoFlash.Length)
+                {
+                    continue;
+                }
+
+                if (dt < LaneView.FlashSeconds && _autoFlash[p.Lane] <= 0)
+                {
+                    _autoFlash[p.Lane] = 1 - (float)(dt / LaneView.FlashSeconds);
+                    _autoFlashColor[p.Lane] = color;
+                }
+
+                if (dt < Math.Max(p.Hold, PressSeconds))
+                {
+                    _autoPressed[p.Lane] = true;
+                }
+
+                if (p.Hold > 0 && dt < p.Hold)
+                {
+                    _autoHeld[p.Lane] ??= color;
+                    _activeHolds.Add((i, j, color, (float)((p.Hold - dt) * l.Pps)));
+                }
+            }
+        }
+    }
+
+    /// <summary>按住中的长按（同面板）：身体下端钉在接收器上、上端随时间往下缩，头停在接收器上亮一档。</summary>
+    private void ActiveHolds(EditSession s, in FieldLayout l)
+    {
+        var notes = s.Doc.Notes;
+        var time = (float)s.ViewTime;
+        foreach (var (i, j, color, tail) in _activeHolds)
+        {
+            var n = notes[i];
+            var lane = n.Lanes[j].Lane;
+            LaneView.EditorActiveHold(Main.Settings, l.LaneX(LaneOf(n, j, lane)), l.LaneW, l.JudgeY, lane, l.Keys, color, tail, time);
         }
     }
 
@@ -470,16 +571,28 @@ internal sealed partial class EditorLayer
 
         var below = LaneView.EditorReceptorBelow(settings, l.LaneW);
         var marked = single != null ? NoteColor(single) : Color.white;
+
+        // 光柱、柔光先全部画完再画接收器（同面板），免得后一条轨道的光盖住前一个接收器
+        for (var lane = 0; lane < l.Keys && lane < _autoFlash.Length; lane++)
+        {
+            LaneView.EditorLaneGlow(settings, l.LaneX(lane), l.LaneW, l.JudgeY, _autoHeld[lane], _autoFlash[lane], _autoFlashColor[lane], (float)s.ViewTime);
+        }
+
         for (var lane = 0; lane < l.Keys; lane++)
         {
             var x = l.LaneX(lane);
             var hit = new Rect(x + 2, l.JudgeY + 10, l.LaneW - 4, below - 6); // 判定线以上留给点音符
             var hover = _ui.Hover("lane" + lane, hit);
             var clicked = _ui.Click(hit, out var pressed);
-            var flash = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
             var label = lane < s.Doc.KeyLabels.Count ? KeyBindings.Display(s.Doc.KeyLabels[lane]) : (lane + 1).ToString();
-            // 接收器亮起只表示按下（鼠标按住接收器）或刚按到这条轨道的闪光，同面板；选中音符用的轨道在接收器下方另画色条，播放时不画
-            LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, pressed, flash, marked, label);
+            // 接收器亮起只表示按下或命中，同面板：谱面时间到了这条轨道的音符（LaneStates）、鼠标按住接收器、刚用这条轨道的键改了音符；
+            // 选中音符用的轨道在接收器下方另画色条，播放时不画
+            var auto = lane < _autoFlash.Length ? _autoFlash[lane] : 0;
+            var edit = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
+            var held = lane < _autoHeld.Length ? _autoHeld[lane] : null;
+            var autoColor = lane < _autoFlashColor.Length ? _autoFlashColor[lane] : marked;
+            LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, pressed || (lane < _autoPressed.Length && _autoPressed[lane]), held,
+                Mathf.Max(auto, edit), auto >= edit ? autoColor : marked, label);
             if (!_player.Playing && single != null && single.Lanes.Any(p => p.Lane == lane))
             {
                 LaneView.EditorLaneMarker(settings, x, l.LaneW, l.JudgeY, marked);
