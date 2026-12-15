@@ -416,7 +416,7 @@ internal sealed partial class EditorLayer
 
         foreach (var c in step.Changes)
         {
-            _laneMoves[c.Note] = (s.Doc.Notes[c.Note].Lanes, Now);
+            SlideFrom(s.Doc.Notes[c.Note]);
         }
     }
 

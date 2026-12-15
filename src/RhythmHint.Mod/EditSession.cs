@@ -177,6 +177,7 @@ internal sealed class EditSession
         Chart = CustomFingering.ChartPrint(snapshot.Hits);
         End = snapshot.Hits.Count > 0 ? snapshot.Hits[snapshot.Hits.Count - 1].Time : 0;
         Track = track;
+        track?.MarkHits(snapshot.Hits);
     }
 
     /// <summary>轨道预览用的这一关（建会话时游戏已载入这一关，从场景里读一次）；读不到为 null。</summary>

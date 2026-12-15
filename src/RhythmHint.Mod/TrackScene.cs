@@ -28,6 +28,14 @@ internal sealed class TrackScene
         AngleLength = new float[count];
         Ccw = new bool[count];
         Meshes = new Mesh?[count];
+        Spin = new float[count];
+        Hit = new bool[count];
+        Local = new Matrix4x4[count];
+        for (var i = 0; i < count; i++)
+        {
+            Local[i] = Matrix4x4.identity;
+        }
+
         Materials = new Material?[count];
         Textures = new Texture?[count];
     }
@@ -48,6 +56,33 @@ internal sealed class TrackScene
 
     /// <summary>游戏为这块砖生成的网格；没有（读不到）为 null。</summary>
     public Mesh?[] Meshes { get; }
+
+    /// <summary>
+    /// 砖块本身的朝向（度，scrFloor.startRot.z：建关卡时定下，不含 PositionTrack 的旋转，那部分在 <see cref="TrackMotion"/> 的旋转里）。
+    /// 2026-12-14 用户：老关卡（贴图砖）所有砖都朝一个方向。网格砖的转角做进了网格，朝向一般是 0；贴图砖是同一张贴图靠 transform 转到各自方向。
+    /// </summary>
+    public float[] Spin { get; }
+
+    /// <summary>
+    /// 画砖的那个物体相对砖块本身的变换（贴图砖的贴图挂在子物体上时，它自己的旋转、翻转、缩放；挂在砖块本身时为单位矩阵）。
+    /// 照游戏实际用的 transform 读，所以网格砖不会被转两次。
+    /// </summary>
+    public Matrix4x4[] Local { get; }
+
+    /// <summary>这块砖要按（音符落在这块砖上）：星球落到这样的砖时预览圈一下（同网页编辑器）。</summary>
+    public bool[] Hit { get; }
+
+    /// <summary>记下哪些砖要按（建编辑会话时，按这一关的音符）。</summary>
+    public void MarkHits(IEnumerable<TileHit> hits)
+    {
+        foreach (var h in hits)
+        {
+            if (h.TileIndex >= 0 && h.TileIndex < Count)
+            {
+                Hit[h.TileIndex] = true;
+            }
+        }
+    }
 
     /// <summary>这块砖自己的材质（游戏的对象，不归这里管）。</summary>
     public Material?[] Materials { get; }
@@ -148,13 +183,42 @@ internal sealed class TrackScene
         }
 
         ReadPlanets(scene);
-        Main.Mod.Logger.Log($"手序编辑器：轨道预览读入 {floors.Count} 块砖（游戏网格 {meshes} 块），{(fx?["actions"] as JArray)?.Count ?? 0} 个轨道事件");
+        var hidden = 0;
+        for (var i = 0; i < scene.Count; i++)
+        {
+            hidden += scene.Motion.State(i, times[0]).Alpha < 0.5 ? 1 : 0;
+        }
+
+        LogShape(floors, scene);
+        Main.Mod.Logger.Log($"手序编辑器：轨道预览读入 {floors.Count} 块砖（游戏网格 {meshes} 块），{(fx?["actions"] as JArray)?.Count ?? 0} 个轨道事件，开头被轨道事件藏起来的砖 {hidden} 块");
         return scene;
+    }
+
+    /// <summary>
+    /// 记下前几块砖的变换和网格范围（2026-12-14 用户截图 Triple Sec：砖块挤在预览上沿、和星球对不上，游戏外复现不了）：
+    /// 砖块本身和画砖物体的位置、朝向、缩放，网格的中心和大小，预览按哪个矩阵画。只在读入时写一次。
+    /// </summary>
+    private static void LogShape(List<scrFloor> floors, TrackScene scene)
+    {
+        for (var i = 0; i < floors.Count && i < 3; i++)
+        {
+            var f = floors[i];
+            if (f == null || scene.Meshes[i] is not { } mesh)
+            {
+                continue;
+            }
+
+            var drawn = f.floorRenderer != null && f.floorRenderer.renderer != null ? f.floorRenderer.renderer.transform : f.transform;
+            var b = mesh.bounds;
+            Main.Mod.Logger.Log($"手序编辑器：轨道预览第 {i} 块砖 {f.floorRenderer?.GetType().Name} pos={f.transform.position} startPos={f.startPos} rot={f.transform.eulerAngles} startRot={f.startRot} scale={f.transform.localScale}"
+                + $" drawn={drawn.name} localPos={drawn.localPosition} localRot={drawn.localEulerAngles} localScale={drawn.localScale} meshCenter={b.center} meshSize={b.size} local={scene.Local[i].GetColumn(3)}");
+        }
     }
 
     /// <summary>这块砖的样子：网格砖取游戏生成的网格和这块砖的材质，贴图砖取贴图和材质。</summary>
     private static bool Look(TrackScene scene, scrFloor f, int i)
     {
+        scene.Spin[i] = f.startRot.z;
         switch (f.floorRenderer)
         {
             case FloorMeshRenderer mesh when mesh.material != null:
@@ -165,11 +229,13 @@ internal sealed class TrackScene
                 }
 
                 scene.Meshes[i] = filter.sharedMesh;
+                scene.Local[i] = Relative(f.transform, filter.transform, false, false);
                 scene.Materials[i] = mesh.material;
                 scene._probe ??= mesh.material;
                 return true;
             case FloorSpriteRenderer sprite when sprite.renderer is SpriteRenderer sr && sr.sprite != null:
                 scene.Meshes[i] = SpriteMesh(sr.sprite);
+                scene.Local[i] = Relative(f.transform, sr.transform, sr.flipX, sr.flipY);
                 scene.Materials[i] = sr.sharedMaterial;
                 scene.Textures[i] = sr.sprite.texture;
                 scene._probe ??= sr.sharedMaterial;
@@ -177,6 +243,16 @@ internal sealed class TrackScene
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// 画砖的物体相对砖块本身的变换：去掉砖块自己的位置、旋转、缩放（这些按时间算），留下子物体的旋转、翻转、缩放；
+    /// 贴图翻转（SpriteRenderer.flipX/flipY）照游戏画成镜像。
+    /// </summary>
+    private static Matrix4x4 Relative(Transform floor, Transform drawn, bool flipX, bool flipY)
+    {
+        var m = floor.worldToLocalMatrix * drawn.localToWorldMatrix;
+        return flipX || flipY ? m * Matrix4x4.Scale(new Vector3(flipX ? -1 : 1, flipY ? -1 : 1, 1)) : m;
     }
 
     private static readonly Dictionary<Sprite, Mesh> SpriteMeshes = new();

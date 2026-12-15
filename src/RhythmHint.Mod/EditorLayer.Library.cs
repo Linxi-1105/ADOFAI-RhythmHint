@@ -736,7 +736,7 @@ internal sealed partial class EditorLayer
             var grow = tier > 0 ? Mathf.Lerp(0.6f, 1, shown) : 1;
             var saved = Alpha;
             Alpha = saved * (tier > 0 ? Mathf.Lerp(0.3f, 1, shown) : 1);
-            TierIcon(new Rect(x + (icon * (1 - grow) / 2), row.center.y - (icon * grow / 2), icon * grow, icon * grow), tier);
+            TierIcon(new Rect(x + (icon * (1 - grow) / 2), row.center.y - (icon * grow / 2), icon * grow, icon * grow), tier, tier <= 0 && _library.NoHits(entry.Path));
             Alpha = saved;
             x += icon + 18;
         }
@@ -766,8 +766,11 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>TUF 估算难度图标（DifficultyBadge，TUF 官方图标，CC BY 4.0）；还没有估算时画一个写着「未估算」的浅色圆角块（示意页 .nod）。</summary>
-    private static void TierIcon(Rect r, int tier)
+    /// <summary>
+    /// TUF 估算难度图标（DifficultyBadge，TUF 官方图标，CC BY 4.0）；还没有估算时画一个写着「未估算」的浅色圆角块（示意页 .nod），
+    /// 估算过、没有要按的砖时（<paramref name="noHits"/>）同样的块里写「无可按砖块」。
+    /// </summary>
+    private static void TierIcon(Rect r, int tier, bool noHits = false)
     {
         if (tier > 0 && DifficultyBadge.IconFor(tier) is { } icon)
         {
@@ -782,7 +785,57 @@ internal sealed partial class EditorLayer
         }
 
         Fill(r, With(Color.white, 0.06f), r.width * 0.26f);
-        Label(r, Lang.T("未估算"), 12, With(Text3, 0.8f), anchor: TextAnchor.MiddleCenter);
+        if (!noHits)
+        {
+            Label(r, Lang.T("未估算"), 12, With(Text3, 0.8f), anchor: TextAnchor.MiddleCenter);
+            return;
+        }
+
+        // 块只有 46–64 宽：一行放不下时缩到 11 号换行
+        var text = Lang.T("无可按砖块");
+        var inner = new Rect(r.x + 4, r.y, r.width - 8, r.height);
+        if (Measure(text, 12).x <= inner.width)
+        {
+            Label(inner, text, 12, With(Text3, 0.8f), anchor: TextAnchor.MiddleCenter);
+        }
+        else
+        {
+            Label(inner, SpacedLines(text, 11, inner.width), 11, With(Text3, 0.8f), anchor: TextAnchor.MiddleCenter, wrap: true);
+        }
+    }
+
+    private static readonly Dictionary<(string, int), string> SpaceBreaks = new();
+
+    /// <summary>
+    /// 有空格的字（英、韩文）在空格处断成几行，每行不超过 width；Unity 换行对韩文按字断，所以自己断。
+    /// 没有空格的（中、日文）原样返回，交给 Unity 按字换行。结果按字和宽度记住（选中时块的宽度在动，最多十几种宽度）。
+    /// </summary>
+    private static string SpacedLines(string text, int size, float width)
+    {
+        var key = (text, Mathf.FloorToInt(width));
+        if (SpaceBreaks.TryGetValue(key, out var shown))
+        {
+            return shown;
+        }
+
+        var lines = new List<string>();
+        var line = string.Empty;
+        foreach (var word in text.Split(' '))
+        {
+            var tryLine = line.Length == 0 ? word : line + " " + word;
+            if (line.Length > 0 && Measure(tryLine, size).x > width)
+            {
+                lines.Add(line);
+                line = word;
+            }
+            else
+            {
+                line = tryLine;
+            }
+        }
+
+        lines.Add(line);
+        return SpaceBreaks[key] = string.Join("\n", lines);
     }
 
     /// <summary>行尾的小圆点：有专属手序（绿）、有没保存的修改（橙，只认得出这次运行打开过的关卡）。</summary>

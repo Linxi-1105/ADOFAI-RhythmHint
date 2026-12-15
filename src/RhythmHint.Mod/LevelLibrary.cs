@@ -9,15 +9,16 @@ using UnityEngine;
 
 namespace RhythmHint;
 
-/// <summary>曲库里的一关：关卡文件、所在文件夹、从文件里读出的信息、修改时间。</summary>
+/// <summary>曲库里的一关：关卡文件、所在文件夹、从文件里读出的信息、修改时间和大小。</summary>
 internal sealed class LibraryLevel
 {
-    public LibraryLevel(string path, LevelHeader header, DateTime modified)
+    public LibraryLevel(string path, LevelHeader header, DateTime modified, long size)
     {
         Path = path;
         Folder = System.IO.Path.GetDirectoryName(path) ?? string.Empty;
         Header = header;
         Modified = modified;
+        Size = size;
         SongKey = CustomFingering.SongKey(header.Song, header.Artist);
         Points = LevelHeader.PathPoints(header.Angles.Count > CoverTiles ? header.Angles.Take(CoverTiles).ToList() : header.Angles);
         Hue = LevelLibrary.NameHue(header.Song + header.Artist);
@@ -33,6 +34,9 @@ internal sealed class LibraryLevel
     public LevelHeader Header { get; }
 
     public DateTime Modified { get; }
+
+    /// <summary>关卡文件的大小（字节），和 <see cref="Modified"/> 一起判断文件改过没有。</summary>
+    public long Size { get; }
 
     /// <summary>曲师和曲名的比较用写法（和手序文件的 SongKey 一样），找这一关的手序文件用。</summary>
     public string SongKey { get; }
@@ -62,7 +66,22 @@ internal sealed class LibraryLevel
 /// 一关的估算难度（TUF 档位 1–60，0 为未估算）、时长（秒，0 为不知道）和按键数（0 为不知道）。
 /// 曲库里只读关卡文件头，算不出这些：从回放（录制时记下的估算难度和歌曲长度）和在游戏里载入过时记下的（见 <see cref="LevelLibrary.Remember"/>）来。
 /// </summary>
-internal readonly record struct LevelStats(int Tier, double Seconds, int Hits);
+internal readonly record struct LevelStats(int Tier, double Seconds, int Hits)
+{
+    /// <summary>
+    /// 读得出、但没有要按的砖（只有装饰、镜头事件的「仅背景」关卡，2026-12-14 用户反馈「估算全部难度」每次都算不出同一首）时，
+    /// 记下估算那一刻关卡文件的修改时间和大小：不再算作未估算、不算读不出；文件改过（时间或大小不同）就作废、重新估算。其余情况为 null。
+    /// </summary>
+    public LevelFileStamp? NoHits { get; init; }
+}
+
+/// <summary>关卡文件的修改时间（UTC 刻度）和大小，判断文件改过没有用。</summary>
+internal readonly record struct LevelFileStamp(long ModifiedTicks, long Size)
+{
+    public static LevelFileStamp Of(FileInfo file) => new(file.LastWriteTimeUtc.Ticks, file.Length);
+
+    public bool Matches(LibraryLevel level) => level.Modified.Ticks == ModifiedTicks && level.Size == Size;
+}
 
 /// <summary>
 /// 曲库：自制关卡在哪里（同游戏自制关卡选关界面，scnCLS.GetLibraryItemDirs）——文档\A Dance of Fire and Ice\Worlds 下的每个文件夹，
@@ -134,7 +153,7 @@ internal sealed class LevelLibrary
 
         foreach (var level in task.Result)
         {
-            if (_known.TryGetValue(level.Path, out var old) && old.Modified == level.Modified)
+            if (_known.TryGetValue(level.Path, out var old) && old.Modified == level.Modified && old.Size == level.Size)
             {
                 continue;
             }
@@ -154,13 +173,17 @@ internal sealed class LevelLibrary
     /// <summary>这一关的估算难度、时长、按键数（没有记录时三项都是 0）。</summary>
     public LevelStats StatsOf(string path) => _stats.TryGetValue(path, out var stats) ? stats : default;
 
+    /// <summary>这一关估算过、没有要按的砖，且关卡文件之后没有改过（曲库还没扫到这一关时为 false）。</summary>
+    public bool NoHits(string path) =>
+        _stats.TryGetValue(path, out var stats) && stats.NoHits is { } stamp && _known.TryGetValue(path, out var level) && stamp.Matches(level);
+
     /// <summary>
     /// 记下现在所在关卡的数据（编辑器打开时在关卡里、或从曲库载入了这一关）：下次在曲库里不在这一关时也能显示估算难度、时长和按键数。
     /// 和记过的一样时不写文件；写不进去（权限、磁盘满）只记日志，曲库照常用内存里的。
     /// </summary>
     public void Remember(string path, LevelStats stats)
     {
-        if (path.Length == 0 || (stats.Tier <= 0 && stats.Seconds <= 0 && stats.Hits <= 0))
+        if (path.Length == 0 || (stats.NoHits == null && stats.Tier <= 0 && stats.Seconds <= 0 && stats.Hits <= 0))
         {
             return;
         }
@@ -182,18 +205,31 @@ internal sealed class LevelLibrary
         }
     }
 
-    /// <summary>把记下的关卡数据写进文件（先写临时文件再换上）。</summary>
+    /// <summary>没有要按的砖的关卡在 level-stats.tsv 里那一行的第 5 列。</summary>
+    private const string NoHitsMark = "nohits";
+
+    /// <summary>
+    /// 把记下的关卡数据写进文件（先写临时文件再换上）。一行一关：档位、时长、按键数、关卡路径，Tab 分隔。
+    /// 没有要按的砖的关卡在路径后面多写三列：nohits、修改时间刻度、文件大小。只往后加列、前四列不变：
+    /// 旧版 Mod 只认正好四列的行，多出列的行整行跳过、不报错（旧版里这一关显示为未估算）。
+    /// </summary>
     private void WriteStats()
     {
         _statsPending = false;
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(StatsFile)!);
-            var lines = _remembered.Select(kv => string.Join("\t",
-                kv.Value.Tier.ToString(CultureInfo.InvariantCulture),
-                kv.Value.Seconds.ToString("0.###", CultureInfo.InvariantCulture),
-                kv.Value.Hits.ToString(CultureInfo.InvariantCulture),
-                kv.Key));
+            var lines = _remembered.Select(kv =>
+            {
+                var line = string.Join("\t",
+                    kv.Value.Tier.ToString(CultureInfo.InvariantCulture),
+                    kv.Value.Seconds.ToString("0.###", CultureInfo.InvariantCulture),
+                    kv.Value.Hits.ToString(CultureInfo.InvariantCulture),
+                    kv.Key);
+                return kv.Value.NoHits is { } stamp
+                    ? string.Join("\t", line, NoHitsMark, stamp.ModifiedTicks.ToString(CultureInfo.InvariantCulture), stamp.Size.ToString(CultureInfo.InvariantCulture))
+                    : line;
+            });
             AtomicFile.WriteAllText(StatsFile, string.Join(Environment.NewLine, lines) + Environment.NewLine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -279,6 +315,14 @@ internal sealed class LevelLibrary
                     {
                         var old = stats.TryGetValue(parts[3], out var o) ? o : default;
                         stats[parts[3]] = new LevelStats(tier > 0 ? tier : old.Tier, seconds > 0 ? seconds : old.Seconds, hits);
+                    }
+                    else if (parts.Length == 7
+                        && parts[3].Length > 0
+                        && parts[4] == NoHitsMark
+                        && long.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks)
+                        && long.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
+                    {
+                        stats[parts[3]] = new LevelStats(0, 0, 0) { NoHits = new LevelFileStamp(ticks, size) };
                     }
                 }
             }
@@ -509,8 +553,9 @@ internal sealed class LevelLibrary
                     return;
                 }
 
-                var modified = File.GetLastWriteTimeUtc(file);
-                if (known.TryGetValue(file, out var old) && old.Modified == modified)
+                var info = new FileInfo(file);
+                var modified = info.LastWriteTimeUtc;
+                if (known.TryGetValue(file, out var old) && old.Modified == modified && old.Size == info.Length)
                 {
                     result.Add(old);
                     return;
@@ -519,7 +564,7 @@ internal sealed class LevelLibrary
                 var header = LevelHeader.Parse(File.ReadAllText(file));
                 if (header != null)
                 {
-                    result.Add(new LibraryLevel(file, header, modified));
+                    result.Add(new LibraryLevel(file, header, modified, info.Length));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
