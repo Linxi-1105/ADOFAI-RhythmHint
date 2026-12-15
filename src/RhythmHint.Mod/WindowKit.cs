@@ -1041,8 +1041,10 @@ internal sealed class Ui
 
         if (selected >= 0 && selected < items.Length)
         {
+            // 选中框的位置相对这排选项算：整排在动（手序编辑器的抽屉滑出、设置窗口换页滑进来）时选中框跟着一起走，
+            // 只在换选项时滑过去。原来追屏幕上的绝对位置，整排一动选中框就落在后面、和选项错开（2026-12-14 用户）
             var target = items[selected];
-            var px = Motion.Animate(SK("seg:", id, ":x"), target.x, Motion.Page);
+            var px = r.x + Motion.Animate(SK("seg:", id, ":x"), target.x - r.x, Motion.Page);
             var pw = Motion.Animate(SK("seg:", id, ":w"), target.width, Motion.Page);
             var pill = new Rect(px, target.y, pw, target.height);
             Fill(pill, With(Color.white, 0.12f), 8);
