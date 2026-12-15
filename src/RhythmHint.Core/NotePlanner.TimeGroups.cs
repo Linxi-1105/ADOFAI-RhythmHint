@@ -12,7 +12,7 @@ public static partial class NotePlanner
     }
 
     private static List<PlannedNote> PlanTimeGroups(List<List<TileHit>> moments, FingeringOptions options,
-        IReadOnlyDictionary<int, TrackAxis>? axes)
+        IReadOnlyDictionary<int, TrackAxis>? axes, HashSet<int>? compactTriples = null)
     {
         var notes = new List<PlannedNote>(moments.Count);
         var heldUntil = new[] { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
@@ -23,7 +23,10 @@ public static partial class NotePlanner
         {
             var end = start + 1;
             while (end < actions.Count && actions[end].ContinuesPhrase) end++;
-            var hand = PhraseStartingHand(actions, start, end, options.ChordsOnOtherHand);
+            // 独立乐句以同手三押起步时，按多押偏好起手。后面的重分组不能把开头整段翻手。
+            var hand = compactTriples?.Contains(moments[actions[start].Moment][0].TileIndex) == true
+                ? (options.ChordsOnOtherHand ? 0 : 1)
+                : PhraseStartingHand(actions, start, end, options.ChordsOnOtherHand);
             for (var i = start; i < end; i++)
             {
                 var action = actions[i];

@@ -111,6 +111,7 @@ internal static class EditorLauncher
             ArrowNotes = settings.ArrowNotes,
             NotesUpward = settings.NotesUpward,
             KeyLabels = main.KeyLabels,
+            TrainingBaseline = main.TrainingBaseline,
             AdditionalReferences = main.AdditionalReferences,
             Variants = variants,
             Beats = snapshot.Beats,

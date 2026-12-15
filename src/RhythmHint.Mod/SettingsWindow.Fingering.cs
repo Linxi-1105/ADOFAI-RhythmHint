@@ -84,6 +84,10 @@ internal sealed partial class SettingsWindow
             Lang.T("底力不足时调高此值。"),
             s.ResetWindowMs, 100, 300, 5, v => Ms(v));
         s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), Lang.T("关闭后极快段也由两只手的一号键交替。"), s.UseRoll);
+        s.UsePulseRolls = _ui.Choice("pulseRolls", "roll", Lang.T("6K / 8K 多指分组"),
+            s.UseRoll ? Lang.T("按换手节奏安排二轮、三轮和多押后的单点。")
+                : Lang.T("开启「极快时同手轮指」后生效。"),
+            s.UsePulseRolls, Lang.T("原排法"), Lang.T("试验排法"));
         _ui.EndCard();
     }
 
@@ -197,10 +201,12 @@ internal sealed partial class SettingsWindow
         if (showJack)
         {
             s.JackWindowMs = _ui.SliderInt("jack", "repeat", Lang.T("同键最短间隔"),
-                Lang.T("强弱拍和多键轮指会避免新增短于此间隔的同键连按。"), s.JackWindowMs, 50, 300, 5, v => Ms(v));
+                s.UsePulseRolls && s.UseRoll && (s.AutoKeyCount || s.KeyCount > Lanes.Count)
+                    ? Lang.T("试验排法允许轮指后回主指，保护间隔上限为换手间隔的 75%。")
+                    : Lang.T("强弱拍和多键轮指会避免新增短于此间隔的同键连按。"), s.JackWindowMs, 50, 300, 5, v => Ms(v));
         }
         s.ChordAngleDeg = _ui.SliderInt("angle", "angle", Lang.T("合成多押的转角"),
-            Lang.T("相邻两块单砖在此角度内且相隔不超过 {0} 毫秒时合为双押，谱面加速时最多 {1} 毫秒。连续三块及以上按连打处理。", CloseChordGapMs, MaxChordGapMs),
+            Lang.T("双押间隔上限为 {0} 毫秒，谱面加速时为 {1} 毫秒。6K、8K 还会识别首尾 30 毫秒内、间隔接近的两次小转角，三押同排。", CloseChordGapMs, MaxChordGapMs),
             s.ChordAngleDeg, 0, 60, 1, v => v.ToString(CultureInfo.InvariantCulture) + "°");
     }
 

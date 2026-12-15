@@ -66,6 +66,8 @@ public sealed class SessionVariant
 
     public IReadOnlyList<string> KeyLabels { get; set; } = Array.Empty<string>();
 
+    public IReadOnlyList<PlannedNote>? TrainingBaseline { get; set; }
+
     public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 }
 
@@ -119,6 +121,8 @@ public sealed class EditorSession
 
     public IReadOnlyList<string> KeyLabels { get; set; } = new[] { "D", "F", "J", "K" };
 
+    public IReadOnlyList<PlannedNote>? TrainingBaseline { get; set; }
+
     public Dictionary<string, IReadOnlyList<PlannedNote>> AdditionalReferences { get; set; } = new(StringComparer.Ordinal);
 
     public IReadOnlyList<BeatLine> Beats { get; set; } = Array.Empty<BeatLine>();
@@ -165,6 +169,7 @@ public sealed class EditorSession
                 UsedFile = UsedFile,
                 FileName = FileName,
                 KeyLabels = KeyLabels,
+                TrainingBaseline = TrainingBaseline,
                 AdditionalReferences = AdditionalReferences,
             });
 
@@ -307,6 +312,7 @@ public sealed class EditorSession
 
         w.WriteEndArray();
 
+        if (v.TrainingBaseline != null) CustomFingering.WriteNotes(w, "trainingBaseline", v.TrainingBaseline);
         w.WritePropertyName("references");
         w.WriteStartObject();
         foreach (var reference in v.AdditionalReferences)

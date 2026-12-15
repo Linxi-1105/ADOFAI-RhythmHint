@@ -8,6 +8,7 @@
 // 用法：dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱.pez/.json] [--from 秒] [--seconds 秒]
 //       [--reset 毫秒] [--jack 毫秒] [--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand]   临时试排键参数
 //       [--keys 4|6|8]   键数（默认 4）
+//       [--classic-rolls]   6K / 8K 改用原排法，默认使用游戏里的试验多指分组
 //       [--export 文件.json]   导出砖块时间和节拍线，给 tools/layout-lab 网页用
 //       [--editor-session 目录] [--accent off|regular|high]   给手序编辑器写 session.js（和游戏里「编辑本关手序」一样，离线近似：没有游戏音频采样）；
 //                                               4K 使用时间分组，强弱拍默认关闭。比如写进 src/RhythmHint.Editor 后直接打开 index.html 看界面
@@ -24,7 +25,7 @@ var files = args.Where((a, i) => !a.StartsWith("--", StringComparison.Ordinal)
 double from = ReadOption("--from", 0), span = ReadOption("--seconds", 6);
 if (files.Count == 0)
 {
-    Console.Error.WriteLine("用法：dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱] [--from 秒] [--seconds 秒] [--reset|--jack|--chord 毫秒] [--no-roll] [--inner-roll] [--left-handed] [--chord-other-hand] [--accent off|regular|high] [--keys 4|6|8] [--editor-session 目录]");
+    Console.Error.WriteLine("dotnet run tools/Preview.cs -- <关卡.adofai> [参考谱] [--from 秒] [--seconds 秒] [--reset|--jack|--chord 毫秒] [--no-roll] [--classic-rolls] [--inner-roll] [--left-handed] [--chord-other-hand] [--accent off|regular|high] [--keys 4|6|8] [--editor-session 目录]");
     return 2;
 }
 
@@ -45,6 +46,7 @@ catch (ArgumentException ex)
 var options = new FingeringOptions();
 options.ResetWindow = ReadOption("--reset", options.ResetWindow * 1000) / 1000;
 options.UseRoll = !args.Contains("--no-roll");
+options.UsePulseRolls = !args.Contains("--classic-rolls");
 options.OuterRoll = !args.Contains("--inner-roll");
 options.LeftHanded = args.Contains("--left-handed");
 options.ChordsOnOtherHand = args.Contains("--chord-other-hand");
@@ -180,6 +182,7 @@ if (sessionFolder != null)
         FileName = fingering.SuggestedFileName(),
         SaveFolder = Path.Combine(sessionFolder, "Fingerings"),
         Language = "zh-Hans",
+        TrainingBaseline = main.TrainingBaseline,
         AdditionalReferences = main.AdditionalReferences,
         Beats = grid.Lines,
         Tempo = BeatGrid.MusicalTempo(speeds, crotchet).ConvertAll(t => (t.Time, 60 / t.SecondsPerBeat)),

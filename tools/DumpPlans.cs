@@ -7,7 +7,7 @@
 // 读 RHYTHMHINT_WORKSHOP（创意工坊 977950 文件夹，递归找 .adofai）和 RHYTHMHINT_TUF（TUF 校准谱文件夹的 levels/）。
 // 每关、每种设置一行：关卡、设置、提示个数、所有提示（砖号、时间、轨道、长按）的 SHA-256。
 // 用法：
-//   dotnet run tools/DumpPlans.cs -- <输出.tsv> [--keys 4|6|8]
+//   dotnet run tools/DumpPlans.cs -- <输出.tsv> [--keys 4|6|8] [--classic-rolls]
 // 比较：两份输出逐行相同就是逐音一样；不同的行指出是哪一关、哪种设置。
 
 using System.Globalization;
@@ -20,11 +20,12 @@ using RhythmHint.Reference;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length < 1)
 {
-    Console.Error.WriteLine("用法：dotnet run tools/DumpPlans.cs -- <输出.tsv> [--keys 4|6|8]");
+    Console.Error.WriteLine("dotnet run tools/DumpPlans.cs -- <输出.tsv> [--keys 4|6|8] [--classic-rolls]");
     return 2;
 }
 
 var keys = 4;
+var usePulseRolls = !args.Contains("--classic-rolls");
 for (var i = 1; i < args.Length; i++)
 {
     if (args[i] == "--keys" && i + 1 < args.Length)
@@ -110,6 +111,7 @@ foreach (var (name, path) in levels)
     foreach (var (variant, options) in variants)
     {
         options.Keys = keys;
+        options.UsePulseRolls = usePulseRolls;
         options.LevelBeat = level.Crotchet; // 和游戏里一样带上关卡起始一拍（认加速画的多押）
         var notes = NotePlanner.Plan(hits, options, rhythm);
         var text = new StringBuilder();

@@ -262,6 +262,9 @@ public sealed partial class Settings
     /// <summary>很快的地方同一只手轮指。关闭时用两只手的一号键交替。</summary>
     public bool UseRoll = true;
 
+    /// <summary>6K、8K 按换手节奏分组，关掉可回到原来的多键排法。</summary>
+    public bool UsePulseRolls = true;
+
     /// <summary>兼容旧设置。原来选了内侧先按的玩家迁移为左右手区都互换。</summary>
     public bool OuterRoll = true;
 
@@ -692,6 +695,7 @@ public sealed partial class Settings
         ChordFocusMs = d.ChordFocusMs;
         JackWindowMs = d.JackWindowMs;
         UseRoll = d.UseRoll;
+        UsePulseRolls = d.UsePulseRolls;
         OuterRoll = d.OuterRoll;
         SwapLeft4 = SwapRight4 = SwapLeft6 = SwapRight6 = SwapLeft8 = SwapRight8 = false;
         Accent = d.Accent;
@@ -739,12 +743,12 @@ public sealed partial class Settings
     /// 变了才拼成 <see cref="FingeringKey"/>。
     /// </summary>
     private readonly record struct PlanInputs(
-        int ChordAngleDeg, int ResetWindowMs, int JackWindowMs, bool UseRoll, HandRoles Roles, AccentStrength Accent,
+        int ChordAngleDeg, int ResetWindowMs, int JackWindowMs, bool UseRoll, bool UsePulseRolls, HandRoles Roles, AccentStrength Accent,
         bool LeftHanded, bool ChordsOnOtherHand, bool UseCustomFingering,
         bool AutoKeyCount, int KeyCount, int SixKeysFromTier, int EightKeysFromTier)
     {
         public static PlanInputs Of(Settings s) => new(
-            s.ChordAngleDeg, s.ResetWindowMs, s.JackWindowMs, s.UseRoll, s.Roles, s.Accent,
+            s.ChordAngleDeg, s.ResetWindowMs, s.JackWindowMs, s.UseRoll, s.UsePulseRolls, s.Roles, s.Accent,
             s.LeftHanded, s.ChordsOnOtherHand, s.UseCustomFingering,
             s.AutoKeyCount, s.KeyCount, s.SixKeysFromTier, s.EightKeysFromTier);
 
@@ -754,6 +758,7 @@ public sealed partial class Settings
             ResetWindow = ResetWindowMs / 1000.0,
             JackWindow = JackWindowMs / 1000.0,
             UseRoll = UseRoll,
+            UsePulseRolls = UsePulseRolls,
             Roles = Roles,
             Accent = Accent,
             LeftHanded = LeftHanded,
