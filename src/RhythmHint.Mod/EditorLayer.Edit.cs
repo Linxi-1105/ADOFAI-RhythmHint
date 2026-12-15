@@ -521,7 +521,10 @@ internal sealed partial class EditorLayer
         }
     }
 
-    /// <summary>玩家在 F8 里给这一关选过别的文件时，改成刚存的这份（否则存了也用不上）。没选过时游戏照常自动认出新文件。</summary>
+    /// <summary>
+    /// 玩家在 F8 里给这一关选过别的文件时，改成刚存的这份（否则存了也用不上）。没选过时游戏照常自动认出新文件。
+    /// 存的键数和当前用的不同时也照样改（2026-12-14 用户确认保持）。
+    /// </summary>
     private static void UseSaved(EditSession s, string name)
     {
         var settings = Main.Settings;
