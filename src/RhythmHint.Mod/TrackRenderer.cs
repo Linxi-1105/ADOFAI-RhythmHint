@@ -19,6 +19,12 @@ internal sealed class TrackRenderer : IDisposable
     private static readonly int FlashId = Shader.PropertyToID("_Flash");
     private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
+    /// <summary>
+    /// 星球已经到过的砖画多淡（透明度乘这个数）：看得出预览里的星球什么时候碰到砖块（2026-12-14 用户）。
+    /// 网页编辑器的轨道预览没有这一项，取 0.5：淡到一眼分得出，又不至于看不清已经走过的路线。
+    /// </summary>
+    public const float Played = 0.5f;
+
     private readonly CommandBuffer _cb = new() { name = "RhythmHint track preview" };
     private readonly MaterialPropertyBlock _props = new();
     private readonly List<int> _near = new();
@@ -106,7 +112,7 @@ internal sealed class TrackRenderer : IDisposable
 
         var st = scene.Motion.State(i, t);
         var rv = scene.Motion.Reveal(i, t);
-        var alpha = (float)(st.Alpha * rv.Alpha);
+        var alpha = (float)(st.Alpha * rv.Alpha) * (scene.Time[i] <= t ? Played : 1);
         if (alpha <= 0.003f)
         {
             return;
@@ -115,7 +121,8 @@ internal sealed class TrackRenderer : IDisposable
         var p = scene.Base[i];
         var pos = new Vector3(p.x + (float)(st.Dx + rv.Dx), p.y + (float)(st.Dy + rv.Dy), 0);
         var scale = new Vector3((float)(st.Sx * rv.Scale), (float)(st.Sy * rv.Scale), 1);
-        var matrix = Matrix4x4.TRS(pos, Quaternion.Euler(0, 0, (float)(st.Rot + rv.Rot)), scale);
+        // 砖块本身的朝向（贴图砖靠它转到各自方向）+ 轨道事件的旋转，再叠上画砖那个物体相对砖块的变换（子物体的旋转、翻转）
+        var matrix = Matrix4x4.TRS(pos, Quaternion.Euler(0, 0, scene.Spin[i] + (float)(st.Rot + rv.Rot)), scale) * scene.Local[i];
         var c = scene.Paint.ColorAt(i, t);
         _props.Clear();
         _props.SetColor(ColorId, new Color(c.R, c.G, c.B, c.A));

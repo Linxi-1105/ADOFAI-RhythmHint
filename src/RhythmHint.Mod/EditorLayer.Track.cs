@@ -136,7 +136,7 @@ internal sealed partial class EditorLayer
             {
                 var st = scene.Motion.State(i, t);
                 var rv = scene.Motion.Reveal(i, t);
-                var a = (float)(st.Alpha * rv.Alpha);
+                var a = (float)(st.Alpha * rv.Alpha) * (scene.Time[i] <= t ? TrackRenderer.Played : 1);
                 if (a <= 0.01f)
                 {
                     continue;
