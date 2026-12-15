@@ -13,7 +13,7 @@ namespace RhythmHint;
 /// - 每一页分批搭起来：先是骨架和背景，再是内容，最后是颜色和光；列表一行行从侧面滑进来，标题从左往右擦出来，数字往上数，
 ///   封面由大到正常、由淡到实。到位都是全 Mod 统一的弹簧（Settle = Motion.SpringEase；交互触发的用 Motion.Animate 和预设），不回弹。
 /// - 换页时留一个不动的锚点：曲库的封面飞到编辑页顶栏的小封面，返回时飞回去。
-/// - 音符换键时键从原来的轨道滑到新轨道，选中时外面扩一圈光。
+/// - 音符换键时键从原来画的位置滑到新轨道（弹簧，见 LaneOf）；拖动时键跟着鼠标，松手后滑进落下的轨道；选中时外面扩一圈光。
 /// 界面动效设为「精简」（Motion.Reduced）时去掉位移、缩放和飞行，只留很短的淡入淡出。
 /// </summary>
 internal sealed partial class EditorLayer
@@ -34,8 +34,10 @@ internal sealed partial class EditorLayer
     private float _flightAt = -10;
     private bool _flightToEdit;
 
-    // 音符换键的滑动：音符 Id → 原来的键和开始时间
-    private readonly Dictionary<int, (IReadOnlyList<LanePress> From, float At)> _laneMoves = new();
+    // 音符换键的滑动：正在滑的音符 Id → 最近一帧还没到位的帧号（每个键的位置是 Motion 里的弹簧，见 LaneOf）；
+    // 刚换了键、还没画到的音符 Id → 换键前每个键的轨道和画的位置、当时是否正在滑
+    private readonly Dictionary<int, int> _laneMoves = new();
+    private readonly Dictionary<int, ((int Lane, float At)[] From, bool Flying)> _slideFrom = new();
     private int _rippleNote = -1;
     private float _rippleAt = -10;
 
@@ -388,35 +390,139 @@ internal sealed partial class EditorLayer
         return tex;
     }
 
-    /// <summary>记下这次编辑前每个音符的键（换键后从原来的轨道滑过去）。</summary>
+    /// <summary>记下这次编辑前每个音符的键画在哪（换键后从那里滑过去）。</summary>
     private void RememberLanes(EditDocument doc, EditChange change)
     {
         foreach (var id in change.Keys)
         {
-            _laneMoves[id] = (doc.Notes[id].Lanes, Now);
+            SlideFrom(doc.Notes[id]);
         }
     }
 
-    /// <summary>音符第 index 个键现在画在哪条轨道上（可能在两条轨道之间，正在滑）。</summary>
+    /// <summary>
+    /// 换键前调用：记下这个音符每个键现在画在哪（正在滑的取滑到的位置，正被拖着的取鼠标的位置 <see cref="_dragX"/>），
+    /// 下次画它时再按换好的键配对，从这里滑到新的轨道（<see cref="LaneOf"/>）。精简动效时不记，直接跳过去。
+    /// </summary>
+    private void SlideFrom(EditNote note)
+    {
+        if (Motion.Reduced)
+        {
+            _laneMoves.Remove(note.Id);
+            return;
+        }
+
+        var lanes = note.Lanes;
+        var from = new (int Lane, float At)[lanes.Count];
+        for (var j = 0; j < lanes.Count; j++)
+        {
+            from[j] = (lanes[j].Lane, DrawnLane(note, j, lanes[j].Lane));
+        }
+
+        _slideFrom[note.Id] = (from, _laneMoves.ContainsKey(note.Id));
+    }
+
+    /// <summary>
+    /// 音符第 index 个键现在画在哪条轨道上（可能在两条轨道之间，正在滑）：每个键是一个弹簧（小反馈 <see cref="Motion.Feedback"/>，
+    /// 同悬停、按下这类小反馈），换键、撤销、重做、镜像、拖动松手都从原来画的位置滑到新的轨道，只动横向、不动时间。
+    /// </summary>
     private float LaneOf(EditNote note, int index, float lane)
     {
-        if (Motion.Reduced || !_laneMoves.TryGetValue(note.Id, out var move))
+        if (Motion.Reduced)
         {
             return lane;
         }
 
-        var p = Settle((Now - move.At) / 0.22f);
-        if (p >= 1 || index >= move.From.Count)
+        if (_slideFrom.TryGetValue(note.Id, out var pending))
         {
-            if (p >= 1)
+            StartSlide(note, pending.From, pending.Flying);
+            _slideFrom.Remove(note.Id);
+        }
+
+        if (!_laneMoves.TryGetValue(note.Id, out var seen))
+        {
+            return lane;
+        }
+
+        var frame = Time.frameCount;
+        if (frame - seen > 2)
+        {
+            _laneMoves.Remove(note.Id); // 几帧都到位了（或没再画到它）：之后直接画在轨道上
+            return lane;
+        }
+
+        var at = Motion.Animate(SlideKey(note.Id, index), lane, Motion.Feedback);
+        if (at != lane)
+        {
+            _laneMoves[note.Id] = frame;
+        }
+
+        return at;
+    }
+
+    /// <summary>
+    /// 换好键后第一次画这个音符时给每个键定起点：没换轨道的键原地不动，换了的按顺序配上原来换走的键，从它原来画的位置出发。
+    /// 正在滑的键还是同一个下标时不重设，保留速度接着滑（可以打断）。
+    /// </summary>
+    private void StartSlide(EditNote note, (int Lane, float At)[] from, bool flying)
+    {
+        var lanes = note.Lanes;
+        var used = new bool[from.Length];
+        var start = new int[lanes.Count];
+        for (var k = 0; k < lanes.Count; k++)
+        {
+            start[k] = Array.FindIndex(from, f => f.Lane == lanes[k].Lane);
+            if (start[k] >= 0 && !used[start[k]])
             {
-                _laneMoves.Remove(note.Id);
+                used[start[k]] = true;
+            }
+            else
+            {
+                start[k] = -1;
+            }
+        }
+
+        for (var k = 0; k < lanes.Count; k++)
+        {
+            if (start[k] >= 0)
+            {
+                continue;
             }
 
-            return lane;
+            start[k] = Array.IndexOf(used, false);
+            if (start[k] >= 0)
+            {
+                used[start[k]] = true;
+            }
         }
 
-        return Mathf.Lerp(move.From[index].Lane, lane, p);
+        for (var k = 0; k < lanes.Count; k++)
+        {
+            if (!(flying && start[k] == k))
+            {
+                Motion.Set(SlideKey(note.Id, k), start[k] >= 0 ? from[start[k]].At : lanes[k].Lane);
+            }
+        }
+
+        _laneMoves[note.Id] = Time.frameCount;
+    }
+
+    private static readonly Dictionary<(int Note, int Index), string> SlideKeys = new();
+
+    /// <summary>音符第 index 个键的弹簧名（缓存起来，不每帧拼字符串）。</summary>
+    private static string SlideKey(int note, int index)
+    {
+        if (!SlideKeys.TryGetValue((note, index), out var key))
+        {
+            if (SlideKeys.Count > 4000)
+            {
+                SlideKeys.Clear();
+            }
+
+            key = "edit.lane." + note.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            SlideKeys[(note, index)] = key;
+        }
+
+        return key;
     }
 
     /// <summary>选中了一个新的音符：外面扩一圈光（0.35 秒）。</summary>

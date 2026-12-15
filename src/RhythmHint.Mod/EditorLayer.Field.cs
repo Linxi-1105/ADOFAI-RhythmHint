@@ -28,6 +28,7 @@ internal sealed partial class EditorLayer
     private int _dragNote = -1;
     private int _dragFrom = -1;
     private int _dragTo = -1;
+    private float _dragX = -1;                          // 拖着的键画在哪条轨道上（跟着鼠标，可在两条轨道之间）；没拖动为 -1
     private bool _boxing;
     private double _boxStart;
     private double _boxEnd;
@@ -44,9 +45,11 @@ internal sealed partial class EditorLayer
         _dragNote = -1;
         _dragFrom = -1;
         _dragTo = -1;
+        _dragX = -1;
         _boxing = false;
         _viewTarget = double.NaN;
         _laneMoves.Clear();
+        _slideFrom.Clear();
     }
     private readonly float[] _laneFlash = new float[8]; // 每条轨道最近一次改到这条轨道的时间（接收器闪一下）
 
@@ -274,7 +277,6 @@ internal sealed partial class EditorLayer
         var hoverNote = _ui.Interactive && _ui.Clip.Contains(mouse) ? NoteAt(s, l, mouse, refs.Count) : (-1, -1);
         var lastGapY = float.MaxValue;
         var beats = s.Snapshot.Beats;
-        var alpha = Painter.Alpha;
         for (var i = s.FirstAtOrAfter(t0 - 4); i < notes.Count && notes[i].HintTime <= t1; i++)
         {
             var n = notes[i];
@@ -288,7 +290,7 @@ internal sealed partial class EditorLayer
             var color = NoteColor(n);
             if (!Passed(s, i, s.ViewTime))
             {
-                NoteLanes(s, l, i, y, selected, color, hoverNote, alpha);
+                NoteLanes(s, l, i, y, selected, color, hoverNote);
             }
 
             // 间隔（和前一个音符；挤在一起时跳过，免得字叠在一起）
@@ -338,7 +340,7 @@ internal sealed partial class EditorLayer
     /// <summary>
     /// 当前手序一列里的一个音符（还没到判定线的；到了的同面板一样按掉，见 <see cref="Passed"/>）：选中、待检查、改过的标记，多押连线，各个键。
     /// </summary>
-    private void NoteLanes(EditSession s, in FieldLayout l, int i, float y, bool selected, Color color, (int Note, int Lane) hoverNote, float alpha)
+    private void NoteLanes(EditSession s, in FieldLayout l, int i, float y, bool selected, Color color, (int Note, int Lane) hoverNote)
     {
         var n = s.Doc.Notes[i];
         var settings = Main.Settings;
@@ -362,8 +364,8 @@ internal sealed partial class EditorLayer
         // 多押之间连一道细线
         if (n.Lanes.Count > 1)
         {
-            var a = l.LaneX(LaneOf(n, 0, n.Lanes[0].Lane)) + (l.LaneW / 2);
-            var b = l.LaneX(LaneOf(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane)) + (l.LaneW / 2);
+            var a = l.LaneX(DrawnLane(n, 0, n.Lanes[0].Lane)) + (l.LaneW / 2);
+            var b = l.LaneX(DrawnLane(n, n.Lanes.Count - 1, n.Lanes[n.Lanes.Count - 1].Lane)) + (l.LaneW / 2);
             Fill(new Rect(a, y - 1, b - a, 2), With(color, 0.35f));
         }
 
@@ -371,21 +373,26 @@ internal sealed partial class EditorLayer
         for (var j = 0; j < n.Lanes.Count; j++)
         {
             var press = n.Lanes[j];
-            var lane = LaneOf(n, j, press.Lane);
+            var lane = DrawnLane(n, j, press.Lane);
             var x = l.LaneX(lane);
             var bounds = LaneView.EditorNoteBounds(settings, x, l.LaneW, y);
             var radius = LaneView.EditorNoteRadius(settings, bounds);
-            var dragging = _dragNote == i && _dragFrom == press.Lane && _dragTo >= 0 && _dragTo != _dragFrom;
+            var dragging = Dragging(n, j);
             var hover = hoverNote.Item1 == i && hoverNote.Item2 == press.Lane;
             var tail = press.Hold > 0 ? y - l.Y(n.HintTime + press.Hold) : 0;
+            if (dragging && _dragTo != _dragFrom)
+            {
+                // 落点：松手后滑进的轨道描一圈
+                var ghost = LaneView.EditorNoteBounds(settings, l.LaneX(_dragTo), l.LaneW, y);
+                Stroke(Grow(ghost, 4), With(Color.white, 0.45f), 2, LaneView.EditorNoteRadius(settings, ghost) + 4);
+            }
+
             if (selected)
             {
                 Glow(new Rect(bounds.x - 14, bounds.y - 12, bounds.width + 28, bounds.height + 24), With(color, 0.45f));
             }
 
-            Painter.Alpha = alpha * (dragging ? 0.35f : 1);
-            LaneView.EditorNote(settings, x, l.LaneW, y, press.Lane, l.Keys, hover ? Color.Lerp(color, Color.white, 0.25f) : color, tail);
-            Painter.Alpha = alpha;
+            LaneView.EditorNote(settings, x, l.LaneW, y, press.Lane, l.Keys, hover || dragging ? Color.Lerp(color, Color.white, 0.25f) : color, tail);
             if (selected)
             {
                 Stroke(Grow(bounds, 4), Color.white, 2, radius + 4);
@@ -395,18 +402,15 @@ internal sealed partial class EditorLayer
             {
                 Stroke(Grow(bounds, 4 + rp.Grow), With(Color.white, rp.Alpha), 1.5f, radius + 4 + rp.Grow);
             }
-
-            if (dragging)
-            {
-                var gx = l.LaneX(_dragTo);
-                Painter.Alpha = alpha * 0.85f;
-                LaneView.EditorNote(settings, gx, l.LaneW, y, _dragTo, l.Keys, color, tail);
-                Painter.Alpha = alpha;
-                var ghost = LaneView.EditorNoteBounds(settings, gx, l.LaneW, y);
-                Stroke(Grow(ghost, 4), With(Color.white, 0.8f), 2, LaneView.EditorNoteRadius(settings, ghost) + 4);
-            }
         }
     }
+
+    /// <summary>音符第 index 个键是不是正被鼠标拖着（拖出 5 像素以后才算，只是点一下不动）。</summary>
+    private bool Dragging(EditNote note, int index) =>
+        _dragX >= 0 && _dragNote == note.Id && index < note.Lanes.Count && note.Lanes[index].Lane == _dragFrom;
+
+    /// <summary>音符第 index 个键画在哪条轨道上：正被拖着的跟着鼠标，其余的见 <see cref="LaneOf"/>（换键后滑过去）。</summary>
+    private float DrawnLane(EditNote note, int index, int lane) => Dragging(note, index) ? _dragX : LaneOf(note, index, lane);
 
     /// <summary>记下每列对照什么时候开始显示（新勾上的一列淡入；取消的清掉，下次勾上再淡入）。</summary>
     private void TrackRefs(List<string> refs)
@@ -733,10 +737,11 @@ internal sealed partial class EditorLayer
                 }
 
             case EventType.MouseDrag when GUIUtility.hotControl == id:
-                if (_dragNote >= 0)
+                if (_dragNote >= 0 && (_dragX >= 0 || Mathf.Abs(e.mousePosition.x - _pressAt.x) > 5))
                 {
-                    var lane = l.LaneAt(e.mousePosition.x);
-                    _dragTo = lane >= 0 ? lane : _dragTo;
+                    // 拖着的键跟着鼠标横着走（只动横向，时间不变），落点是它中线最近的轨道
+                    _dragX = Mathf.Clamp(_dragFrom + ((e.mousePosition.x - _pressAt.x) / l.LaneW), 0, l.Keys - 1);
+                    _dragTo = Mathf.RoundToInt(_dragX);
                 }
                 else if (_boxing)
                 {
@@ -756,11 +761,21 @@ internal sealed partial class EditorLayer
                 break;
             case EventType.MouseUp when GUIUtility.hotControl == id:
                 GUIUtility.hotControl = 0;
-                if (_dragNote >= 0 && _dragTo >= 0 && _dragTo != _dragFrom)
+                if (_dragNote >= 0 && _dragX >= 0)
                 {
+                    // 松手：从鼠标的位置滑进落下的轨道；没换成（落回原轨道、那条轨道已有这个音符的键）就滑回原来的轨道
                     var n = s.Doc.Notes[_dragNote];
-                    var change = n.IsChord ? EditOps.MoveKey(s.Doc, n, _dragFrom, _dragTo) : EditOps.ToLane(s.Doc, new[] { n }, _dragTo);
-                    Apply(s, change, Lang.T("该轨道已有此音符的键。"));
+                    var moved = false;
+                    if (_dragTo != _dragFrom)
+                    {
+                        var change = n.IsChord ? EditOps.MoveKey(s.Doc, n, _dragFrom, _dragTo) : EditOps.ToLane(s.Doc, new[] { n }, _dragTo);
+                        moved = Apply(s, change, Lang.T("该轨道已有此音符的键。"));
+                    }
+
+                    if (!moved)
+                    {
+                        SlideFrom(n);
+                    }
                 }
                 else if (_boxing)
                 {
@@ -779,6 +794,7 @@ internal sealed partial class EditorLayer
                 }
 
                 _dragNote = _dragFrom = _dragTo = -1;
+                _dragX = -1;
                 _boxing = false;
                 e.Use();
                 break;
