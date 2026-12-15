@@ -79,7 +79,7 @@ These examples use standard 4K with right-hand dominance. The default primary an
 
 These thresholds follow how a strong player actually plays: we went through a perfect clear of Avantgarde frame by frame. Fast sections at 75 ms per note alternate both index fingers, while bursts around 50 ms still roll.
 
-In a native triple, one hand plays a pair and the other adds one key. A native quad takes all four keys. An isolated pair of closely spaced tiles with a small turn can form a double. Runs of three or more keep their individual timings. Multitap tiles follow the in-game setting.
+Native multitaps follow the game’s press count. In 4K, only an isolated close pair with a small turn can form a double. In 6K and 8K, an isolated three-tile cluster can form a same-hand triple if it spans at most 30 ms, both turns are at most 30°, and the two gaps are similar. The three purple notes share one row at the first tile. Rolls keep their own timings. Saved fingerings keep their original groups.
 
 On the Fingering page you can also:
 
