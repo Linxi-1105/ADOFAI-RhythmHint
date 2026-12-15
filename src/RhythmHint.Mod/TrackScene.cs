@@ -29,6 +29,7 @@ internal sealed class TrackScene
         Ccw = new bool[count];
         Meshes = new Mesh?[count];
         Spin = new float[count];
+        Hit = new bool[count];
         Local = new Matrix4x4[count];
         for (var i = 0; i < count; i++)
         {
@@ -67,6 +68,21 @@ internal sealed class TrackScene
     /// 照游戏实际用的 transform 读，所以网格砖不会被转两次。
     /// </summary>
     public Matrix4x4[] Local { get; }
+
+    /// <summary>这块砖要按（音符落在这块砖上）：星球落到这样的砖时预览圈一下（同网页编辑器）。</summary>
+    public bool[] Hit { get; }
+
+    /// <summary>记下哪些砖要按（建编辑会话时，按这一关的音符）。</summary>
+    public void MarkHits(IEnumerable<TileHit> hits)
+    {
+        foreach (var h in hits)
+        {
+            if (h.TileIndex >= 0 && h.TileIndex < Count)
+            {
+                Hit[h.TileIndex] = true;
+            }
+        }
+    }
 
     /// <summary>这块砖自己的材质（游戏的对象，不归这里管）。</summary>
     public Material?[] Materials { get; }

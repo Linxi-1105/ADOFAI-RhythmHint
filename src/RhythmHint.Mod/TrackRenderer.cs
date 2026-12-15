@@ -21,9 +21,19 @@ internal sealed class TrackRenderer : IDisposable
 
     /// <summary>
     /// 星球已经到过的砖画多淡（透明度乘这个数）：看得出预览里的星球什么时候碰到砖块（2026-12-14 用户）。
-    /// 网页编辑器的轨道预览没有这一项，取 0.5：淡到一眼分得出，又不至于看不清已经走过的路线。
+    /// 网页编辑器的轨道预览没有这一项；用户说「稍微」变淡，和落点圈一起看，取 0.7。
     /// </summary>
-    public const float Played = 0.5f;
+    public const float Played = 0.7f;
+
+    // 落点圈、拖尾：照网页编辑器 track.js 的样子（落点圈 0.35 秒淡掉，半径 0.3 + 1.2 × 秒，透明度 0.7 起，线宽 2 像素；
+    // 拖尾 8 个点、透明度到 0.3、半径到 0.2）。网页按帧记，这里按时间往回取，往回拖也对。
+    private const float RingLife = 0.35f;
+    private const int TrailCount = 8;
+    private const float TrailStep = 1 / 60f; // 网页每帧记一个点，约 60 帧每秒
+    private const int RingSegments = 48;
+
+    private readonly Vector3[] _ringVerts = new Vector3[RingSegments * 2];
+    private Mesh? _ring;
 
     private readonly CommandBuffer _cb = new() { name = "RhythmHint track preview" };
     private readonly MaterialPropertyBlock _props = new();
@@ -69,6 +79,10 @@ internal sealed class TrackRenderer : IDisposable
                 Floor(scene, _near[k], t);
             }
 
+            var pixel = viewHeight / h; // 一个像素多少世界单位
+            var k0 = Locate(scene.Time, t);
+            Trail(scene, t, k0 % 2 == 0 ? scene.Blue.Color : scene.Red.Color);
+            Ring(scene, t, k0, k0 % 2 == 0 ? red : blue, pixel);
             Planet(scene.Red, red);
             Planet(scene.Blue, blue);
             Graphics.ExecuteCommandBuffer(_cb);
@@ -99,6 +113,59 @@ internal sealed class TrackRenderer : IDisposable
         _props.SetTexture(MainTexId, image);
         _props.SetColor(ColorId, scene.BackgroundTint);
         _cb.DrawMesh(_quad!, Matrix4x4.Scale(new Vector3(2 * sx, 2 * sy, 1)), _plain!, 0, 0, _props);
+    }
+
+    /// <summary>
+    /// 刚落到要按的砖：从落点扩出一个白圈，0.35 秒淡掉（同网页编辑器）。按「当前时间 − 这块砖的进入时间」算，往回拖也对。
+    /// </summary>
+    private void Ring(TrackScene scene, double t, int k, Vector2 at, float pixel)
+    {
+        var since = (float)(t - scene.Time[k]);
+        if (!scene.Hit[k] || since < 0 || since >= RingLife)
+        {
+            return;
+        }
+
+        EnsurePlain();
+        var radius = 0.3f + (since * 1.2f);
+        var half = pixel; // 线宽 2 像素
+        for (var j = 0; j < RingSegments; j++)
+        {
+            var a = j * Mathf.PI * 2 / RingSegments;
+            var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a));
+            _ringVerts[j * 2] = d * (radius - half);
+            _ringVerts[(j * 2) + 1] = d * (radius + half);
+        }
+
+        _ring!.vertices = _ringVerts;
+        _props.Clear();
+        _props.SetTexture(MainTexId, Texture2D.whiteTexture);
+        _props.SetColor(ColorId, new Color(1, 1, 1, 0.7f * (1 - (since / RingLife))));
+        _cb.DrawMesh(_ring, Matrix4x4.Translate(at), _plain!, 0, 0, _props);
+    }
+
+    /// <summary>绕行的那颗星球留一点拖尾：往回取前几帧（按 60 帧每秒）它在哪，越早越淡越小（同网页编辑器）。</summary>
+    private void Trail(TrackScene scene, double t, Color color)
+    {
+        EnsurePlain();
+        var k = Locate(scene.Time, t);
+        for (var j = 1; j < TrailCount; j++)
+        {
+            var past = t - (j * TrailStep);
+            if (Locate(scene.Time, past) != k)
+            {
+                break; // 换了中心星球：之前那段是另一颗在绕
+            }
+
+            Planets(scene, past, out var r, out var b);
+            var at = k % 2 == 0 ? b : r;
+            var f = (float)(TrailCount - j) / TrailCount;
+            _props.Clear();
+            _props.SetTexture(MainTexId, _disc!);
+            _props.SetColor(ColorId, color with { a = f * 0.3f });
+            var size = 0.4f * f; // 网页半径 0.2，这里是直径
+            _cb.DrawMesh(_quad!, Matrix4x4.TRS(at, Quaternion.identity, new Vector3(size, size, 1)), _plain!, 0, 0, _props);
+        }
     }
 
     private void Floor(TrackScene scene, int i, double t)
@@ -278,6 +345,20 @@ internal sealed class TrackRenderer : IDisposable
             triangles = new[] { 0, 2, 1, 0, 3, 2 },
             hideFlags = HideFlags.DontSave,
         };
+        var tris = new int[RingSegments * 6];
+        for (var j = 0; j < RingSegments; j++)
+        {
+            int a = j * 2, b = a + 1, c = ((j + 1) % RingSegments) * 2, d = c + 1;
+            tris[j * 6] = a;
+            tris[(j * 6) + 1] = c;
+            tris[(j * 6) + 2] = b;
+            tris[(j * 6) + 3] = b;
+            tris[(j * 6) + 4] = c;
+            tris[(j * 6) + 5] = d;
+        }
+
+        _ring = new Mesh { vertices = _ringVerts, triangles = tris, hideFlags = HideFlags.DontSave };
+        _ring.MarkDynamic();
     }
 
     public void Dispose()
@@ -295,6 +376,7 @@ internal sealed class TrackRenderer : IDisposable
             UnityEngine.Object.Destroy(_plain);
             UnityEngine.Object.Destroy(_disc);
             UnityEngine.Object.Destroy(_quad);
+            UnityEngine.Object.Destroy(_ring);
             _plain = null;
         }
     }
