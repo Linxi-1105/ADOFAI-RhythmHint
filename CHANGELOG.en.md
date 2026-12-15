@@ -4,6 +4,13 @@
 
 What changed in each version, newest first.
 
+## Unreleased
+
+- **6K, 8K, automatic key count selection by estimated difficulty and 4K beat accents are experimental.** Beat accents remain off by default. Automatic key selection stays on by default.
+- 6K and 8K can group compact triples. The new roll arrangement follows hand changes across a phrase. Choose Classic in Fingering to switch back.
+- Chords spanning multiple tiles now reach the judgment line at the first tile. Tile identities, original timing and holds are preserved.
+- The web editor now supports separate reviews by key count and accent level, version comparisons, a sample library, training clips, jumps to flagged sections and chart export for Malody and osu!mania.
+
 ## 2.0.0 · 2026-12-14
 
 ### Settings window and onboarding
