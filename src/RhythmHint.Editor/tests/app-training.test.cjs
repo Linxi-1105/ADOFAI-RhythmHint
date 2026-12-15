@@ -26,6 +26,24 @@ function setup(opts = {}) {
   return h;
 }
 
+test('only multi-key options and beat accents carry experimental labels', () => {
+  const h = setup();
+  const label = h.state.t('feature.experimental');
+  for (const id of ['fKeys', 'workKeys']) {
+    const group = h.el(id).querySelector('.experimental-keys');
+    assert.equal(group.querySelector('.exp').textContent, label);
+    assert.deepEqual(Array.from(group.querySelectorAll('button'), b => b.textContent), ['6K']);
+    assert.equal(h.el(id).querySelector('button').textContent, '4K');
+  }
+  assert.equal(h.el('workModes').querySelector('.exp').textContent, label);
+  const buttons = k => '<button>' + k + 'K</button>';
+  assert.equal(h.app.keyChoicesHtml([4], buttons), '<button>4K</button>');
+  assert.match(h.app.keyChoicesHtml([6, 8], buttons), /6K<\/button><button>8K<\/button><span class="tag exp">/);
+  h.changeKeys(6);
+  assert.equal(h.el('workModes').hidden, true);
+  assert.equal(h.el('workKeys').querySelector('.exp').textContent, label);
+});
+
 test('the wide layout heading names the active automatic order and keeps 4K grades separate', () => {
   for (const [other, active] of [['classicRolls', 'pulseRolls'], ['pulseRolls', 'classicRolls']]) {
     const data = example(), six = data.variants.find(v => v.fingering.keys === 6);

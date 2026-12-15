@@ -11,6 +11,7 @@
 
   // 每一项：[简中, 繁中, 英, 韩, 日]
   const S = {
+    'feature.experimental': ['实验性', '實驗性', 'Experimental', '실험적', '実験的'],
     'clip.title': ['4K 训练片段', '4K 訓練片段', '4K training clips', '4K 학습 구간', '4K 学習区間'],
     'clip.grade': ['4K 强弱拍档位', '4K 強弱拍檔位', '4K accents', '4K 강약박 설정', '4K の強弱設定'],
     'clip.compare': ['显示参考', '顯示參考', 'Show reference', '참고 표시', '参考を表示'],

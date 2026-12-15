@@ -13,6 +13,17 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+  function experimentalTag() {
+    return '<span class="tag exp">' + esc(state.t('feature.experimental')) + '</span>';
+  }
+  // 同一份标记只包住多键按钮，单独打开 4K 文件时不显示。
+  function keyChoicesHtml(keys, button) {
+    const multi = keys.filter(k => k === 6 || k === 8);
+    const regular = keys.filter(k => !multi.includes(k)).map(button).join('');
+    return regular + (multi.length ? '<span class="experimental-keys" role="group">'
+      + multi.map(button).join('') + experimentalTag() + '</span>' : '');
+  }
+
   // ---------- 偏好（只存在这台电脑的浏览器里，读不了就用默认） ----------
   // 打拍声默认打开（2026-11-18 用户：没听到打击声）；换了个键名，旧版存下的「关」不再生效。
   // 每首歌的手动偏移也换了键名（songOffsets）：旧的是在补以前算错的偏移和没算进去的画面校准，留着会补过头
@@ -173,5 +184,5 @@
     if (button) button.blur();
   }
 
-  Object.assign(App, { M, I18N, reduceMotion, $, esc, prefs, readJson, writeText, removeKey, savePrefs, session, state, canvas, view, track, player, pickLanguage, applyLanguage, langSelect, toast, errorText, restart, fmt, copy });
+  Object.assign(App, { M, I18N, reduceMotion, $, esc, keyChoicesHtml, experimentalTag, prefs, readJson, writeText, removeKey, savePrefs, session, state, canvas, view, track, player, pickLanguage, applyLanguage, langSelect, toast, errorText, restart, fmt, copy });
 })(window.EditorApp = {});

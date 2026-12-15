@@ -337,15 +337,15 @@
     $('onlyPending').checked = !!prefs.skipReviewed;
     changes = prefs.skipReviewed ? visible.filter(i => !doc.reviewed.has(doc.notes[i].tile)) : visible;
     const pressed = on => ' aria-pressed="' + on + '"' + (on ? ' class="on"' : '');
-    $('workKeys').innerHTML = workspace.keys.map(n =>
-      '<button data-work-key="' + n + '"' + pressed(n === k) + '>' + n + 'K</button>').join('');
+    $('workKeys').innerHTML = App.keyChoicesHtml(workspace.keys, n =>
+      '<button data-work-key="' + n + '"' + pressed(n === k) + '>' + n + 'K</button>');
     const options = modes.slice();
     if (root.primary.mode === 'source' && k === 4) options.unshift('source');
     for (const m of T.MODES) {
       if (k === 4 && !options.includes(m) && [...root.items.values()].some(item => item.mode === m)) options.push(m);
     }
     $('workModes').hidden = !options.length;
-    $('workModes').innerHTML = options.length ? '<span>' + esc(t('lab.grade')) + '</span>' + options.map(m => {
+    $('workModes').innerHTML = options.length ? '<span class="grade-name">' + esc(t('lab.grade')) + '</span>' + App.experimentalTag() + options.map(m => {
       const count = diff.counts[m];
       const n = count == null ? '' : '<small>Δ' + count + '</small>';
       const title = count == null ? gradeLabel(m) : t('lab.diffHint', M.referenceName(m, t, doc), count);

@@ -206,7 +206,7 @@ svg .fill, svg.fill { fill: currentColor; stroke: none; }
 .workbar > * { flex: none; }
 .work-switch, .work-diff, .work-tail { display: flex; align-items: center; gap: 3px; }
 .work-switch { border: 1px solid var(--border); background: var(--canvas); padding: 2px; border-radius: 9px; }
-.work-switch > span, .work-empty { color: var(--text-2); padding: 0 7px; }
+.work-switch > .grade-name, .work-empty { color: var(--text-2); padding: 0 7px; }
 .work-switch button, #diffCount, .version-item {
   display: inline-flex;
   align-items: center;
@@ -333,7 +333,7 @@ svg .fill, svg.fill { fill: currentColor; stroke: none; }
   .bank-bottom .row { width: 100%; }
   .bank-row { grid-template-columns: minmax(128px, 1fr) 21% 24% auto; gap: 7px; }
   .bank-row time { display: none; }
-  .work-switch > span { display: none; }
+  .work-switch > .grade-name { display: none; }
 }
 @media (max-width: 760px) {
   .workbar { flex-wrap: wrap; }
@@ -415,6 +415,9 @@ svg .fill, svg.fill { fill: currentColor; stroke: none; }
 .facts dt { color: var(--text-3); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .key-switch { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.experimental-keys { display: inline-flex; align-items: center; gap: inherit; }
+button + .experimental-keys { padding-left: 4px; border-left: 1px solid var(--border); }
+.work-switch .tag.exp { margin-right: 4px; }
 .key-switch .chip:disabled { cursor: default; }
 .key-switch .chip:disabled:not(.on) { opacity: 0.45; }
 .field { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 12.5px; }

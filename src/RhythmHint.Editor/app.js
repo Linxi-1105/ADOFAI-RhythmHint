@@ -116,8 +116,8 @@
     const choices = doc ? (doc.keyChoices.length ? doc.keyChoices : [doc.keys]) : [];
     const fixed = choices.length < 2 || !state.gameSession;
     $('fKeys').title = doc ? state.t(fixed ? 'file.keysFixed' : 'file.keysSwitch') : '';
-    $('fKeys').innerHTML = choices.length ? choices.map(k => '<button class="chip' + (k === doc.keys ? ' on' : '') + '" data-keys="' + k + '"'
-      + (fixed || k === doc.keys ? ' disabled' : '') + ' aria-pressed="' + (k === doc.keys) + '">' + k + 'K</button>').join('') : '—';
+    $('fKeys').innerHTML = choices.length ? App.keyChoicesHtml(choices, k => '<button class="chip' + (k === doc.keys ? ' on' : '') + '" data-keys="' + k + '"'
+      + (fixed || k === doc.keys ? ' disabled' : '') + ' aria-pressed="' + (k === doc.keys) + '">' + k + 'K</button>') : '—';
     if (document.activeElement !== $('fAuthor')) $('fAuthor').value = meta.author;
     if (document.activeElement !== $('fComment')) $('fComment').value = meta.comment;
     if (document.activeElement !== $('fName')) $('fName').value = doc ? doc.fileName.replace(/\.json$/i, '') : '';
