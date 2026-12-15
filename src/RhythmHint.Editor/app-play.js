@@ -47,6 +47,7 @@
     $('loopA').classList.toggle('on', state.loop.a !== null);
     $('loopB').classList.toggle('on', state.loop.b !== null);
     $('loopBtn').classList.toggle('on', state.loop.on);
+    App.updateQuestionLoop();
   }
   $('loopA').addEventListener('click', () => setLoop('a'));
   $('loopB').addEventListener('click', () => setLoop('b'));
@@ -131,7 +132,7 @@
     renderReferencePager();
     App.drawExternalTrack?.(state.time);
     // 卡片藏起来时不画：画布大小是 0，轨道预览会每帧重新量尺寸
-    if (prefs.track && state.doc && !$('trackCard').hidden) track.draw(state.time, state.t('view.track'));
+    if (prefs.track && state.doc && !$('trackCard').hidden) track.draw(state.time, state.t('view.track'), state.question);
     drawMinimap();
     requestAnimationFrame(frame);
   }
@@ -223,6 +224,12 @@
       mg.beginPath();
       mg.roundRect ? mg.roundRect(x0 + 0.75, 0.75, x1 - x0 - 1.5, h - 1.5, 4) : mg.rect(x0 + 0.75, 0.75, x1 - x0 - 1.5, h - 1.5);
       mg.stroke();
+    }
+
+    if (state.question) {
+      const x0 = X(state.question.start), x1 = X(state.question.end);
+      mg.fillStyle = '#73e5d0';
+      mg.fillRect(Math.min(w - 4, x0), 0, Math.max(4, x1 - x0), 4);
     }
 
     // 播放头：白线加一个小三角

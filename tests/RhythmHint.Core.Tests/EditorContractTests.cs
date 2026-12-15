@@ -55,6 +55,7 @@ public class EditorContractTests
         {
             Id = SessionLibrary.IdOf(sixFingering),
             Fingering = sixFingering,
+            TrainingBaseline = NotePlanner.Plan(hits, six),
             FileName = sixFingering.SuggestedFileName(),
             KeyLabels = new[] { "S", "D", "F", "J", "K", "L" },
         };
@@ -63,6 +64,7 @@ public class EditorContractTests
             Variants = new[] { variant },
             Id = SessionLibrary.IdOf(fingering),
             Fingering = fingering,
+            TrainingBaseline = notes,
             FromAuto = fromAuto,
             UsedFile = "Sample Artist - Sample Song.json",
             FileName = "Sample Artist - Sample Song.json",

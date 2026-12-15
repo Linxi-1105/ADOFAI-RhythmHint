@@ -49,6 +49,74 @@ function stateAt(doc, time) {
   };
 }
 
+test('grid subdivisions follow the actual beat boundaries, including tempo changes and a partial first beat', () => {
+  const doc = makeDoc(40, 10), state = stateAt(doc, 0);
+  doc.beats = [0, 0.5, 0.75, 1, 1.25].map((time, i) => ({ time, measure: i % 4 === 0 }));
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.setDoc(doc);
+  const times = (beatGrid, from = 0, to = 1.25) => view.gridLines({ ...state, beatGrid }, from, to).map(b => b.time);
+  assert.deepEqual(times('measure'), [0, 1.25]);
+  assert.deepEqual(times('4'), [0, 0.5, 0.75, 1, 1.25]);
+  assert.deepEqual(times('8', 0.2, 0.9), [0.25, 0.5, 0.625, 0.75, 0.875]);
+  assert.deepEqual(times('12', 0, 0.5), [0, 1 / 6, 1 / 3, 0.5]);
+  assert.deepEqual(times('16', 0.75, 1), [0.75, 0.8125, 0.875, 0.9375, 1]);
+  for (const n of [4, 8, 12, 16, 24, 32, 48, 64]) assert.equal(times(String(n)).length, n + 1);
+  assert.deepEqual(times('auto', 0, 0.75), [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75]);
+  state.pxPerSec = 60;
+  assert.deepEqual(times('auto'), times('4'));
+  state.pxPerSec = 720;
+  assert.equal(times('auto', 0, 0.5).length, 17);
+  assert.equal(times('8', 0, 0.5).length, 3);
+});
+
+test('adaptive triplets use note starts within each measure and never override manual spacing', () => {
+  const doc = makeDoc(8, 1), state = stateAt(doc, 0);
+  doc.beats = Array.from({ length: 13 }, (_, i) => ({ time: i * 0.5, measure: i % 4 === 0 }));
+  // First measure has clear triplets. Second also has a sixteenth, third repeats only one onset.
+  [0, 1 / 6, 1 / 3, 2.125, 2 + 1 / 6, 2 + 1 / 3, 4 + 1 / 6, 4 + 1 / 6].forEach((t, i) => {
+    doc.notes[i].start = t;
+    doc.notes[i].time = t + 0.02;
+  });
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.setDoc(doc);
+  assert.deepEqual([...view.triplets], [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const lines = view.gridLines(state, 0, 0.5);
+  assert.equal(lines.length, 7);
+  assert.deepEqual(lines.filter(b => b.level === 'third').map(b => b.time), [1 / 6, 1 / 3]);
+  assert.deepEqual(view.gridLines({ ...state, beatGrid: '8' }, 0, 0.5).map(b => b.time), [0, 0.25, 0.5]);
+  assert.deepEqual(view.gridLines({ ...state, pxPerSec: 120 }, 0, 0.5).map(b => b.time), [0, 1 / 6, 1 / 3, 0.5]);
+  assert.deepEqual(view.gridLines({ ...state, pxPerSec: 20 }, 0, 6).map(b => b.time), [0, 2, 4, 6]);
+});
+
+test('one grid per frame serves all visible reference tracks and hiding lines skips the work', () => {
+  const doc = makeDoc(5000, 10), state = stateAt(doc, 380);
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.resize();
+  view.setDoc(doc);
+  let calls = 0;
+  const grid = view.gridLines.bind(view);
+  view.gridLines = (...args) => { calls++; return grid(...args); };
+  view.draw(state);
+  assert.ok(view.geom.references.length > 1);
+  assert.equal(calls, 1);
+  assert.ok(view.geom.grid.length > 0 && view.geom.grid.length < 100);
+  state.show.beats = false;
+  view.draw(state);
+  assert.equal(calls, 1);
+  assert.equal(view.geom.grid, undefined);
+});
+
+test('tempo fallback carries a partial beat through speed changes and ignores extreme tile BPM', () => {
+  const doc = makeDoc(40, 10);
+  doc.beats = [];
+  doc.tempo = [{ time: 0, bpm: 120 }, { time: 0.25, bpm: 60 }, { time: 0.5, bpm: 32352 }];
+  const view = new globalThis.ChartView(fakeCanvas(1920, 1000, {}));
+  view.setDoc(doc);
+  assert.deepEqual(view.beats.slice(0, 5).map(b => b.time), [0, 0.75, 1.75, 2.75, 3.75]);
+  assert.deepEqual(view.measures.slice(0, 2).map(b => b.time), [0, 3.75]);
+  assert.deepEqual(doc.beats, []);
+});
+
 test('reference columns skip notes that went past the judge line long ago', () => {
   const doc = makeDoc(6000, 30);
   // 参考排法里有一个长按：头在画面下面，尾巴还在画面里，要照常画
@@ -101,15 +169,20 @@ test('right-side reference pages expose every enabled file and keep the current 
   assert.ok(view.layout(state).references.every(col => col.id !== 'file:B.json'));
 });
 
-test('reference chords use the midpoint of their own tiles in every key layout', () => {
+test('reference chords use the first of their own tiles in every key layout', () => {
   const doc = makeDoc(3, 5);
   doc.hits = doc.notes.map(n => ({ tile: n.tile, time: n.time }));
-  doc.refs.groupedWide = new Map([[1, { lastTile: 2, lanes: [[3, 0], [4, 0]] }]]);
   const view = new globalThis.ChartView(fakeCanvas(1280, 800, {}));
-  for (const keys of [6, 8]) {
+  for (const keys of [4, 6, 8]) {
     doc.keys = keys;
+    const count = keys === 4 ? 2 : 3;
+    const lanes = Array.from({ length: count }, (_, i) => [keys / 2 + i, 0]);
+    doc.refs.groupedWide = new Map([[1, { lastTile: count, lanes }]]);
     view.setDoc(doc);
-    assert.equal(view.referenceTracks.get('groupedWide').rows[0].time, (doc.hits[0].time + doc.hits[1].time) / 2);
+    const rows = view.referenceTracks.get('groupedWide').rows;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].time, doc.hits[0].time);
+    assert.equal(rows[0].lanes.length, count);
   }
 });
 

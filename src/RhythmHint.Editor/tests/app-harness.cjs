@@ -157,7 +157,7 @@ const fakeFile = (name, text, type = '') => ({ name, type, size: text.length, te
  * picker：showDirectoryPicker 依次返回的文件夹（没有就不提供这个接口）；quota：localStorage 最多存多少个字符（超了 setItem 抛 QuotaExceededError）；
  * holdLoads、holdDecodes：载入音乐、整首解码要等测试放行（h.audio.loads[i].finish()、h.audio.decodes[i].resolve(buffer)）。
  */
-function boot({ session, storage = new Map(), recent, sessions = {}, audioScripts = {}, picks, idb, quota = Infinity, holdLoads = false, holdDecodes = false, prefs } = {}) {
+function boot({ session, storage = new Map(), recent, sessions = {}, audioScripts = {}, picks, idb, quota = Infinity, holdLoads = false, holdDecodes = false, prefs, hash = '' } = {}) {
   const { page, document, Option, $ } = createPage();
   if (prefs) storage.set('rhythmhint.editor.prefs', JSON.stringify(prefs));
   const winListeners = {};
@@ -194,7 +194,7 @@ function boot({ session, storage = new Map(), recent, sessions = {}, audioScript
     console, setTimeout: timer, clearTimeout, setInterval, clearInterval, setImmediate, Promise, Map, Set, JSON, Math, Date, Number, String, Array, Object, Error, Blob, Uint8Array, Float32Array, Buffer,
     URL: { createObjectURL: () => 'blob:fake-' + ++blobs, revokeObjectURL() {} },
     performance, document, localStorage, navigator: { language: 'zh-CN', clipboard: { writeText: () => Promise.resolve() } },
-    location: { pathname: '/D:/Game/Mods/RhythmHint/Editor/index.html', protocol: 'file:', href: 'file:///D:/x/index.html' },
+    location: { pathname: '/D:/Game/Mods/RhythmHint/Editor/index.html', protocol: 'file:', href: 'file:///D:/x/index.html' + hash, hash },
     matchMedia: () => ({ matches: false }), devicePixelRatio: 1,
     requestAnimationFrame: f => rafs.push(f),
     addEventListener: (t, f) => (winListeners[t] ||= []).push(f), removeEventListener() {},

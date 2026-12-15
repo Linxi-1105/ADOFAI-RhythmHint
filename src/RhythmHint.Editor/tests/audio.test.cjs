@@ -22,6 +22,22 @@ function schedule(p, visual, times, end) {
   p.scheduleClicks(visual, notes, t => notes.filter(n => n.time < t).length, end);
 }
 
+test('a triple sounds once on its first tile, while an adjacent roll keeps every strike', () => {
+  const { p } = setup();
+  const doc = require('../model.js').fromFileText(JSON.stringify({
+    format: 'rhythmhint-fingering', schemaVersion: 1, keys: 8,
+    hits: [[1, 1.070, 0, 180], [2, 1.084, 0, 30], [3, 1.098, 0, 30],
+      [4, 1.115, 0, 90], [5, 1.137, 0, 45], [6, 1.159, 0, 45]],
+    notes: [[1, 3, [[4, 0], [5, 0], [6, 0]]], [4, 4, [[1, 0]]], [5, 5, [[2, 0]]], [6, 6, [[3, 0]]]],
+  }));
+  const clicks = [];
+  p.click = (strong, delay) => clicks.push([strong, delay]);
+  for (const time of [1, 1.01])
+    p.scheduleClicks(time, doc.notes, t => doc.notes.filter(n => n.time < t).length);
+  assert.deepEqual(clicks.map(c => c[0]), [true, false, false, false]);
+  [0.020, 0.065, 0.087, 0.109].forEach((t, i) => near(clicks[i][1], t));
+});
+
 test('visual calibration moves the picture, and the click reaches the output on the musical beat', () => {
   const { p, starts } = setup();
   p.baseOffset = -1.5;

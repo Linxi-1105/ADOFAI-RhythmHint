@@ -261,7 +261,7 @@
   /** 只取快照内允许的谱面数据，音乐、脚本和游戏文件夹始终来自本机的可信会话。 */
   function attach(doc, sample) {
     const extra = M.fromSession({ format: M.SESSION_FORMAT, fingering: sample.fingering,
-      references: sample.references, tempo: sample.tempo, beats: sample.beats, path: sample.path });
+      trainingBaseline: sample.references.standard, references: sample.references, tempo: sample.tempo, beats: sample.beats, path: sample.path });
     if (!doc.level) {
       doc.path = extra.path;
       doc.beats = extra.beats;

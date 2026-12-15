@@ -19,7 +19,7 @@
 
   // 游戏里四轨面板的颜色（Painter.PanelColor、LaneView、BallSkin 里的 RGB 换成十六进制），编辑器照着画
   const GAME = {
-    panel: '#121214', sep: '#333338', measure: '#5c5c66', beat: '#33333b',
+    panel: '#121214', sep: '#333338', measure: '#696976', beat: '#444450', half: '#303b49', third: '#393349', division: '#272830',
     keyFillLit: '#4d4d57', keyText: '#d9d9e6',
     judgeLine: '#474752', judgeFill: '#29292e', judgeRim: '#80808c', judgeInner: '#52525c', ballShadow: 'rgba(0,0,0,0.75)',
   };
@@ -59,6 +59,66 @@
 
   const lanesOf = (n, state) => state.preview && state.preview.has(n.id) ? state.preview.get(n.id) : n.lanes;
 
+  // 只有关卡 BPM 或临时 BPM 时才推算拍点。变速发生在半拍时，余下的半拍按新速度走。
+  function beatsFromTempo(tempo, end) {
+    if (!tempo.length) return [];
+    const beats = [];
+    let time = tempo[0].time, phase = 0;
+    for (let i = 0; i < tempo.length; i++) {
+      const step = 60 / tempo[i].bpm;
+      const until = i + 1 < tempo.length ? tempo[i + 1].time : end + step;
+      let next = time + phase * step;
+      // 直接从本段起点计算，避免长谱逐拍相加产生误差。限制异常文件的工作量。
+      for (let k = 0; next < until - 1e-6; k++) {
+        beats.push({ time: next, measure: beats.length % 4 === 0 });
+        if (beats.length >= 20000 || next > end) return beats;
+        next = time + (phase + k + 1) * step;
+      }
+      phase = Math.max(0, (next - until) / step);
+      time = until;
+    }
+    return beats;
+  }
+
+  // 每小节至少有两个落在三连或六连位置的音，且没有冲突才切到三连网格。
+  // 只在载入或改变临时 BPM 时扫描一次。间隔与提示统一用首砖时间。
+  function tripletBeats(beats, notes) {
+    const result = new Uint8Array(beats.length);
+    let n = 0, start = 0, matches = 0, conflict = false;
+    for (let i = 0; i + 1 < beats.length; i++) {
+      const a = beats[i].time, b = beats[i + 1].time;
+      let last = -1;
+      while (n < notes.length) {
+        const t = notes[n].start ?? notes[n].time;
+        if (t >= b) break;
+        n++;
+        if (t < a) continue;
+        const pos = (t - a) * 6 / (b - a), tick = Math.round(pos);
+        if (Math.abs(pos - tick) > 0.06) conflict = true; // 一拍的 1% 容差
+        else if (tick % 3 !== 0 && tick !== last) matches++; // 正拍和半拍两种网格都能对上，不用来判断
+        last = tick;
+      }
+      if (beats[i + 1].measure || i + 2 === beats.length) {
+        if (!conflict && matches >= 2) result.fill(1, start, i + 1);
+        start = i + 1;
+        matches = 0;
+        conflict = false;
+      }
+    }
+    return result;
+  }
+
+  // 一拍等于一个四分音符。自适应时分拍线至少相隔约 18 个 CSS 像素。
+  function divisionsPerBeat(mode, pixels, triplet) {
+    const fixed = Number(mode) / 4;
+    if (Number.isInteger(fixed) && fixed >= 1 && fixed <= 16) return fixed;
+    const max = (pixels + 0.01) / 18; // 避免会话的微秒舍入让相邻拍在阈值两边跳动
+    if (triplet && max < 3) return 1;
+    let n = triplet ? 3 : 1;
+    while (n * 2 <= Math.min(16, max)) n *= 2;
+    return n;
+  }
+
   class ChartView {
     constructor(canvas) {
       this.canvas = canvas;
@@ -74,6 +134,7 @@
       this.doc = doc;
       this.referenceTracks = new Map();
       if (!doc) return;
+      this.setBeatMap();
       const times = new Map((doc.hits || doc.notes).map(h => [h.tile, h.time]));
       this.currentByTile = new Map(doc.notes.map(n => [n.tile, n]));
       for (const [id, map] of Object.entries(doc.refs)) {
@@ -82,11 +143,53 @@
         for (const [tile, note] of map) {
           if (!times.has(tile) || !times.has(note.lastTile)) continue;
           const duration = Math.max(...note.lanes.map(l => l[1]));
-          rows.push({ ...note, tile, time: (times.get(tile) + times.get(note.lastTile)) / 2, duration });
+          rows.push({ ...note, tile, time: times.get(tile), duration });
           maxHold = Math.max(maxHold, duration);
         }
         if (rows.length) this.referenceTracks.set(id, { rows: rows.sort((a, b) => a.time - b.time), maxHold });
       }
+    }
+
+    // 拍线只是辅助显示，既不改谱面拍点，也不参与音符时间、长按、保存或导出。
+    setBeatMap(previewBpm) {
+      const doc = this.doc, beats = doc.beats || [];
+      this.needsBpm = false;
+      if (beats.length >= 2 && beats.every((b, i) => !i || b.time > beats[i - 1].time)) {
+        this.beatMap = { beats };
+        this.beats = beats;
+      } else {
+        const tempo = (doc.tempo || []).filter(p => p.bpm >= 20 && p.bpm <= 1000).sort((a, b) => a.time - b.time);
+        this.needsBpm = !tempo.length;
+        if (this.needsBpm && previewBpm >= 20 && previewBpm <= 1000)
+          tempo.push({ time: doc.notes[0]?.time ?? 0, bpm: previewBpm });
+        this.beatMap = { tempo };
+        this.beats = beatsFromTempo(tempo, (doc.notes[doc.notes.length - 1]?.time ?? 0) + 2);
+      }
+      this.measures = this.beats.filter(b => b.measure);
+      this.triplets = tripletBeats(this.beats, doc.notes);
+    }
+
+    gridLines(state, t0, t1) {
+      const lines = [], beats = this.beats, mode = state.beatGrid || 'auto';
+      // 从可见区前一拍开始，保留跨过下边缘的分拍。每个区间都用游戏给的相邻两拍定长。
+      for (let i = Math.max(0, this.firstVisible(t0, beats) - 1); i < beats.length; i++) {
+        const b = beats[i];
+        if (b.time > t1) break;
+        const duration = i + 1 < beats.length ? beats[i + 1].time - b.time : b.time - (beats[i - 1]?.time ?? b.time);
+        const pixels = duration * state.pxPerSec;
+        const measureOnly = mode === 'measure' || (mode === 'auto' && pixels < 12);
+        if (b.time >= t0 && (b.measure || !measureOnly))
+          lines.push({ time: b.time, level: b.measure ? 'measure' : 'beat' });
+        if (measureOnly || i + 1 === beats.length) continue;
+        const count = divisionsPerBeat(mode, pixels, this.triplets[i]);
+        for (let k = 1; k < count; k++) {
+          const time = b.time + duration * k / count;
+          if (time < t0 || time > t1) continue;
+          const level = k * 2 === count ? 'half' : (k * 3) % count === 0 ? 'third' : 'division';
+          lines.push({ time, level });
+        }
+      }
+      return lines;
     }
 
     resize() {
@@ -104,19 +207,20 @@
       const rightRefs = Array.from(this.referenceTracks.keys()).filter(id => state.show[id]);
       const refPad = 0, mainPad = 0, ruler = 56, wave = state.show.wave && state.waveform ? 30 : 0, gaps = state.show.gaps ? 84 : 0; // 没有波形数据就不留这一列
       const left = state.leftInset, right = this.w - state.rightInset;
+      const labels = state.question && right - left >= 700 ? Math.min(100, 24 + 12 * String(state.question.lastTile).length) : 0;
       // 轨道宽度按窗口高度定；左右放不下（抽屉和检查器都开着、窗口又不宽）就收窄
       const minRefWidth = Math.max(72, keys * Math.round(28 * state.refScale));
-      const space = right - left - 24 - ruler - wave - gaps - keys * 28;
+      const space = right - left - 24 - ruler - wave - labels - gaps - keys * 28;
       const capacity = Math.max(1, Math.floor(space / minRefWidth));
       const start = Math.max(0, Math.min(state.refStart || 0, rightRefs.length - capacity));
       const visible = rightRefs.slice(start, start + capacity);
       const refs = visible.length;
-      const fixed = mainPad * 2 + refs * refPad * 2 + ruler + wave + gaps + 24;
+      const fixed = mainPad * 2 + refs * refPad * 2 + ruler + wave + labels + gaps + 24;
       const lane = this.keySwitchLane(Math.floor(Math.max(28, Math.min(64, (this.h - 200) / 8, (right - left - fixed) / (keys * (1 + refs * state.refScale))))), keys, state);
       const refLane = Math.max(8, Math.round(lane * state.refScale)); // 参考列和当前手序的宽度比例可调，默认一半
       const refW = keys * refLane + refPad * 2;
       const mainW = keys * lane + mainPad * 2;
-      const total = ruler + wave + mainW + gaps + refs * refW;
+      const total = ruler + wave + labels + mainW + gaps + refs * refW;
       let x = Math.max(left + 12, left + (right - left - total) / 2);
       const style = state.noteStyle || (state.round ? 'round' : 'bar'); // 横条、圆形、箭头（app.js 的 applyNoteStyle）
       const up = !!state.upward;
@@ -131,8 +235,15 @@
       g.references = [];
       const addReference = id => { g.references.push({ id, x, w: refW, lanesX: x + refPad }); x += refW; };
       g.ruler = { x, w: ruler }; x += ruler;
+      g.labels = { x, w: labels }; x += labels;
       g.wave = { x, w: wave }; x += wave;
       g.main = { x, w: mainW, lanesX: x + mainPad }; x += mainW;
+      // 线在音符下面，只让时间尺一侧的手柄响应鼠标，不挡选音、拖键和框选。
+      if (state.pageLine && !state.playing && state.showPageLine && (state.pagePreview || state.selection.size === 1 || state.pageDrag)
+          && (g.playY - g.far) * g.dir > 48) {
+        const wide = !!(state.pageDrag || state.pageHover || state.pagePreview);
+        g.pageGrip = { x: g.main.x - 15, y: g.playY - (g.playY - g.far) * state.pageLine / 100, wide, w: wide ? 53 : 23 };
+      }
       g.gaps = { x, w: gaps }; x += gaps;
       if (visible.length < rightRefs.length) g.refPage = { start, count: visible.length, total: rightRefs.length,
         x: Math.round(x + visible.length * refW / 2), y: Math.round(Math.min(this.h - 38, g.bottom + 14)) };
@@ -170,6 +281,8 @@
     hit(x, y, state) {
       const g = this.geom, doc = this.doc;
       if (!g || !doc) return { kind: 'none' };
+      const grip = g.pageGrip;
+      if (grip && x >= grip.x + 10 - grip.w && x < g.main.x && Math.abs(y - grip.y) <= 12) return { kind: 'pageGrip' };
       if (x >= g.ruler.x && x < g.wave.x + g.wave.w && y > g.noteTop && y < g.bottom) return { kind: 'ruler', time: this.timeAt(y, state) };
       if (x < g.main.x || x > g.main.x + g.main.w || y < g.noteTop || y > g.bottom) return { kind: 'outside' };
       const lane = this.laneAt(x);
@@ -209,8 +322,10 @@
         g.fillRect(geo.main.x, geo.noteTop - 6, geo.main.w, geo.bottom - geo.noteTop + 6);
       }
       this.drawRuler(state, t0, t1);
+      if (geo.labels.w) this.drawQuestionLabels(state, t0, t1);
       if (geo.wave.w) this.drawWave(state);
       if (geo.gaps.w) this.drawGaps(state, t0, t1);
+      if (geo.pageGrip) this.drawPageGrip(state);
       this.drawPlayhead(state);
       if (state.box) this.drawBox(state.box);
     }
@@ -263,7 +378,7 @@
       g.fillRect(x, y, w, geo.header);
       const bodyY = y + geo.header;
       for (const col of [geo.main, ...geo.references]) { g.fillStyle = GAME.panel; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
-      for (const col of [geo.ruler, geo.wave, geo.gaps]) if (col.w) { g.fillStyle = COLORS.gutter; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
+      for (const col of [geo.ruler, geo.labels, geo.wave, geo.gaps]) if (col.w) { g.fillStyle = COLORS.gutter; g.fillRect(col.x, bodyY, col.w, h - geo.header); }
       g.fillStyle = COLORS.divider;
       g.fillRect(x, bodyY - 1, w, 1);
       const edges = [geo.main.x, geo.main.x + geo.main.w, ...geo.references.map(c => c.x)];
@@ -289,7 +404,7 @@
         g.font = '600 12.5px ' + FONT;
         g.textAlign = 'left';
         g.textBaseline = 'middle';
-        g.fillText(text, col.x + 24, y + geo.header / 2);
+        g.fillText(text, col.x + 24, y + geo.header / 2, Math.max(12, col.w - 31));
         if (sub && col.w > 200) {
           g.fillStyle = COLORS.text3;
           g.font = '11px ' + FONT;
@@ -298,9 +413,11 @@
         }
         g.restore();
       };
-      title(geo.main, state.t('col.current'), COLORS.accent, state.t('col.left') + ' · ' + state.t('col.right'));
+      const label = this.doc?.workLabel;
+      title(geo.main, state.t('col.current') + (label ? ' · ' + label : ''), COLORS.accent,
+        geo.main.w >= 300 ? state.t('col.left') + ' · ' + state.t('col.right') : '');
       for (const col of geo.references)
-        title(col, root.FingeringModel.referenceName(col.id, state.t), root.FingeringModel.referenceColor(col.id));
+        title(col, root.FingeringModel.referenceName(col.id, state.t, this.doc, col.w < 145), root.FingeringModel.referenceColor(col.id));
     }
 
     /** 游戏里一个音符（横条、圆形或箭头）：x 是这条轨道的左边，lw 轨道宽，s 是相对 1080p 的缩放，lane 定箭头的方向。 */
@@ -377,20 +494,36 @@
       g.rect(col.x, geo.noteTop - 6, col.w, end - geo.noteTop + 6);
       g.clip();
       this.drawLoop(col, width, state);
+      if (state.question) this.drawQuestion(col, width, state);
       g.fillStyle = GAME.sep;
       const sep = Math.max(1, 2 * s);
       // 和游戏一样轨道铺满整列，最外侧两条贴着边画在里面
       for (let i = 0; i <= keys; i++) g.fillRect(Math.min(Math.max(col.lanesX + i * lw - sep / 2, col.lanesX), col.lanesX + width - sep), geo.noteTop - 6, sep, end - geo.noteTop + 6);
       if (state.show.beats) {
-        for (const b of this.doc.beats) {
-          if (b.time < t0) continue;
-          if (b.time > t1) break;
-          const y = this.yAt(b.time, state), h = Math.max(1, (b.measure ? 2 : 1) * s);
-          g.fillStyle = b.measure ? GAME.measure : GAME.beat;
-          g.fillRect(col.lanesX, y - h / 2, width, h);
+        // 本帧所有参考列和当前手序共用同一组拍线。
+        if (!geo.grid) geo.grid = this.gridLines(state, t0, t1);
+        for (const b of geo.grid) {
+          const y = this.yAt(b.time, state), h = Math.max(1, (b.level === 'measure' ? 2 : 1) * s);
+          g.fillStyle = GAME[b.level];
+          g.fillRect(col.lanesX, Math.round((y - h / 2) * this.dpr) / this.dpr, width, h);
         }
       }
       g.restore();
+    }
+
+    // 区间底色独立于编辑选区，点别的音符、试听或对照参考列时都留着。
+    drawQuestion(col, width, state) {
+      const g = this.g, geo = this.geom, q = state.question, main = col === geo.main;
+      const pad = (geo.round ? 22 : 11) * geo.s + 4;
+      const a = this.yAt(q.from, state), b = this.yAt(q.to, state);
+      const y0 = Math.min(a, b) - pad, y1 = Math.max(a, b) + pad;
+      if (y1 < geo.noteTop - 6 || y0 > geo.bottom) return;
+      g.fillStyle = main ? 'rgba(65,213,189,0.16)' : 'rgba(65,213,189,0.08)';
+      g.fillRect(col.lanesX, y0, width, y1 - y0);
+      g.fillStyle = main ? '#73e5d0' : 'rgba(115,229,208,0.55)';
+      g.fillRect(col.lanesX, y0, width, main ? 2 : 1);
+      g.fillRect(col.lanesX, y1, width, main ? 2 : 1);
+      if (main) g.fillRect(col.lanesX + 2, y0, 3, y1 - y0);
     }
 
     drawLoop(col, width, state) {
@@ -462,6 +595,16 @@
     drawMain(state, t0, t1) {
       const g = this.g, geo = this.geom, doc = this.doc, lw = geo.lane, col = geo.main, s = geo.s, width = lw * geo.keys;
       this.gameLanes(col, lw, s, state, t0, t1, geo.bottom);
+      if (geo.pageGrip) {
+        const y = Math.floor(geo.pageGrip.y) + 0.5;
+        g.save();
+        g.strokeStyle = state.pageDrag || state.pagePreview ? '#85d4ff' : 'rgba(133,212,255,0.63)';
+        g.setLineDash([6, 5]);
+        g.beginPath();
+        g.moveTo(col.x, y); g.lineTo(col.x + width, y);
+        g.stroke();
+        g.restore();
+      }
 
       // 判定处：横条样式先画命中光柱（从接收器往音符来的方向淡出）再画接收器，圆形样式是判定圈，箭头样式是空心箭头接收器；音符压在上面（同游戏）
       if (geo.arrow) this.drawArrowReceptors(state);
@@ -498,6 +641,32 @@
         g.globalAlpha = state.playing && n.time < past ? 0.4 : 1;
         for (const [lane, hold] of lanes) if (hold > 0) this.gameHold(col.lanesX + lane * lw, lw, s, y, this.yAt(n.time + hold, state), color);
         g.globalAlpha = 1;
+        if (doc.showReview && doc.reviewed?.has(n.tile)) {
+          g.fillStyle = '#72dbaa';
+          g.fillRect(col.lanesX, y - 2.5, 3, 5);
+        }
+        if (doc.showReview && doc.clipPreview) {
+          if (doc.clipPreview.tiles.has(n.tile)) {
+            g.fillStyle = '#c4a4ff';
+            g.fillRect(col.lanesX + width - 3, y - 3, 3, 6);
+          }
+          const ref = doc.clipPreview.preview?.get(n.tile);
+          if (ref) {
+            g.save();
+            g.strokeStyle = '#c4a4ff';
+            g.lineWidth = 1.5;
+            for (const lane of ref) {
+              if (lanes.some(l => l[0] === lane)) continue;
+              const x = col.lanesX + lane * lw;
+              if (geo.round) {
+                g.beginPath();
+                g.arc(x + lw / 2, y, 22 * s, 0, Math.PI * 2);
+              } else roundRect(g, x + 9 * s, y - 6 * s, lw - 18 * s, 12 * s, 3 * s);
+              g.stroke();
+            }
+            g.restore();
+          }
+        }
         if (state.show.ghost && n.orig.map(l => l[0]).join() !== lanes.map(l => l[0]).join()) {
           g.setLineDash([3, 3]);
           g.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -694,19 +863,65 @@
       }
     }
 
+    drawPageGrip(state) {
+      const g = this.g, { x, y, wide, w } = this.geom.pageGrip;
+      g.save();
+      roundRect(g, x + 12 - w, y - 10, w, 20, 6);
+      g.fillStyle = wide ? '#91d5ff' : '#22435b';
+      g.fill();
+      g.strokeStyle = wide ? '#102d41' : '#91d5ff';
+      g.lineWidth = 1.5;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (const sign of [-1, 1]) {
+        g.moveTo(x - 4, y + 2 * sign);
+        g.lineTo(x, y + 5.5 * sign);
+        g.lineTo(x + 4, y + 2 * sign);
+      }
+      g.stroke();
+      if (wide) {
+        g.fillStyle = '#102d41';
+        g.font = '600 11px ' + MONO;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(state.pageLine + '%', x - 24, y + 0.5);
+      }
+      g.restore();
+    }
+
+    drawQuestionLabels(state, t0, t1) {
+      const g = this.g, geo = this.geom, col = geo.labels, q = state.question;
+      g.save();
+      g.font = '600 11px ' + MONO;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#73e5d0';
+      let lastY = geo.dir * Infinity;
+      for (let i = Math.max(q.first, this.firstVisible(t0)); i <= q.last; i++) {
+        const note = this.doc.notes[i];
+        if (note.time > t1) break;
+        const y = this.yAt(note.time, state);
+        if ((y - geo.far) * geo.dir < 2 || (geo.playY - y) * geo.dir < 8 || (lastY - y) * geo.dir < 14) continue;
+        if (geo.pageGrip && Math.abs(geo.pageGrip.y - y) < 14 && geo.wave.w < geo.pageGrip.w + 5) continue;
+        const label = '#' + note.tile + (note.tile === note.lastTile ? '' : '–' + note.lastTile);
+        g.fillText(label, col.x + col.w / 2, y, col.w - 4);
+        lastY = y;
+      }
+      g.restore();
+    }
+
     drawRuler(state, t0, t1) {
-      const g = this.g, geo = this.geom, doc = this.doc, col = geo.ruler;
+      const g = this.g, geo = this.geom, col = geo.ruler;
       g.save();
       g.beginPath();
       g.rect(col.x, geo.noteTop - 6, col.w + geo.wave.w, geo.bottom - geo.noteTop + 6);
       g.clip();
       g.textAlign = 'right';
       g.textBaseline = 'middle';
-      const dir = geo.dir; // 越往后越往上（从上往下）或越往下（从下往上）
-      let measure = 0, lastY = dir * Infinity;
-      for (const b of doc.beats) {
-        if (b.measure) measure++;
-        if (b.time < t0 || !b.measure) continue;
+      const dir = geo.dir;
+      let lastY = dir * Infinity;
+      for (let i = this.firstVisible(t0, this.measures); i < this.measures.length; i++) {
+        const b = this.measures[i];
         if (b.time > t1) break;
         const y = this.yAt(b.time, state);
         g.fillStyle = 'rgba(255,255,255,0.08)';
@@ -715,12 +930,12 @@
         lastY = y;
         g.fillStyle = COLORS.text2;
         g.font = '600 11px ' + MONO;
-        g.fillText(String(measure), col.x + col.w - 10, y - 6);
+        g.fillText(String(i + 1), col.x + col.w - 10, y - 6);
         g.fillStyle = COLORS.text3;
         g.font = '10px ' + MONO;
         g.fillText(fmtTime(b.time), col.x + col.w - 10, y + 7);
       }
-      if (!doc.beats.length) {
+      if (!this.measures.length) {
         // 没有节拍线（打开的是文件）：每秒标一次
         for (let s = Math.ceil(t0); s <= t1; s++) {
           g.fillStyle = COLORS.text3;
@@ -787,7 +1002,7 @@
         const gap = b.start - a.start;
         g.fillStyle = COLORS.text3;
         g.font = '10.5px ' + MONO;
-        const value = model.noteValue(doc, b.start, gap);
+        const value = model.noteValue(this.beatMap, b.start, gap);
         g.fillText(Math.round(gap * 1000) + (value ? ' · ' + value : ''), col.x + 12, y);
         g.fillStyle = 'rgba(255,255,255,0.09)';
         g.fillRect(col.x + 5, Math.min(ya, yb) + 3, 1, span - 6);
@@ -802,7 +1017,7 @@
       g.shadowColor = 'rgba(245,120,41,0.8)';
       g.shadowBlur = 8;
       g.fillStyle = COLORS.accent;
-      g.fillRect(geo.ruler.x, geo.playY - 1, geo.ruler.w + geo.wave.w, 2);
+      g.fillRect(geo.ruler.x, geo.playY - 1, geo.ruler.w + geo.labels.w + geo.wave.w, 2);
       if (geo.gaps.w) g.fillRect(geo.gaps.x, geo.playY - 1, geo.gaps.w, 2);
       g.restore();
       const label = fmtTime(state.time) + '.' + String(Math.floor(Math.abs(state.time % 1) * 1000)).padStart(3, '0');

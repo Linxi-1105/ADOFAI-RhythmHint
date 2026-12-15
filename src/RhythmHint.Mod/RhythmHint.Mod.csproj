@@ -58,7 +58,7 @@
   <ItemGroup>
     <!-- 手序编辑器（网页，src/RhythmHint.Editor）随 Mod 装进 Mods/RhythmHint/Editor：游戏里一键打开。
          session.js、session-audio* 是游戏运行时写的，测试样例在 tests 里，都不打包 -->
-    <EditorFile Include="..\RhythmHint.Editor\*.html;..\RhythmHint.Editor\*.css;..\RhythmHint.Editor\*.js;..\RhythmHint.Editor\icon.ico" Exclude="..\RhythmHint.Editor\session.js;..\RhythmHint.Editor\session-audio*" />
+    <EditorFile Include="..\RhythmHint.Editor\*.html;..\RhythmHint.Editor\*.css;..\RhythmHint.Editor\*.js;..\RhythmHint.Editor\open-review.cjs;..\RhythmHint.Editor\icon.ico" Exclude="..\RhythmHint.Editor\session.js;..\RhythmHint.Editor\session-audio*" />
   </ItemGroup>
 
   <ItemGroup>

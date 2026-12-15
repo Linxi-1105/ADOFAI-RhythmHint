@@ -19,12 +19,16 @@ test('reads the session the mod writes', () => {
   assert.ok(doc.notes.length > 0 && doc.notes.length < 16, 'chords group several tiles');
   assert.equal(doc.notes.at(-1).auto, true);
   assert.equal(doc.notes[0].auto, false);
-  assert.deepEqual(Object.keys(doc.refs), ['accentRegular', 'accentHigh']);
+  assert.deepEqual(Object.keys(doc.refs), ['standard', 'accentRegular', 'accentHigh']);
   for (const ref of Object.values(doc.refs)) assert.equal(ref.size, doc.notes.length);
-  assert.deepEqual(Object.keys(M.fromSession(session(), 6).refs), []);
-  // 2026-12-13 起没有标准排法：旧版 Mod 写进会话的 standard 不再显示
+  assert.deepEqual(Object.keys(M.fromSession(session(), 6).refs), ['standard']);
+  // 新会话单独传基线，旧工作台的 standard 仅在没有新基线时作为后备。
   const old = session();
-  old.references.standard = old.references.accentRegular;
+  old.references.standard = [[1, 1, [[0, 0]]]];
+  assert.equal(M.fromSession(old).refs.standard.size, doc.notes.length);
+  delete old.trainingBaseline;
+  assert.equal(M.fromSession(old).refs.standard.size, 1);
+  delete old.references.standard;
   assert.deepEqual(Object.keys(M.fromSession(old).refs), ['accentRegular', 'accentHigh']);
   assert.equal(doc.beats.length, 5);
   assert.equal(doc.path.length, 16);
@@ -52,6 +56,24 @@ test('a session carries the other key counts and opens any of them', () => {
   const old = session();
   delete old.variants; // 旧版 Mod 写的会话只有一种
   assert.deepEqual(M.fromSession(old).keyChoices, [4]);
+});
+
+test('the active wide-key standard and the opposite roll option are distinct and editable', () => {
+  for (const [other, active] of [['classicRolls', 'pulseRolls'], ['pulseRolls', 'classicRolls']]) {
+    const data = session(), six = data.variants.find(v => v.fingering.keys === 6);
+    const alternate = structuredClone(six.trainingBaseline);
+    const i = alternate.findIndex(row => row[2].length === 1);
+    const target = (alternate[i][2][0][0] + 2) % 6;
+    alternate[i][2][0][0] = target;
+    six.references[other] = alternate;
+    const doc = M.fromSession(data, 6);
+    assert.equal(M.referenceName('standard', id => id, doc), 'col.' + active);
+    assert.equal(M.referenceName(other, id => id, doc), 'col.' + other);
+    const note = doc.notes.find(n => n.tile === alternate[i][0]);
+    assert.equal(M.refLanes(doc, note, other)[0][0], target);
+    assert.notEqual(M.refLanes(doc, note, 'standard')[0][0], target);
+    assert.equal(M.fromSession(data, 4).refs[other], undefined);
+  }
 });
 
 test('file references and additional styles stay with their key variant on open and import', () => {
@@ -176,15 +198,15 @@ test('note values', () => {
   assert.equal(M.noteValue(doc, 1.5, 0.31), '');
 });
 
-test('a pseudo chord reaches the judgment line halfway between its tiles', () => {
-  // 2026-11-25 用户：多押每次跟着提示准确按下，总是稍早或稍晚。几块砖合成的提示画在第一块和最后一块的正中间，
-  // 间隔和几分音符照旧按第一块砖算
+test('a saved triple uses the first tile for display and playback without changing the underlying hits', () => {
   const doc = M.fromFileText(JSON.stringify({
     format: 'rhythmhint-fingering', schemaVersion: 1,
     hits: [[1, 1.0, 0, 90], [2, 1.025, 0, 10], [3, 1.05, 0, 10], [4, 1.5, 0, 90]],
     notes: [[1, 3, [[1, 0], [2, 0], [3, 0]]], [4, 4, [[2, 0]]]],
   }));
-  assert.equal(doc.notes[0].time, 1.025);
+  assert.equal(doc.notes[0].time, 1.0);
+  assert.equal(doc.notes[0].lastTile, 3);
+  assert.deepEqual(doc.hits.map(h => h.time), [1, 1.025, 1.05, 1.5]);
   assert.equal(doc.notes[0].start, 1.0);
   assert.equal(doc.notes[1].time, 1.5);
   assert.equal(doc.notes[1].start, 1.5);
@@ -201,6 +223,38 @@ test('note values follow the beat lines, not the level BPM', () => {
   assert.equal(M.noteValue(doc, 1.5, 0.25), '1/8');
   assert.equal(M.noteValue(doc, 1.2, 0.125), '1/16');
   assert.equal(M.noteValue(doc, 9, 0.5), '1/4', 'after the last line: the last beat length');
+});
+
+test('selected beats interpolate both endpoints and count whole beats across speed changes', () => {
+  const map = { beats: [0, 0.5, 0.75, 1, 2].map(time => ({ time })), tempo: [{ time: 0, bpm: 900 }] };
+  assert.equal(M.beatsBetween(map, 0.25, 1.25), 2.75);
+  assert.equal(M.beatsBetween(map, 0.5, 1), 2);
+  assert.equal(M.beatsBetween(map, -0.25, 2.5), 5);
+  assert.equal(M.beatsBetween(map, 0.125, 0.25), 0.25);
+  assert.equal(M.noteValue(map, 0.5, 0.25), '1/8', 'use the interval ending on the speed change');
+  assert.equal(M.noteValue(map, 0.625, 0.375), '1/4');
+});
+
+test('BPM-only spans split at mid-beat changes and do not infer tempo from the selected notes', () => {
+  const tempo = [{ time: 0, bpm: 120 }, { time: 0.25, bpm: 90 }, { time: 0.25, bpm: 60 }, { time: 1.25, bpm: 180 }];
+  assert.equal(M.beatsBetween({ tempo }, -0.25, 1.75), 3.5);
+  assert.equal(M.beatsBetween({ tempo }, 0.25, 0.75), 0.5);
+  assert.equal(M.beatsBetween({ tempo }, 1.25, 2.25), 3);
+  assert.equal(M.beatsBetween({ beats: [{ time: 0 }], tempo: [] }, 0, 1), null);
+  assert.equal(M.beatsBetween({}, 1, 1), 0);
+});
+
+test('even spacing compares every selected onset before rounding, tolerating only tiny timestamp noise', () => {
+  const stats = times => M.spacingOf(times.map(start => ({ start })));
+  assert.equal(stats([0, 1]), null);
+  const triplets = stats([600, 600.083333, 600.166667, 600.25]);
+  assert.ok(triplets.even);
+  assert.ok(Math.abs(triplets.mean - 1000 / 12) < 1e-8);
+  assert.equal(stats([0, 0.1, 0.20001]).even, true);
+  assert.equal(stats([0, 0.1, 0.200011]).even, false);
+  assert.equal(stats([0, 0.1, 0.200006, 0.300018]).even, false, 'drift can exceed tolerance across the whole run');
+  assert.equal(stats([0, 0.1, 0.2003]).even, false, 'both gaps look like 100 ms if rounded to whole ms');
+  assert.deepEqual(stats([1, 1, 1.25]), { min: 0, max: 250, mean: 125, even: false });
 });
 
 test('drafts restore only onto the same level', () => {
@@ -376,6 +430,9 @@ test('a 6K shared file uses the 6K key labels of its level and finds its history
   const chart = game.fingering.charts[0];
   const recent = [{ id: chart }, { id: chart + '-6k' }, { id: chart + '-8k' }];
   assert.equal(M.recentFor(doc, recent).id, chart + '-6k');
+  assert.equal(M.recentFor(doc, [{ id: chart + '-8k' }]).id, chart + '-8k');
+  assert.equal(M.recentFor(doc, [{ id: chart }]).id, chart);
+  assert.equal(M.recentFor(doc, [{ id: chart + '9-8k' }]), null);
   assert.equal(M.recentFor(M.fromFileText(JSON.stringify(game.fingering)), recent).id, chart);
   assert.equal(M.recentFor(Object.assign(doc, { meta: Object.assign(doc.meta, { charts: [] }) }), recent), null, 'a file that knows no chart');
 });

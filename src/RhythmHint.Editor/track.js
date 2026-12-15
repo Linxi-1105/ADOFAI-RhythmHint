@@ -39,6 +39,7 @@
 
     setDoc(doc) {
       this.doc = doc;
+      this.focusBox = null;
       this.trail = [];
       this.lastIndex = -1;
       this.camFresh = true;
@@ -191,8 +192,26 @@
       return this.dirIn(k) + turn * Math.PI * Math.max(0, time - p.time) / spb;
     }
 
-    /** @param title 左上角的标题（原来后面还有「试验性」小标签，2026-12-13 用户让去掉）。 */
-    draw(time, title) {
+    // 停在刚定位的位置时，镜头也要看得到要讨论的砖。按当前轨道位移算一次，
+    // 保留玩家的滚轮倍率。开始滚谱、试听就回到原来的跟随镜头。
+    questionBox(q, time) {
+      if (!q || time !== q.anchor) return null;
+      if (this.focusBox?.q === q && this.focusBox.time === time) return this.focusBox;
+      const path = this.doc.path;
+      let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+      const first = path.findIndex(p => p.tile >= q.tile);
+      for (let i = first; i >= 0 && i < path.length && path[i].tile <= q.lastTile; i++) {
+        const [x, y] = this.fx.tileAt(i, time);
+        left = Math.min(left, x); right = Math.max(right, x);
+        bottom = Math.min(bottom, y); top = Math.max(top, y);
+      }
+      if (left > right) return null;
+      const pad = 2 * this.unit;
+      this.focusBox = { q, time, x: (left + right) / 2, y: (bottom + top) / 2, w: right - left + pad, h: top - bottom + pad };
+      return this.focusBox;
+    }
+
+    draw(time, title, question) {
       const g = this.g;
       // 第一次画、像素比变了（拖到别的显示器）时量一次。卡片藏着（宽高为 0）时不画，也不每帧重量：
       // 卡片显示出来、大小变了时 app.js 的 ResizeObserver 会调 resize
@@ -218,7 +237,18 @@
       // 画面高约 10 个单位（6.7 块砖），和游戏默认缩放一样；再乘玩家用滚轮调的远近
       this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-dt / 0.08));
       if (Math.abs(this.zoomTarget - this.zoom) < 0.002) this.zoom = this.zoomTarget;
-      const s = this.h / 10 * this.zoom;
+      const box = this.questionBox(question, time);
+      let scale = this.h / 10;
+      if (box) {
+        // 太长的区间仍从起点看，避免把整首缩成一个点。
+        const fit = Math.min(scale, (this.w - 12) / box.w, (this.h - 40) / box.h);
+        if (fit >= 0.35 * scale) {
+          scale = fit;
+          this.camX = box.x;
+          this.camY = box.y + 12 / (scale * this.zoom);
+        }
+      }
+      const s = scale * this.zoom;
       const cx = this.w / 2, cy = this.h / 2;
       const toScreen = (x, y) => [cx + (x - this.camX) * s, cy - (y - this.camY) * s];
 
@@ -276,7 +306,10 @@
         };
         stroke({ alpha: t.alpha, px: t.px, py: t.py, a: ext([t.px, t.py], t.a), c: ext([t.px, t.py], t.c) }, t.width + 3, EDGE);
       }
-      for (const t of tiles) stroke(t, t.width, TILE);
+      for (const t of tiles) {
+        const tile = path[t.i].tile;
+        stroke(t, t.width, question && tile >= question.tile && tile <= question.lastTile ? '#73e5d0' : TILE);
+      }
       // 挨着、没在动的两块砖之间画分隔
       g.globalAlpha = 1;
       g.lineWidth = Math.max(1, s * 0.03);

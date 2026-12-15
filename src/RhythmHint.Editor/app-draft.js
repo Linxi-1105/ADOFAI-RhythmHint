@@ -116,12 +116,19 @@
     if (draftBlocked) { warnOtherTab(); return false; }
     const key = draftKeyOf(doc);
     const draft = M.draftOf(doc, !(state.history.dirty || App.metaDirty), time);
+    draft.training = App.trainingDraft(doc);
     let ok = true;
-    if (draft.saved && M.untouched(doc)) removeKey(key); // 和打开时一样、也没有要保存的：不用记
+    if (!draft.training && draft.saved && M.untouched(doc)) removeKey(key);
     // 存不进去（写满了）：腾了地方还不行就告诉玩家一次（原来空 catch 吞掉，界面还说已自动保留）
-    else if (!(ok = storeDraft(key, JSON.stringify(draft), !quiet))) tellStorageFull();
+    else if (!(ok = storeDraft(key, JSON.stringify(draft), !quiet && !draft.training))) tellStorageFull();
+    App.draftResult(doc, ok);
     if (App.openPanel === 'history') renderHistory();
     return ok;
+  }
+  function flushDraft() {
+    if (draftBlocked) { warnOtherTab(); return false; }
+    if (draftTimer) writeDraft();
+    return true; // 写满时仍可在内存中切稿，关页时会明确提醒
   }
   function scheduleDraft() {
     clearTimeout(draftTimer);
@@ -165,6 +172,7 @@
         const key = localStorage.key(i);
         if (!key || !key.startsWith(DRAFT_PREFIX)) continue;
         const d = readJson(key);
+        if (d?.training) continue; // 手工命名的版本和审核范围不能按普通的已保存草稿淘汰
         list.push({ key, saved: !!(d && d.saved === true), time: d && typeof d.time === 'number' ? d.time : 0 });
       }
     } catch (e) {
@@ -185,6 +193,7 @@
   // 来了就先不写，让玩家选载入那边的进度，还是以这一页为准（写一次，那边也会收到同样的提示）
   window.addEventListener('storage', e => {
     if (!e.key || !e.key.startsWith(DRAFT_PREFIX)) return;
+    if (e.newValue !== null) App.invalidateVersion(e.key);
     if (App.openPanel === 'history') renderHistory();
     if (!state.doc || e.key !== draftKeyOf(state.doc)) return;
     if (e.newValue === null) {
@@ -195,11 +204,14 @@
       writeDraft(undefined, true);
       return;
     }
+    blockDraft();
+  });
+  function blockDraft() {
     draftBlocked = true;
     clearTimeout(draftTimer);
     draftTimer = 0;
     warnOtherTab();
-  });
+  }
   function warnOtherTab() {
     if (otherTabToast) return;
     otherTabToast = toast(state.t('draft.otherTab'), 'warn', [
@@ -216,7 +228,7 @@
   /** 重新打开这一关：套上另一页存的草稿。 */
   function reopenDoc() {
     if (!state.make) return;
-    try { App.openDoc(state.make, state.source); } catch (e) { toast(state.t('toast.openFailed', errorText(e)), 'error'); }
+    try { App.reloadVersion(); } catch (e) { toast(state.t('toast.openFailed', errorText(e)), 'error'); }
   }
 
   /**
@@ -226,7 +238,15 @@
    */
   function readDraft(doc) {
     const draft = readJson(draftKeyOf(doc));
-    if (draft || doc.sessionId) return { draft, legacyKey: '' };
+    if (!draft && doc.legacyGameBase && doc.sessionId) {
+      const old = readJson(DRAFT_PREFIX + doc.sessionId);
+      // 旧版按整个关卡存一份。只有原底稿一致时才恢复，不删除或改写旧位置。
+      if (old && !old.training && (old.base === doc.legacyGameBase || old.savedBase === doc.legacyGameBase)) {
+        const fileName = old.fileName === doc.legacyGameName ? doc.fileName : old.fileName;
+        return { draft: { ...old, base: doc.base, fileName }, legacyKey: '' };
+      }
+    }
+    if (draft || doc.sessionId || doc.independentDraft) return { draft, legacyKey: '' };
     const key = DRAFT_PREFIX + doc.signature, old = readJson(key);
     return old && !old.session ? { draft: old, legacyKey: key } : { draft: null, legacyKey: '' };
   }
@@ -240,7 +260,7 @@
     if (!change) return;
     if (M.draftMatches(doc, draft)) { applyDraft(doc, draft, change, legacyKey, !!legacyKey); return; }
     // 游戏换了一份手序、打开的是别人的文件，或者旧版的草稿认不出来：和这次打开的一样就不用问
-    if (!change.size && !metaDiffers(doc, M.draftMeta(doc, draft))) return;
+    if (!change.size && !draft.training && !metaDiffers(doc, M.draftMeta(doc, draft))) return;
     askDraft(doc, draft, legacyKey);
   }
 
@@ -264,6 +284,7 @@
    * 下次打开同样的这一份直接接上；旧版按谱面签名存的那份删掉。
    */
   function applyDraft(doc, draft, change, legacyKey, rebase) {
+    if (draft.training) App.restoreTraining(doc, draft.training, change.missed);
     const opened = Object.assign({}, doc.opened), meta = M.draftMeta(doc, draft);
     const metaChanged = metaDiffers(doc, meta);
     const confirmed = M.draftConfirmed(doc, draft);
@@ -272,7 +293,7 @@
     if (change.missed) toast(state.t('draft.missed', change.missed), 'error', null, 15000);
     // 旧版的那份在新的名字下写好了才删（存储写满时留着）
     const finish = () => { if (rebase && writeDraft(draft.time) && legacyKey) removeKey(legacyKey); };
-    if (!change.size && !metaChanged) { if (confirmed.length) App.edited(true); finish(); return; }
+    if (!change.size && !metaChanged) { if (confirmed.length || draft.training) App.edited(true); finish(); return; }
     const before = new Map([...change.keys()].map(id => [id, doc.notes[id].lanes]));
     if (change.size) state.history.apply(change);
     setMeta(doc, meta); // 文件名也沿用（2026-11-19 评审：从历史接着改时存成默认名，同一关两份文件，游戏认不出用哪份）
@@ -303,6 +324,7 @@
     const back = M.undoRestore(doc, restored, before);
     if (back.size) state.history.apply(back);
     setMeta(doc, opened);
+    App.clearTraining(doc);
     confirmed.forEach(id => { doc.notes[id].confirmed = false; });
     doc.savedBase = '';
     const clean = M.untouched(doc);
@@ -317,8 +339,8 @@
 
   window.addEventListener('beforeunload', e => {
     if (draftTimer) writeDraft(); // 刚改的还没存进草稿：关网页前存上
-    if (state.history && (state.history.dirty || App.metaDirty)) { e.preventDefault(); e.returnValue = ''; }
+    if (state.history && (state.history.dirty || App.metaDirty || App.pendingVersions())) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  Object.assign(App, { recent, loadRecent, renderHistory, DRAFT_PREFIX, writeDraft, scheduleDraft, pruneDrafts, allowDraft, restoreDraft });
+  Object.assign(App, { recent, loadRecent, renderHistory, DRAFT_PREFIX, writeDraft, flushDraft, scheduleDraft, pruneDrafts, allowDraft, blockDraft, restoreDraft });
 })(window.EditorApp);

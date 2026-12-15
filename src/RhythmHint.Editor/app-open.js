@@ -8,6 +8,8 @@
   /** 打开一份：make 每次调用都重新读出一份（另一个标签页改了这一关时用它重新打开）。读不出来时抛出，原来的照旧。 */
   function openDoc(make, source, audioBuffer) {
     const doc = make();
+    if (!App.flushDraft()) throw new Error(state.t('draft.otherTab'));
+    if (App.pendingVersions() && !window.confirm(state.t('lab.unsaved'))) throw new Error(state.t('draft.storageFull'));
     state.make = make;
     loadDoc(doc, source, audioBuffer);
     return doc;
@@ -15,6 +17,8 @@
 
   function loadDoc(doc, source, audioBuffer) {
     App.openSeq++;
+    App.closeQuestions();
+    if ($('exportDialog').open) $('exportDialog').close();
     player.pause();
     state.doc = doc;
     state.history = new M.History(doc);
@@ -27,8 +31,11 @@
     M.remember(doc); // 打开文件时文件名是在读出来之后才换的
     // 草稿按「历史」里的 Id 存；打开的是手序文件时按谱面签名加文件内容（两份不同的文件各有各的草稿）
     doc.draftKey = App.DRAFT_PREFIX + (doc.sessionId || M.fileDraftId(doc));
+    App.startWorkspace(doc);
     state.time = doc.notes.length ? doc.notes[0].time - 1.2 : 0;
     view.setDoc(doc);
+    $('vBpmField').hidden = !view.needsBpm;
+    $('vBpm').value = '';
     track.setDoc(doc);
     $('empty').hidden = true;
     $('trackCard').hidden = !prefs.track || doc.path.length < 2; // 没有轨道形状（打开的是文件或离线数据）就不显示空卡片
@@ -36,7 +43,7 @@
     const extra = prefs.songOffsets[doc.signature] || 0;
     $('offset').value = String(extra);
     $('offsetOut').textContent = String(extra);
-    manualAudio = '';
+    manualAudio = null;
     audioSeq++; // 上一关还在载入、解码的音乐（包括手动选的）回来时不再用
     player.hasAudio = false;
     player.setRate(prefs.speed, doc.audio?.pitch ?? 1);
@@ -59,6 +66,7 @@
     App.renderLoop();
     App.renderPlayButton();
     App.edited(true);
+    App.resize(); // 第一次从空白页打开文件时，版本条会占用一行画布高度
     App.renderFilePanel(); // 文件面板、参考面板（有没有自动排键参考）跟着这一关（原来只在开着文件面板时更新，参考面板的卡片一直藏着）
     App.restoreDraft();
     if (App.openPanel === 'history') App.renderHistory();
@@ -95,18 +103,31 @@
     const seq = ++App.openSeq; // 等着载入历史里的那一关时又打开了别的：以后打开的为准
     let sessions = knownSessions();
     try {
+      let sample;
+      if (text.includes(window.RhythmTraining.FORMAT)) {
+        const raw = JSON.parse(text);
+        if (raw?.format === window.RhythmTraining.FORMAT) {
+          sample = window.RhythmTraining.validate(raw);
+          text = JSON.stringify(sample.fingering);
+        }
+      }
       const doc = M.fromFileText(text, sessions); // 先读一遍：读不出来马上告诉玩家
       const item = doc.level ? null : M.recentFor(doc, App.recent);
       if (item) sessions = sessions.concat(await App.loadRecent(item).catch(() => [])); // 历史里那一关的文件不在了：不带音乐打开
       if (seq !== App.openSeq) return;
-      const opened = openDoc(() => {
+      const make = () => {
         const d = M.fromFileText(text, sessions);
+        if (sample) return window.RhythmTraining.attach(d, sample);
         d.fileName = name || d.fileName;
         return d;
-      }, 'file');
+      };
+      const version = sample && App.openVersion(make);
+      if (version) return version;
+      const opened = openDoc(make, 'file');
       state.gameSession = null; // 手序文件的键数是固定的，不能切换
       App.renderFilePanel();
       toast(state.t('toast.opened', opened.opened.fileName), 'ok'); // 打开的那个文件（草稿里记的文件名可能不一样）
+      return opened;
     } catch (e) {
       toast(state.t('toast.openFailed', errorText(e)), 'error');
     }
@@ -141,6 +162,7 @@
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => {
     e.preventDefault();
+    if ($('exportDialog').open || $('bankDialog').open) return;
     const file = e.dataTransfer.files[0];
     if (!file) return;
     if (/\.json$/i.test(file.name)) {
@@ -150,7 +172,7 @@
   });
 
   // ---------- 音乐 ----------
-  let manualAudio = '';
+  let manualAudio = null;
   // 每换一次音乐（打开关卡、手动选歌）加一：还在载入、解码的旧音乐回来时认得出自己过时了
   // （2026-11-19 评审：刚打开关卡时拖入一首歌，关卡的歌先解完就把手动那首换掉了，没有提示）
   let audioSeq = 0;
@@ -171,7 +193,7 @@
     while (decodeNext) {
       const job = decodeNext;
       decodeNext = null;
-      const current = () => state.doc === job.doc && audioSeq === job.seq; // 还是这一关、也没手动换过音乐
+      const current = () => audioSeq === job.seq; // 切换同谱工作稿沿用解码任务，换关或换音乐才作废
       if (!current()) continue;
       try {
         const buffer = await decodeSong(job.doc, current);
@@ -186,23 +208,19 @@
     }
     decodeBusy = false;
   }
-  /** 载入这一关的歌曲脚本、整首解码；脚本不在了、载入期间换了关卡为 null。 */
-  function decodeSong(doc, current) {
+  /** 播放器解码会拿走字节的缓冲区。导出时按需重读原文件，平时不额外保留一份音乐。 */
+  function readSongBytes(doc, current) {
     return new Promise((resolve, reject) => {
       const key = doc.audio.file, tag = document.createElement('script');
       tag.src = doc.audio.script + '?v=' + Date.now();
       tag.onload = () => {
         tag.remove();
         const all = window.RHYTHMHINT_AUDIO || {};
-        let text = all[key];
+        const text = all[key];
         delete all[key]; // 字节交给解码后就不再留着这份文本
         if (typeof text !== 'string' || !current()) { resolve(null); return; }
         try {
-          let bytes = window.EditorPlayer.bytesFromBase64(text);
-          text = null; // 换成字节后不再留着几十 MB 的文本，解码期间就能回收
-          const decoding = window.EditorPlayer.decode(bytes, player.ctx && player.ctx.sampleRate);
-          bytes = null;
-          decoding.then(resolve, reject);
+          resolve(window.EditorPlayer.bytesFromBase64(text));
         } catch (e) {
           reject(e);
         }
@@ -211,12 +229,28 @@
       document.head.appendChild(tag);
     });
   }
+  async function decodeSong(doc, current) {
+    const bytes = await readSongBytes(doc, current);
+    return bytes && current() ? window.EditorPlayer.decode(bytes, player.ctx && player.ctx.sampleRate) : null;
+  }
+  function exportAudioSource() {
+    const doc = state.doc, seq = audioSeq;
+    if (manualAudio) return manualAudio;
+    if (!doc.audio?.script) return null;
+    return {
+      name: state.t('audio.fromGame'),
+      async arrayBuffer() {
+        const bytes = await readSongBytes(doc, () => state.doc === doc && audioSeq === seq);
+        return bytes && bytes.buffer;
+      },
+    };
+  }
   async function loadAudioFile(file) {
     const seq = ++audioSeq; // 之后关卡自己的歌解完也不再换上去
+    manualAudio = file;
     try {
       const url = URL.createObjectURL(file);
       if (!await player.load(url) || seq !== audioSeq) return; // 载入期间又换了音乐（换关卡、又选了一首）
-      manualAudio = file.name;
       state.audioOffset = player.offset;
       renderAudioName();
       const buffer = await window.EditorPlayer.decode(new Uint8Array(await file.arrayBuffer()), player.ctx && player.ctx.sampleRate);
@@ -242,7 +276,7 @@
   $('loadAudio').addEventListener('click', () => $('audioInput').click());
   $('audioInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadAudioFile(f); });
   function renderAudioName() {
-    $('audioName').textContent = !player.hasAudio ? state.t('audio.none') : manualAudio || state.t('audio.fromGame');
+    $('audioName').textContent = !player.hasAudio ? state.t('audio.none') : manualAudio?.name || state.t('audio.fromGame');
     const cal = player.hasAudio ? Math.round(player.calibration * 1000) : 0;
     $('calibrationNote').hidden = cal === 0;
     $('calibrationNote').textContent = cal === 0 ? '' : state.t('audio.calibrated', cal);
@@ -280,5 +314,5 @@
   $('hitBtn').addEventListener('click', () => setHitsound(!state.hitsound));
   setHitsound(state.hitsound);
 
-  Object.assign(App, { openDoc, openSession, askOpen, stepWaveform, renderAudioName });
+  Object.assign(App, { openDoc, openSession, openFromText, askOpen, stepWaveform, renderAudioName, exportAudioSource });
 })(window.EditorApp);

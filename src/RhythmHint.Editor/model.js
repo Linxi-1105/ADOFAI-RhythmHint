@@ -101,18 +101,19 @@
         seen.add(l[0]);
         return [l[0], l[1]];
       });
-      // time 是提示到判定线的时间：几块砖合成的多押在第一块和最后一块的正中间（同 Mod 的 HintTiming，2026-11-25 用户：
-      // 跟着提示按总是稍早或稍晚）；start 是第一块砖的时间，间隔、几分音符、连按都用它
+      // 多押只在首砖显示、发声一次。保留 last 和原始 hits，供轨道预览和手序文件使用。
       const start = hits[first].time;
-      notes.push({ id: notes.length, first, last, tile: n[0], lastTile: n[1], start, time: (start + hits[last].time) / 2, lanes: sortLanes(lanes) });
+      notes.push({ id: notes.length, first, last, tile: n[0], lastTile: n[1], start, time: start, lanes: sortLanes(lanes) });
       next = last + 1;
     });
     need(next === hits.length, 'badFile', 'coverage');
     return notes;
   }
 
-  // 2026-12-13 起没有标准排法：旧会话里的 standard 不再读出，编辑器不显示这一列
+  // standard 是训练稿中的基线标识。游戏会话单独传入 trainingBaseline，默认不显示基线列。
   const referenceStyles = new Map([
+    ['standard', ['col.standard', '#8fd3ff']],
+    ['pulseRolls', ['col.pulseRolls', '#9cdaa9']], ['classicRolls', ['col.classicRolls', '#ffd08f']],
     ['accentRegular', ['col.accentRegular', '#9cdaa9']], ['accentHigh', ['col.accentHigh', '#ffd08f']],
     // 已保存的旧会话仍可读出当时的参考，不再用它们生成新手序。
     ['alternate', ['col.alternate', '#ffd08f']],
@@ -121,7 +122,13 @@
     ['reviewed', ['col.reviewed', '#f0a8c9']], ['workbench', ['col.workbench', '#7acfc0']],
     ['workbenchFallback', ['col.workbenchFallback', '#7acfc0']],
   ]);
-  const referenceName = (id, t) => referenceStyles.has(id) ? t(referenceStyles.get(id)[0]) : id.slice(5);
+  function referenceName(id, t, doc, compact = false) {
+    const short = compact && (id === 'accentRegular' ? 'lab.mid' : id === 'accentHigh' ? 'lab.high' : null);
+    const style = id === 'standard' && doc?.refs?.classicRolls ? 'pulseRolls'
+      : id === 'standard' && doc?.refs?.pulseRolls ? 'classicRolls' : id;
+    const name = short ? t(short) : referenceStyles.has(style) ? t(referenceStyles.get(style)[0]) : id.slice(5);
+    return doc?.workRefs?.has(id) ? t('lab.workRef', name) : name;
+  }
   const referenceColor = id => referenceStyles.get(id)?.[1] || '#ccae8e';
 
   function emptyExtras() {
@@ -251,7 +258,10 @@
           return Array.isArray(row) && h.tile === row[0] && h.time === row[1] && h.hold === row[2] && h.angle === (row[3] ?? null);
         })) {
       const tiles = new Set(hits.map(h => h.tile));
+      const baseline = refMap(k.trainingBaseline ?? k.references?.standard, tiles, keys);
+      if (baseline.size) refs.standard = baseline;
       for (const [id, list] of Object.entries(k.references || {})) {
+        if (id === 'standard') continue;
         if (!referenceStyles.has(id) && !(id.startsWith('file:') && id.length > 5)) continue;
         const map = refMap(list, tiles, keys);
         if (map.size) refs[id] = map;
@@ -292,7 +302,7 @@
     const extras = { keyLabels: defaultLabels(fingering.keys), level: false };
     if (games.length) Object.assign(extras, gameData(games[0]));
     const level = sameLevelSession(fingering, games);
-    if (level) Object.assign(extras, levelData(level.session, level.variant, fingering), { level: true });
+    if (level) Object.assign(extras, levelData(level.session, level.variant, fingering), { level: true, relatedSession: level.session });
     return finish(fingering, extras);
   }
 
@@ -321,8 +331,11 @@
    */
   function recentFor(doc, recent) {
     const suffix = doc.keys !== 4 ? '-' + doc.keys + 'k' : '';
-    const ids = new Set((doc.meta.charts || []).map(c => c + suffix));
-    return (Array.isArray(recent) ? recent : []).find(item => ids.has(item.id)) || null;
+    const charts = new Set(doc.meta.charts || []), list = Array.isArray(recent) ? recent : [];
+    const ids = new Set([...charts].map(c => c + suffix));
+    // 多键稿也能用同谱其它键数会话里的 4K 参考。会话只按指纹候选，载入仍需核对原砖与轨形。
+    return list.find(item => ids.has(item.id)) || ([6, 8].includes(doc.keys)
+      && list.find(item => typeof item.id === 'string' && charts.has(item.id.replace(/-[68]k$/, '')))) || null;
   }
 
   // 游戏里各键数的默认键位（同 Mod 的 Settings.KeyLabels、KeyLabels6、KeyLabels8）
@@ -491,8 +504,9 @@
   /** 一次编辑：{ 音符 id: 新的 lanes }。任何一个不合法就整次不做，返回 null。 */
   function plan(doc, notes, fn) {
     const change = new Map();
+    let index = 0;
     for (const note of notes) {
-      const lanes = fn(note);
+      const lanes = fn(note, index++);
       if (lanes === undefined) continue;
       if (lanes === null) return null;
       if (noteKey(lanes) !== noteKey(note.lanes)) change.set(note.id, lanes);
@@ -500,13 +514,18 @@
     return change;
   }
 
-  /** 检查器里直接点选的几个键：还在的键带着自己的长按，换掉的键按轨道顺序换到新点的键上。 */
+  /** 直接指定按键时，保留的键带着自己的长按，换掉的键按轨道顺序分给新键。 */
   function pickedLanes(note, targets) {
     const from = sortLanes(note.lanes).map(l => l[0]);
     if (!Array.isArray(targets) || targets.length !== from.length) return null;
     const added = targets.filter(l => !from.includes(l)).sort((a, b) => a - b);
     let k = 0;
     return from.map(l => (targets.includes(l) ? l : added[k++]));
+  }
+
+  function assignKeys(doc, note, targets) {
+    const mapped = pickedLanes(note, targets);
+    return mapped && withLanes(doc, note, mapped);
   }
 
   const ops = {
@@ -523,8 +542,23 @@
       if (n.lanes.some(l => l[0] === to)) return null;
       return withLanes(doc, n, n.lanes.map(l => l[0] === from ? to : l[0]));
     }),
-    /** 直接指定轨道（检查器里点选）。 */
-    set: (doc, note, targets) => plan(doc, [note], n => { const mapped = pickedLanes(n, targets); return mapped && withLanes(doc, n, mapped); }),
+    /** 鼠标点选和键盘组合键共用同一套换轨规则。 */
+    set: (doc, selection, targets) => plan(doc, Array.isArray(selection) ? selection : [selection], n => assignKeys(doc, n, targets)),
+    /** 复制当时的手序。源区随后改键、撤销或与粘贴区重叠都不影响这份副本。 */
+    copy: notes => notes.map(n => n.lanes.map(pair => pair.slice())),
+    paste(doc, notes, pattern, sourceKeys = doc.keys) {
+      if (notes.length !== pattern.length) return null;
+      // 与游戏 KeyLayout.FromLayout 相同：两手都从中间往外数，4K 在 6K 里占中间四轨。
+      // 反向缩减时不截断外侧轨道。越界由下方的 validLanes 拒绝，整次粘贴不生效。
+      if (sourceKeys !== doc.keys && (sourceKeys % 2 || doc.keys % 2)) return null;
+      const offset = (doc.keys - sourceKeys) / 2;
+      return plan(doc, notes, (n, i) => {
+        const pairs = offset ? pattern[i].map(([lane, hold]) => [lane + offset, hold]) : pattern[i];
+        // 源多押有长短之分才按长短配对。目标的长按时长和打击时刻始终取自本段。
+        if (pairs.some(p => p[1] !== pairs[0][1])) return withHolds(doc, n, pairs);
+        return assignKeys(doc, n, pairs.map(p => p[0]));
+      });
+    },
     /** 套用参考排法（分组不一样的音符跳过）：参考在哪个键长按，套过来也在那个键。 */
     reference: (doc, notes, which) => plan(doc, notes, n => {
       const r = refLanes(doc, n, which);
@@ -583,26 +617,61 @@
     return bpm > 0 ? 60 / bpm : 0;
   }
 
-  /**
-   * 音乐在某个时间的一拍多少秒：有节拍线（Mod 按变速和砖块推算的音乐拍子）就取所在那一拍的长度，过了最后一条取最后一拍；
-   * 没有节拍线时退回关卡 BPM。关卡 BPM 常是谱师为转角设的数（工坊 2802147583 是 1011、32352），不能直接当音乐的拍子。
-   */
-  function musicBeat(doc, time) {
-    const lines = doc.beats || [];
-    if (lines.length < 2) return secondsPerBeat(doc, time);
-    let lo = 0, hi = lines.length - 2;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines[mid].time <= time + 1e-6) lo = mid; else hi = mid - 1; }
-    const spb = lines[lo + 1].time - lines[lo].time;
-    return spb > 0 ? spb : secondsPerBeat(doc, time);
+  // 已按时间排序。范围外沿用首段或末段的速度。
+  function segmentAt(points, time) {
+    let lo = 0, hi = points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (points[mid].time <= time) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  function beatPosition(lines, time) {
+    const i = Math.min(segmentAt(lines, time), lines.length - 2);
+    return i + (time - lines[i].time) / (lines[i + 1].time - lines[i].time);
+  }
+
+  /** 两个落点相隔几拍。优先用音乐拍线，两端各自插值，跨越的完整拍每拍计一。
+   * 只有速度表时逐段累加，变速点可以在半拍中间。没有拍速依据时返回 null。 */
+  function beatsBetween(map, start, end) {
+    if (start === end) return 0;
+    if (map.beats?.length >= 2)
+      return beatPosition(map.beats, end) - beatPosition(map.beats, start);
+    const tempo = map.tempo;
+    if (!tempo?.length) return null;
+    let count = 0;
+    for (let i = segmentAt(tempo, start); start < end; i++) {
+      const until = Math.min(end, tempo[i + 1]?.time ?? end);
+      count += (until - start) * tempo[i].bpm / 60;
+      start = until;
+    }
+    return count;
+  }
+
+  /** 只比较时间顺序中实际选中的音符。多押取首砖，长按取头。比较最大和最小间隔，避免缓慢变速被逐对容差掩盖。 */
+  function spacingOf(notes) {
+    if (notes.length < 3) return null;
+    let min = Infinity, max = 0;
+    for (let i = 1; i < notes.length; i++) {
+      const ms = (notes[i].start - notes[i - 1].start) * 1000;
+      min = Math.min(min, ms);
+      max = Math.max(max, ms);
+    }
+    const mean = (notes[notes.length - 1].start - notes[0].start) * 1000 / (notes.length - 1);
+    // 手序时间保存到微秒，循环小数可能产生几微秒的差别。显示前比较，容差 0.01 ms。
+    return { min, max, mean, even: max - min <= 0.01 + 1e-8 };
   }
 
   /** 两下之间的间隔是几分音符（按一拍是四分音符算）：1/4 拍 = 1/16。认不出返回空串。 */
-  function noteValue(doc, time, gap) {
-    const spb = musicBeat(doc, time);
-    if (!(spb > 0) || !(gap > 0)) return '';
-    const beats = gap / spb;
+  function noteValue(map, time, gap) {
+    return gap > 0 ? valueForBeats(beatsBetween(map, time - gap, time)) : '';
+  }
+
+  function valueForBeats(beats, matchDisplay = false) {
+    if (!(beats > 0)) return '';
     for (const [a, b] of FRACTIONS) {
-      if (Math.abs(beats - a / b) <= 0.03 * (a / b)) {
+      if (matchDisplay ? beats.toFixed(3) === (a / b).toFixed(3) : Math.abs(beats - a / b) <= 0.03 * (a / b)) {
         // 一拍 = 四分音符：a/b 拍 = a/(4b) 个全音符，能约成 1/n 就写 1/n（八分音符 1/8），否则写成分数（附点四分 3/8）
         const value = 4 * b / a;
         return Number.isInteger(value) ? '1/' + value : a + '/' + (4 * b);
@@ -890,9 +959,9 @@
   return {
     FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
     defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, noteValue, secondsPerBeat, stats, refLanes, laneKey,
-    referenceName, referenceColor,
+    referenceName, referenceColor, sessionVariants, beatsBetween, valueForBeats, spacingOf,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,
-    baseFor, baseOf, fileDraftId,
+    baseFor, baseOf, fileDraftId, hashText,
     markReview, confirm, reviewList, nextReview, keyCodeOf, laneOfKey, isModifier, keyDisplay, shortcutClashes,
   };
 });

@@ -20,6 +20,8 @@
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9zM8.5 13l2.5 2.5 4.5-5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" class="fill"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1" class="fill"/><rect x="13.9" y="5" width="3.6" height="14" rx="1" class="fill"/></symbol>
     <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 5.5v13L9 12z" class="fill"/></symbol>
@@ -65,15 +67,51 @@
     <button class="icon-btn" id="redoBtn" data-i18n-title="top.redo" disabled><svg><use href="#i-redo"/></svg></button>
     <span class="sep"></span>
     <div class="lang"><svg><use href="#i-globe"/></svg><select id="langSelect" data-i18n-title="top.language"></select></div>
+    <button class="btn" id="exportBtn" data-i18n-title="top.export" aria-haspopup="dialog" disabled><svg><use href="#i-package"/></svg><span data-i18n="top.export"></span></button>
     <button class="btn" id="saveAsBtn"><svg><use href="#i-share"/></svg><span data-i18n="top.saveAs"></span></button>
     <button class="btn primary" id="saveBtn"><svg><use href="#i-save"/></svg><span data-i18n="top.save"></span></button>
   </div>
 </header>
 
+<section class="workbar" id="workbar" hidden>
+  <div class="work-switch" id="workKeys" role="group" data-i18n-title="file.keys"></div>
+  <div class="work-switch" id="workModes" role="group" data-i18n-title="lab.grade"></div>
+  <span class="work-empty" id="workHint" hidden></span>
+  <div class="work-diff" id="workDiff">
+    <button class="icon-btn small" id="prevDiff" data-i18n-title="lab.prev"><svg><use href="#i-left"/></svg></button>
+    <button id="diffCount" data-i18n-title="lab.next"></button>
+    <button class="icon-btn small" id="nextDiff" data-i18n-title="lab.next"><svg><use href="#i-right"/></svg></button>
+  </div>
+  <button class="btn" id="workRefs" data-i18n-title="lab.compare"><svg><use href="#i-layers"/></svg><span data-i18n="lab.compare"></span></button>
+  <div class="work-tail">
+    <button id="workEdit" class="btn"><svg><use href="#i-review"/></svg><span id="workName"></span><b id="workProgress"></b></button>
+    <button id="workLibrary" class="btn"><svg><use href="#i-folder"/></svg><span data-i18n="bank.title"></span></button>
+  </div>
+</section>
+
+<section class="question-bar" id="questionBar" aria-labelledby="questionTitle" hidden>
+  <div class="question-nav">
+    <button class="icon-btn small" id="questionPrev" data-i18n-title="ask.prev"><svg><use href="#i-left"/></svg></button>
+    <b><svg><use href="#i-flag"/></svg><span id="questionTitle" data-i18n="ask.title"></span><span id="questionCount"></span></b>
+    <button class="icon-btn small" id="questionNext" data-i18n-title="ask.next"><svg><use href="#i-right"/></svg></button>
+  </div>
+  <div class="question-info" aria-live="polite">
+    <div id="questionRange"></div>
+    <div id="questionPrompt" tabindex="0"></div>
+  </div>
+  <div class="question-tools">
+    <button class="btn" id="questionFocus" data-i18n-title="ask.focus"><svg><use href="#i-fit"/></svg><span data-i18n="ask.focus"></span></button>
+    <button class="btn" id="questionLoop" data-i18n-title="ask.loop" aria-pressed="false"><svg><use href="#i-repeat"/></svg><span data-i18n="ask.loop"></span></button>
+    <button class="btn" id="questionCopy" data-i18n-title="ask.copy"><svg><use href="#i-copy"/></svg><span data-i18n="ask.copy"></span></button>
+    <button class="icon-btn small" id="questionClose" data-i18n-title="ask.close"><svg><use href="#i-close"/></svg></button>
+  </div>
+</section>
+
 <nav class="rail" id="rail">
   <button data-panel="file" data-i18n-title="rail.file"><svg><use href="#i-file"/></svg></button>
   <button data-panel="history" data-i18n-title="rail.history"><svg><use href="#i-history"/></svg></button>
   <button data-panel="refs" data-i18n-title="rail.refs"><svg><use href="#i-layers"/></svg></button>
+  <button data-panel="training" data-i18n-title="rail.training"><svg><use href="#i-review"/></svg></button>
   <button data-panel="audio" data-i18n-title="rail.audio"><svg><use href="#i-music"/></svg></button>
   <button data-panel="view" data-i18n-title="rail.view"><svg><use href="#i-sliders"/></svg></button>
   <span class="rail-gap"></span>
@@ -126,10 +164,64 @@
 
     <div class="drawer-body" data-panel-body="refs">
       <p class="muted" data-i18n="refs.desc"></p>
+      <label class="switch" id="workCompareRow"><input id="workCompare" type="checkbox" checked><i></i><span data-i18n="lab.useDrafts"></span></label>
+      <p class="muted" id="workCompareTip" data-i18n="lab.compareTip"></p>
       <label class="field"><span data-i18n="refs.width"></span>
         <div class="slider"><input type="range" id="refScale" min="25" max="100" step="5" value="50"><output id="refScaleOut">50%</output></div></label>
       <p class="muted" id="refsNone" data-i18n="refs.none" hidden></p>
       <div id="refList"></div>
+    </div>
+
+    <div class="drawer-body" data-panel-body="training">
+      <div id="trainingEmpty" class="muted" data-i18n="lab.empty"></div>
+      <button class="btn wide" id="emptyBank" data-i18n="bank.title"></button>
+      <div id="trainingFields" class="training-fields" hidden>
+        <div class="review-card">
+          <div class="review-heading"><b id="trainingMode"></b><span id="trainingStatus"></span></div>
+          <div class="review-bar"><i id="reviewFill"></i></div>
+          <p id="trainingCount"></p>
+        </div>
+        <section class="review-card clip-card" id="clipCard" hidden aria-labelledby="clipTitle">
+          <button class="review-heading" id="clipToggle" aria-controls="clipBody" aria-expanded="false">
+            <b id="clipTitle" data-i18n="clip.title"></b><span id="clipCount"></span><svg><use href="#i-right"/></svg>
+          </button>
+          <div id="clipBody" hidden>
+            <div class="review-heading">
+              <span data-i18n="clip.grade" id="clipGradeLabel"></span>
+              <label class="switch" id="clipCompareRow"><input type="checkbox" id="clipCompare" checked><i></i><span data-i18n="clip.compare"></span></label>
+            </div>
+            <div class="clip-grade" id="clipGrade" role="group" aria-labelledby="clipGradeLabel"></div>
+            <div class="row">
+              <button class="btn" id="clipNextDiff"></button>
+              <button class="btn" id="clipNext" data-i18n="clip.locate"></button>
+            </div>
+            <p id="clipHint"></p>
+            <div class="row">
+              <button class="btn clip-add" id="clipAdd" data-i18n="clip.add"></button>
+              <button class="btn" id="clipRemove" data-i18n="clip.remove"></button>
+            </div>
+            <p id="clipSelection" aria-live="polite"></p>
+            <button class="btn wide" id="clipDownload" data-i18n="clip.download"></button>
+          </div>
+        </section>
+        <label class="field" id="aliasField" hidden><span data-i18n="lab.alias"></span><input id="trainingSong" class="input" autocomplete="off" maxlength="80"></label>
+        <label class="field"><span data-i18n="lab.name"></span><input id="trainingName" class="input" autocomplete="off" maxlength="48" data-i18n-placeholder="lab.nameHint"></label>
+        <div class="row"><button class="btn" id="markSelection" data-i18n="lab.mark"></button><button class="btn" id="unmarkSelection" data-i18n="lab.unmark"></button></div>
+        <label class="switch" id="onlyPendingRow"><input type="checkbox" id="onlyPending"><i></i><span data-i18n="lab.skipReviewed"></span></label>
+        <label class="switch"><input type="checkbox" id="reviewFull"><i></i><span data-i18n="lab.full"></span></label>
+        <label class="switch"><input type="checkbox" id="reviewExclude"><i></i><span data-i18n="lab.exclude"></span></label>
+        <p class="muted" id="trainingRule"></p>
+        <button class="btn primary wide" id="archiveVersion" data-i18n="bank.archive"></button>
+        <div class="row"><button class="btn" id="downloadVersion" data-i18n="bank.download"></button><button class="btn" id="browseLibrary" data-i18n="bank.title"></button></div>
+        <p class="muted" id="trainingLocation"></p>
+        <h3 data-i18n="lab.new"></h3>
+        <div class="row fork-controls"><select class="input" id="forkMode" data-i18n-title="lab.grade"></select><button class="btn" id="forkVersion" data-i18n="lab.fork"></button></div>
+        <p class="muted" data-i18n="lab.forkHint"></p>
+        <h3 data-i18n="lab.versions"></h3>
+        <div id="workVersions"></div>
+        <button class="btn quiet" id="removeVersion" data-i18n="lab.remove" hidden></button>
+      </div>
+      <button class="btn wide" id="loadSample" data-i18n="bank.openSample"></button>
     </div>
 
     <div class="drawer-body" data-panel-body="audio">
@@ -159,8 +251,28 @@
           <option value="up" data-i18n="view.dirUp"></option>
         </select></div>
       <label class="switch line"><input type="checkbox" id="vBeats" checked><i></i><span data-i18n="view.beats"></span></label>
+      <div class="field"><span data-i18n="view.beatGrid"></span>
+        <select id="vBeatGrid" data-i18n-title="view.beatGrid">
+          <option value="auto" data-i18n="view.beatAuto"></option>
+          <option value="measure" data-i18n="view.measuresOnly"></option>
+          <option value="4">1/4</option>
+          <option value="8">1/8</option>
+          <option value="12">1/12</option>
+          <option value="16">1/16</option>
+          <option value="24">1/24</option>
+          <option value="32">1/32</option>
+          <option value="48">1/48</option>
+          <option value="64">1/64</option>
+        </select>
+        <small class="muted" data-i18n="view.beatHint"></small></div>
+      <label class="field" id="vBpmField" hidden><span data-i18n="view.previewBpm"></span>
+        <input class="input" type="number" id="vBpm" min="20" max="1000" step="any" placeholder="20 – 1000"></label>
       <label class="switch line"><input type="checkbox" id="vWave" checked><i></i><span data-i18n="view.wave"></span></label>
       <label class="switch line"><input type="checkbox" id="vGaps" checked><i></i><span data-i18n="view.gaps"></span></label>
+      <div class="field">
+        <label class="switch line"><input type="checkbox" id="vEvenSpacing" aria-describedby="evenSpacingHint"><i></i><span data-i18n="view.evenSpacing"></span></label>
+        <small class="muted" id="evenSpacingHint" data-i18n="view.evenSpacingHint"></small>
+      </div>
       <label class="switch line"><input type="checkbox" id="vGhost" checked><i></i><span data-i18n="view.ghost"></span></label>
       <label class="switch line"><input type="checkbox" id="vTrack" checked><i></i><span><span data-i18n="view.track"></span></span></label>
     </div>
@@ -171,6 +283,16 @@
       <div class="note-callout warn" id="keysClash" hidden></div>
       <small class="muted" data-i18n="keys.customHint"></small>
       <label class="switch line"><input type="checkbox" id="autoNext" checked><i></i><span data-i18n="keys.autoNext"></span></label>
+      <div id="pageOptions" class="field">
+        <label for="pageLine" data-i18n="keys.pageLine"></label>
+        <div class="slider">
+          <input type="range" id="pageLine" min="20" max="95" step="1" aria-describedby="pageHint">
+          <output id="pageLineOut" for="pageLine"></output>
+          <button class="icon-btn small" id="pageReset" data-i18n-title="keys.pageReset"><svg><use href="#i-revert"/></svg></button>
+        </div>
+        <small class="muted" id="pageHint" data-i18n="keys.pageHint"></small>
+        <label class="switch line"><input type="checkbox" id="showPageLine" checked><i></i><span data-i18n="keys.showPageLine"></span></label>
+      </div>
       <button class="btn wide" id="keysReset"><svg><use href="#i-revert"/></svg><span data-i18n="keys.reset"></span></button>
       <h3 data-i18n="rail.keys"></h3>
       <dl class="shortcuts" id="shortcuts"></dl>
@@ -245,6 +367,55 @@
   </div>
 </div>
 
+<dialog class="modal-card export-dialog" id="exportDialog" aria-labelledby="exportHeading">
+  <div class="export-head">
+    <h2 id="exportHeading" data-i18n="top.export" tabindex="-1" autofocus></h2>
+    <span id="exportStats"></span>
+    <button class="icon-btn small" id="exportClose" data-i18n-title="export.close"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div class="export-fields">
+    <label class="field"><span data-i18n="file.song"></span><input class="input" id="exportSong" maxlength="160"></label>
+    <label class="field"><span data-i18n="file.artist"></span><input class="input" id="exportArtist" maxlength="120"></label>
+    <label class="field"><span data-i18n="export.creator"></span><input class="input" id="exportCreator" maxlength="120"></label>
+    <label class="field"><span data-i18n="audio.offset"></span><input class="input" type="number" id="exportShift" step="any" required></label>
+    <label class="field" id="exportBpmField"><span data-i18n="export.bpm"></span><input class="input" id="exportBpm" type="number" min="20" max="1000" step="any" required></label>
+  </div>
+  <div class="export-song">
+    <svg><use href="#i-music"/></svg>
+    <span id="exportSource"></span>
+    <button class="btn" id="exportChoose" data-i18n="audio.load"></button>
+    <input id="exportAudio" type="file" accept=".ogg,.mp3,.wav,.flac,.m4a" hidden>
+  </div>
+  <p class="export-hint" data-i18n="export.hint"></p>
+  <div class="export-formats">
+    <button class="btn" id="exportMcz"><svg><use href="#i-save"/></svg>Malody Key <b>.mcz</b></button>
+    <button class="btn" id="exportOsz"><svg><use href="#i-save"/></svg>osu!mania <b>.osz</b></button>
+  </div>
+  <p class="export-status" id="exportStatus" role="status" hidden></p>
+</dialog>
+
+<dialog class="bank-dialog" id="bankDialog" aria-labelledby="bankHeading">
+  <div class="bank-head">
+    <div><h2 id="bankHeading" data-i18n="bank.title"></h2><p class="muted" id="bankLocation"></p></div>
+    <input type="file" id="bankFiles" accept=".json,application/json" multiple hidden>
+    <button class="btn" id="chooseBank" data-i18n="bank.choose"></button>
+    <button class="btn" id="refreshBank" data-i18n="bank.refresh"></button>
+    <button class="icon-btn small" id="closeBank" data-i18n-title="bank.close"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div class="bank-filters">
+    <input class="input" type="search" id="bankSearch" data-i18n-placeholder="bank.search" autocomplete="off">
+    <select class="input" id="bankKeys"><option value="" data-i18n="bank.keys"></option><option>4K</option><option>6K</option><option>8K</option></select>
+    <select class="input" id="bankGrade"><option value="" data-i18n="bank.grades"></option><option value="off" data-i18n="lab.off"></option><option value="regular" data-i18n="lab.mid"></option><option value="high" data-i18n="lab.high"></option><option value="unassigned" data-i18n="lab.unassigned"></option></select>
+    <select class="input" id="bankStatus"><option value="" data-i18n="bank.status"></option><option value="complete" data-i18n="lab.complete"></option><option value="partial" data-i18n="lab.partial"></option><option value="draft" data-i18n="lab.draft"></option></select>
+    <label class="switch"><input type="checkbox" id="onlyCurrent"><i></i><span data-i18n="bank.current"></span></label>
+  </div>
+  <p class="bank-msg" id="bankMessage" role="status"></p>
+  <div id="bankRows"></div>
+  <div class="bank-bottom">
+    <p class="muted" data-i18n="bank.policy"></p>
+    <div class="row"><button class="btn" id="bankPreferred" data-i18n="bank.recommend"></button><button class="btn" id="bankClear" data-i18n="bank.clear"></button><button class="btn" id="bankImport" data-i18n="bank.addFiles"></button><button class="btn primary" id="bankExport"></button></div>
+  </div>
+</dialog>
 <input type="file" id="openInput" accept=".json,application/json" hidden>
 <input type="file" id="audioInput" accept="audio/*,.ogg,.mp3,.wav,.flac,.m4a" hidden>
 <audio id="audio" preload="auto"></audio>
@@ -252,6 +423,9 @@
 <script src="i18n.js"></script>
 <script src="dropdown.js"></script>
 <script src="model.js"></script>
+<script src="training.js"></script>
+<script src="questions.js"></script>
+<script src="chart-export.js"></script>
 <script src="audio.js"></script>
 <script src="arrow.js"></script>
 <script src="view.js"></script>
@@ -267,7 +441,12 @@
 <script src="app-edit.js"></script>
 <script src="app-play.js"></script>
 <script src="app-save.js"></script>
+<script src="app-export.js"></script>
 <script src="app-draft.js"></script>
+<script src="app-clips.js"></script>
+<script src="app-training.js"></script>
+<script src="app-library.js"></script>
+<script src="app-questions.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

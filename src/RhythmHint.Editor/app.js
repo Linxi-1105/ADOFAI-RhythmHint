@@ -3,12 +3,30 @@
 (function (App) {
   'use strict';
 
-  const { M, I18N, reduceMotion, $, esc, prefs, savePrefs, session, state, pickLanguage, applyLanguage, langSelect, toast, errorText, restart, copy } = App;
+  const { M, I18N, reduceMotion, $, esc, prefs, savePrefs, session, state, view, pickLanguage, applyLanguage, langSelect, toast, errorText, restart, copy } = App;
 
   // ---------- 显示设置 ----------
   [['vBeats', 'beats'], ['vWave', 'wave'], ['vGaps', 'gaps'], ['vGhost', 'ghost']].forEach(([id, key]) => {
     $(id).checked = state.show[key];
     $(id).addEventListener('change', e => { state.show[key] = e.target.checked; prefs[key] = e.target.checked; savePrefs(); });
+  });
+  const grid = $('vBeatGrid');
+  state.beatGrid = grid.value = Array.from(grid.options).some(o => o.value === prefs.beatGrid) ? prefs.beatGrid : 'auto';
+  grid.addEventListener('change', () => {
+    state.beatGrid = prefs.beatGrid = grid.value;
+    $('vBeats').checked = state.show.beats = prefs.beats = true;
+    savePrefs();
+  });
+  $('vBpm').addEventListener('input', e => {
+    if (!view.needsBpm) return;
+    view.setBeatMap(Number(e.target.value));
+    if (state.selection.size === 2) App.renderInspector({ keepChord: true });
+  });
+  $('vEvenSpacing').checked = prefs.evenSpacing === true;
+  $('vEvenSpacing').addEventListener('change', e => {
+    prefs.evenSpacing = e.target.checked;
+    savePrefs();
+    if (state.selection.size >= 3) App.renderInspector({ keepChord: true });
   });
   // 音符样式：默认和游戏里一样（游戏设置里的横条 / 圆形 / 箭头），这里也能临时换（箭头 2026-12-13 用户加）
   function applyNoteStyle() {
@@ -55,6 +73,7 @@
     if (!state.doc?.refs[id]) return;
     state.show[id] = prefs[id] = e.target.checked;
     state.refStart = 0;
+    App.renderTraining();
     savePrefs();
   });
   for (const [button, step] of [['refPrev', -1], ['refNext', 1]]) $(button).addEventListener('click', () => {
@@ -66,6 +85,7 @@
   function togglePanel(name) {
     const drawer = $('drawer'), was = App.openPanel;
     App.openPanel = App.openPanel === name ? null : name;
+    state.pagePreview = App.openPanel === 'keys';
     document.querySelectorAll('#rail button').forEach(b => b.classList.toggle('on', b.dataset.panel === App.openPanel));
     if (!App.openPanel && was && !reduceMotion) {
       // 关的时候滑出去再藏起来
@@ -79,6 +99,7 @@
     document.querySelectorAll('[data-panel-body]').forEach(el => { el.hidden = el.dataset.panelBody !== App.openPanel; });
     if (App.openPanel) $('drawerTitle').textContent = state.t('rail.' + App.openPanel);
     if (App.openPanel === 'file') renderFilePanel();
+    if (App.openPanel === 'training' || was === 'training') App.renderTraining();
     if (App.openPanel === 'history') App.renderHistory();
     App.resize();
   }
@@ -114,10 +135,10 @@
     const ids = Object.keys(doc?.refs || {});
     $('refsNone').hidden = !!ids.length || !doc;
     $('refList').innerHTML = ids.map(id => {
-      const attr = esc(id), title = esc(M.referenceName(id, state.t));
+      const attr = esc(id), title = esc(M.referenceName(id, state.t, doc));
       return '<div class="ref-card" data-ref="' + attr + '"><div class="ref-head"><span class="dot" style="background:' + M.referenceColor(id)
         + '"></span><b title="' + title + '">' + title + '</b><label class="switch"><input type="checkbox" data-show-ref="' + attr
-        + '" aria-label="' + esc(state.t('refs.toggle', M.referenceName(id, state.t))) + '"' + (state.show[id] ? ' checked' : '') + '><i></i><span>' + esc(state.t('refs.show'))
+        + '" aria-label="' + esc(state.t('refs.toggle', M.referenceName(id, state.t, doc))) + '"' + (state.show[id] ? ' checked' : '') + '><i></i><span>' + esc(state.t('refs.show'))
         + '</span></label></div><div class="row"><button class="btn" data-apply="' + attr + '" data-scope="selection">' + esc(state.t('refs.applySel'))
         + '</button><button class="btn" data-apply="' + attr + '" data-scope="all">' + esc(state.t('refs.applyAll')) + '</button></div></div>';
     }).join('');
@@ -137,13 +158,7 @@
     const b = e.target.closest('button[data-keys]');
     const keys = b ? Number(b.dataset.keys) : 0;
     if (!keys || !state.doc || keys === state.doc.keys || !state.gameSession) return;
-    App.writeDraft(); // 这一种键数改到一半的先存进草稿，切回来接着改
-    try {
-      App.openSession(state.gameSession, keys);
-      toast(state.t('toast.keys', keys), 'ok');
-    } catch (err) {
-      toast(state.t('toast.openFailed', errorText(err)), 'error');
-    }
+    App.switchKeys(keys);
   });
   function markMetaDirty() { App.metaDirty = true; App.metaEdits++; renderHeader(); App.scheduleDraft(); }
   $('copyFolder').addEventListener('click', e => copy($('fFolder').textContent, e.currentTarget));
@@ -153,6 +168,7 @@
     const rows = [
       ['keys.play', '<kbd>Space</kbd>'], ['keys.lane', labels.map(k => '<kbd>' + esc(k) + '</kbd>').join('')],
       ['keys.drag', ''], ['keys.shift', '<kbd>←</kbd><kbd>→</kbd>'], ['keys.mirror', '<kbd>M</kbd>'],
+      ['keys.copyPaste', '<kbd>Ctrl</kbd><kbd>C</kbd> / <kbd>Ctrl</kbd><kbd>V</kbd>'],
       ['keys.undo', '<kbd>Ctrl</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Z</kbd>'], ['keys.save', '<kbd>Ctrl</kbd><kbd>S</kbd>'],
       ['keys.home', '<kbd>Home</kbd>'], ['keys.next', '<kbd>N</kbd>'], ['keys.all', '<kbd>Ctrl</kbd><kbd>A</kbd> / <kbd>Esc</kbd>'],
       ['keys.loop', '<kbd>[</kbd><kbd>]</kbd>'], ['keys.scroll', esc(state.t('keys.wheel'))], ['keys.zoom', '<kbd>Ctrl</kbd> + ' + esc(state.t('keys.wheel'))],
@@ -165,12 +181,13 @@
   function renderHeader() {
     const doc = state.doc;
     $('docSource').textContent = doc ? state.t('doc.song') : '';
-    $('docTitle').textContent = doc ? [M.plain(doc.meta.artist), M.plain(doc.meta.song)].filter(Boolean).join(' – ') || doc.fileName : state.t('doc.untitled');
+    $('docTitle').textContent = doc ? [M.plain(doc.meta.artist), M.plain(doc.meta.song) || doc.workAlias].filter(Boolean).join(' – ') || doc.fileName : state.t('doc.untitled');
     $('docDirty').classList.toggle('on', !!(state.history && (state.history.dirty || App.metaDirty)));
     $('undoBtn').disabled = !(state.history && state.history.canUndo);
     $('redoBtn').disabled = !(state.history && state.history.canRedo);
     $('saveBtn').disabled = !doc;
     $('saveAsBtn').disabled = !doc;
+    $('exportBtn').disabled = !doc;
     const check = doc ? App.checkList().length : 0;
     $('docCheck').hidden = check === 0;
     $('docCheck').textContent = state.t('doc.check', check);
@@ -203,15 +220,18 @@
   $('zoomLabel').textContent = Math.round(state.pxPerSec / 240 * 100) + '%';
   App.zoomSlider.value = String(App.sliderOf(state.pxPerSec));
   document.querySelectorAll('[data-panel-body]').forEach(el => { el.hidden = true; });
-  if (session) {
+  const asking = window.location?.hash?.startsWith(window.RhythmQuestions.PREFIX);
+  if (asking) {
+    App.openQuestionLink(window.location.hash);
+  } else if (session) {
     try { App.openSession(session); } catch (e) { toast(state.t('toast.openFailed', errorText(e)), 'error'); $('empty').hidden = false; }
   } else {
     $('empty').hidden = false;
     renderHeader();
     if (App.recent.length) togglePanel('history');
   }
-  App.pruneDrafts(false); // 只留最近一批草稿（正在编辑的这一关不删）
-  if (session && !prefs.wayBackTold) {
+  if (!asking) App.pruneDrafts(false); // 提问可能还在载入历史关卡，不清理任何关卡的草稿
+  if (!asking && session && !prefs.wayBackTold) {
     prefs.wayBackTold = true;
     savePrefs();
     toast(state.t('history.tip'), '', [[state.t('history.gotIt'), () => {}, true], [state.t('history.show'), () => { if (App.openPanel !== 'history') togglePanel('history'); }]], 30000);

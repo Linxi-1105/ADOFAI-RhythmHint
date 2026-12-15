@@ -9,6 +9,7 @@
     const doc = state.doc;
     if (!doc) return;
     M.markReview(doc); // 改过的自动补齐音符不再待检查（撤销回去又算）
+    App.trainingChanged(reset);
     App.renderHeader();
     renderInspector();
     if (App.openPanel === 'file') App.renderFilePanel();
@@ -33,6 +34,64 @@
 
   const selectedNotes = () => [...state.selection].sort((a, b) => a - b).map(id => state.doc.notes[id]);
 
+  // 同谱各键数共用这一份快照。只存原始轨道，避免来回切键数时重复平移。
+  let clip = null, closePatternToast = null;
+  const crossVersion = () => clip && (clip.keys !== state.doc.keys || clip.draftKey !== state.doc.draftKey);
+  function patternToast(text, kind = 'warn', ms) {
+    // 同一段可以反复粘贴，别让上一次的提示挡住正在编辑的音符。
+    if (closePatternToast) closePatternToast();
+    closePatternToast = toast(text, kind, null, ms);
+  }
+  function copyPattern() {
+    const notes = selectedNotes();
+    if (!notes.length) return patternToast(state.t('toast.selectNotes'));
+    clip = {
+      signature: state.doc.signature, keys: state.doc.keys, draftKey: state.doc.draftKey, label: state.doc.workLabel,
+      tiles: notes.map(n => [n.tile, n.lastTile]), pattern: M.ops.copy(notes),
+    };
+    renderInspector();
+    patternToast(state.t('toast.copiedPattern', notes.length), 'ok', 2600);
+  }
+
+  function pastePattern() {
+    if (!clip) return patternToast(state.t('toast.copyFirst'));
+    const { keys, pattern, tiles } = clip, count = pattern.length;
+    const doc = state.doc;
+    const selected = selectedNotes();
+    let targets;
+    if (!selected.length) {
+      // 跨键数直接粘贴时逐个对齐原砖号。保留非连续选区，不能拿相邻音符填补分组差异。
+      if (!crossVersion()) return patternToast(state.t('toast.selectNotes'));
+      targets = [];
+      let cursor = 0;
+      for (const [first, last] of tiles) {
+        while (cursor < doc.notes.length && doc.notes[cursor].tile < first) cursor++;
+        const note = doc.notes[cursor++];
+        if (!note || note.tile !== first || note.lastTile !== last) return patternToast(state.t('toast.pasteGroup', first));
+        targets.push(note);
+      }
+    } else {
+      // 只选起点时往后取；已框选或加选时只改明确选中的音符。
+      const start = selected[0].id;
+      targets = selected.length === 1 ? doc.notes.slice(start, start + count) : selected;
+    }
+    if (targets.length !== count) return patternToast(state.t('toast.pasteLength', count, targets.length));
+    const mismatch = targets.findIndex((note, i) => note.lanes.length !== pattern[i].length);
+    if (mismatch >= 0) {
+      const note = targets[mismatch];
+      return patternToast(state.t('toast.pasteChord', note.tile, note.lanes.length, pattern[mismatch].length));
+    }
+    const change = M.ops.paste(doc, targets, pattern, keys);
+    if (change === null) return patternToast(keys !== doc.keys ? state.t('toast.pasteLayout', keys, doc.keys) : state.t('toast.cannotMove'));
+    state.selection = new Set(targets.map(n => n.id));
+    if (!selected.length) seek(targets[0].time - 0.6);
+    if (applyChange(change)) patternToast(state.t('toast.pastedPattern', count, change.size), 'ok', 1600);
+    else {
+      renderInspector();
+      patternToast(state.t('toast.samePattern'), 'ok', 1600);
+    }
+  }
+
   /** 换一关时上一关留下的东西都清掉（2026-11-19 评审：没保存的标记、平滑滚动的目标、循环按钮、播放图标会留着）。 */
   function resetView() {
     state.selection.clear();
@@ -48,7 +107,13 @@
     state.playing = false;
     drag = null;
     pan = null;
+    endPageDrag();
+    pageHover(false);
     pendingModifier = null;
+    if (clip && clip.signature !== state.doc.signature) clip = null;
+    if (closePatternToast) closePatternToast();
+    closePatternToast = null;
+    chordPick = [];
     App.metaDirty = false;
     inspectorKey = '';
     App.allowDraft();
@@ -126,8 +191,46 @@
     renderInspector();
   }
   $('keysReset').addEventListener('click', () => { if (state.doc) setLaneLabels(null); savePrefs(); capturing = null; renderKeymap(); App.renderShortcuts(); renderInspector(); tellClashes(); });
+  // 翻页线和落点都相对判定线、谱面顶端定位。拖动中只预览，不改变当前选择、时间或手序。
+  const pageSlider = $('pageLine'), DEFAULT_PAGE_LINE = 70;
+  const minLine = Number(pageSlider.getAttribute('min')), maxLine = Number(pageSlider.getAttribute('max'));
+  function setPageLine(percent) {
+    const value = Number.isFinite(percent) ? Math.max(minLine, Math.min(maxLine, Math.round(percent))) : DEFAULT_PAGE_LINE;
+    if (state.pageDrag && prefs.pageLine === value) return;
+    state.pageLine = prefs.autoNext ? value : null;
+    prefs.pageLine = value;
+    pageSlider.value = String(value);
+    $('pageLineOut').textContent = value + '%';
+    $('pageOptions').hidden = !prefs.autoNext;
+  }
+  function pageHover(on) {
+    if (state.pageHover === on) return;
+    state.pageHover = on;
+    canvas.title = on ? state.t('keys.dragPageLine') : '';
+    if (on) canvas.className = 'page-line';
+    else canvas.classList.remove('page-line');
+  }
+  function endPageDrag() {
+    if (!state.pageDrag) return;
+    state.pageDrag = null;
+    pageHover(false);
+    savePrefs();
+  }
+  setPageLine(prefs.pageLine);
   $('autoNext').checked = prefs.autoNext;
-  $('autoNext').addEventListener('change', e => { prefs.autoNext = e.target.checked; savePrefs(); });
+  $('autoNext').addEventListener('change', e => {
+    prefs.autoNext = e.target.checked;
+    setPageLine(prefs.pageLine);
+    savePrefs();
+  });
+  $('showPageLine').checked = prefs.showPageLine;
+  $('showPageLine').addEventListener('change', e => {
+    state.showPageLine = prefs.showPageLine = e.target.checked;
+    savePrefs();
+  });
+  pageSlider.addEventListener('input', () => { setPageLine(Number(pageSlider.value)); savePrefs(); });
+  pageSlider.addEventListener('pointerup', () => pageSlider.blur()); // 拖完立即接着按轨道键
+  $('pageReset').addEventListener('click', () => { setPageLine(DEFAULT_PAGE_LINE); savePrefs(); });
 
   function undo() {
     const step = state.history && state.history.undoStack[state.history.undoStack.length - 1];
@@ -147,21 +250,26 @@
   function laneKeyPressed(lane) {
     const notes = selectedNotes();
     if (!notes.length) return;
-    if (notes.every(n => n.lanes.length > 1)) { toast(state.t('toast.chordKey'), 'warn'); return; }
-    const change = M.ops.toLane(state.doc, notes, lane);
     state.press[lane] = performance.now(); // 底下这条轨道的按键框亮一下，像在游戏里按下
-    if (change === null) { applyChange(null); return; }
-    // 本来就在这条轨道上的：玩家看过了、就这么按，自动补齐的不再算待检查
-    const kept = notes.filter(n => n.lanes.length === 1 && n.lanes[0][0] === lane && !change.has(n.id));
-    applyChange(change);
-    confirmNotes(kept);
-    // 只选中一个音符时，改完自动跳到下一个（用户要求：用 D F J K 一路改下去；本来就在这条轨道也算确认，照样往下走）
-    if (prefs.autoNext && notes.length === 1) stepSelection(1);
+    const singles = notes.filter(n => n.lanes.length === 1);
+    if (singles.length) {
+      // 保留单押和多押混选时的单键批量换轨。
+      setKeys(singles, [lane], notes.length === 1);
+    } else if (notes.every(n => n.lanes.length === notes[0].lanes.length)) {
+      pickChordKey(notes, lane, true);
+    } else toast(state.t('toast.mixedChords'), 'warn');
   }
 
-  /** 按了音符现在的键、没有改动：自动补齐的记成看过了（2026-11-19 评审：原来改过、看过的待检查标记都不消失）。确认状态进草稿。 */
-  function confirmNotes(notes) {
-    if (M.confirm(notes)) edited(false);
+  function setKeys(notes, lanes, advance) {
+    const change = M.ops.set(state.doc, notes, lanes);
+    if (change === null) { applyChange(null); return; }
+    // 按下的就是原来的键，记成已检查。一次多押只进一次历史、跳一次。
+    const confirmed = M.confirm(notes.filter(n => !change.has(n.id)));
+    if (!applyChange(change)) {
+      if (confirmed) edited(false);
+      else if (lanes.length > 1) renderInspector();
+    }
+    if (advance && prefs.autoNext && notes.length === 1) stepSelection(1);
   }
 
   /** 需要检查的：还要检查的自动补齐音符（一段只算一处，跳到这一段的开头）。连按提醒 2026-12-13 用户去掉了。 */
@@ -197,7 +305,28 @@
   }
 
   // ---------- 检查器 ----------
-  function renderInspector() {
+  const displayMs = ms => Number(ms.toFixed(2));
+
+  function pairTiming(a, b) {
+    const beats = M.beatsBetween(view.beatMap, a.start, b.start);
+    let label;
+    if (beats === null) {
+      label = '<button class="set-bpm" data-insp="bpm">' + esc(state.t('insp.setBpm')) + '</button>';
+    } else {
+      const count = Number(beats.toFixed(3));
+      // 右栏同时显示拍数，只有精确到显示位仍一致时才附音符分数。
+      const value = M.valueForBeats(beats, true);
+      label = esc(state.t(count === 1 ? 'insp.oneBeat' : 'insp.beatCount', count) + (value ? ' · ' + value : ''));
+    }
+    return '<dl class="kv">'
+      + '<dt>' + esc(state.t('insp.tile')) + '</dt><dd class="mono">#' + a.tile + ' → #' + b.tile + '</dd>'
+      + '<dt>' + esc(state.t('insp.gap')) + '</dt><dd data-gap>' + displayMs((b.start - a.start) * 1000) + ' ms</dd>'
+      + '<dt>' + esc(state.t('insp.beats')) + '</dt><dd data-beats>' + label + '</dd></dl>';
+  }
+
+  function renderInspector({ keepChord = false } = {}) {
+    if (!keepChord) chordPick = [];
+    App.renderReviewSelection();
     const el = $('inspector');
     const doc = state.doc;
     if (!doc) { el.hidden = true; return; }
@@ -205,13 +334,27 @@
     const notes = state.doc ? selectedNotes() : [];
     const labels = shownLabels();
     if (!notes.length) {
-      el.innerHTML = '<h2>' + esc(state.t('insp.none')) + '</h2><p class="hint">' + esc(state.t('insp.noneHint', labels.join(' '))) + '</p>'
+      let title = state.t('insp.none');
+      let hint = clip ? state.t('toast.copiedPattern', clip.pattern.length) : state.t('insp.noneHint', labels.join(' '));
+      if (crossVersion()) {
+        const first = clip.tiles[0][0], last = clip.tiles[clip.tiles.length - 1][1];
+        const route = clip.keys === 4 && doc.keys === 4 && clip.label && doc.workLabel
+          ? '4K · ' + clip.label + ' → ' + doc.workLabel : clip.keys + 'K → ' + doc.keys + 'K';
+        title = route + ' · #' + first + (first === last ? '' : ' … #' + last);
+        hint = state.t('insp.crossKeys', clip.pattern.length);
+      }
+      el.innerHTML = '<h2>' + esc(title) + '</h2><p class="hint">' + esc(hint) + '</p>'
+        + (crossVersion() ? '<div class="tool-row"><button class="btn" data-insp="paste">' + esc(state.t('insp.pasteOriginal')) + '<kbd>Ctrl+V</kbd></button></div>' : '')
         + (checkList().length ? '<div class="tool-row"><button class="btn" data-insp="next"><svg><use href="#i-flag"/></svg>' + esc(state.t('insp.next')) + '</button></div>' : '');
       bindInspector(el, notes);
       return;
     }
     const one = notes.length === 1 ? notes[0] : null;
-    let html = '<h2>' + esc(state.t('insp.count', notes.length)) + '</h2>';
+    const spacing = prefs.evenSpacing === true && M.spacingOf(notes);
+    let html = '<h2>' + esc(state.t('insp.count', notes.length));
+    if (spacing) html += ' <span data-spacing class="tag ' + (spacing.even ? 'even' : 'uneven') + '">'
+      + esc(state.t(spacing.even ? 'insp.even' : 'insp.uneven')) + '</span>';
+    html += '</h2>';
     if (one) {
       const i = one.id;
       const prev = i > 0 ? doc.notes[i - 1] : null, next = i + 1 < doc.notes.length ? doc.notes[i + 1] : null;
@@ -228,56 +371,83 @@
         + (tags.length ? '<dt>' + esc(state.t('insp.source')) + '</dt><dd>' + tags.join(' ') + '</dd>' : '')
         + '</dl>';
       if (one.auto) html += '<div class="note-callout warn">' + esc(state.t('insp.autoNote')) + '</div>'; // 还要检查时才提醒
-      const cls = one.lanes.length > 2 ? ' c3' : one.lanes.length > 1 ? ' c2' : '';
-      html += '<div><div class="hint" style="margin-bottom:6px">' + esc(one.lanes.length > 1 ? state.t('insp.lanesHint', one.lanes.length) : state.t('insp.lanes')) + '</div>'
+    } else if (notes.length === 2) {
+      html += pairTiming(notes[0], notes[1]);
+    } else if (spacing) {
+      const gap = spacing.even ? displayMs(spacing.mean) : displayMs(spacing.min) + ' – ' + displayMs(spacing.max);
+      html += '<dl class="kv"><dt>' + esc(state.t(spacing.even ? 'insp.gap' : 'insp.range'))
+        + '</dt><dd data-gap>' + gap + ' ms</dd></dl>';
+    }
+    const size = notes[0].lanes.length;
+    if (one || (size > 1 && notes.every(n => n.lanes.length === size))) {
+      const cls = size > 2 ? ' c3' : size > 1 ? ' c2' : '';
+      html += '<div><div class="hint" style="margin-bottom:6px" data-pick-hint>' + esc(size > 1 ? state.t('insp.lanesHint', size) : state.t('insp.lanes')) + '</div>'
         + '<div class="lanes" style="grid-template-columns:repeat(' + doc.keys + ',1fr)">'
-        + labels.map((k, lane) => '<button data-lane="' + lane + '" class="' + (one.lanes.some(l => l[0] === lane) ? 'on' + cls : '') + (lane === doc.keys / 2 ? ' hand-gap' : '') + '">' + esc(k) + '</button>').join('')
+        + labels.map((k, lane) => '<button data-lane="' + lane + '" class="' + (notes.every(n => n.lanes.some(l => l[0] === lane)) ? 'on' : '') + cls + (lane === doc.keys / 2 ? ' hand-gap' : '') + '">' + esc(k) + '</button>').join('')
         + '</div></div>';
     }
+    html += '<div class="tool-row clip-row">'
+      + '<button class="btn" data-insp="copy" title="Ctrl+C">' + esc(state.t('file.copy')) + '<kbd>Ctrl+C</kbd></button>'
+      + '<button class="btn" data-insp="paste" title="Ctrl+V"' + (clip ? '' : ' disabled') + '>'
+      + esc(state.t('insp.paste')) + (clip ? ' (' + clip.pattern.length + ')' : '<kbd>Ctrl+V</kbd>') + '</button></div>';
     html += '<div class="tool-row">'
       + '<button class="btn" data-insp="left" title="←"><svg><use href="#i-left"/></svg>' + esc(state.t('insp.left')) + '</button>'
       + '<button class="btn" data-insp="right" title="→">' + esc(state.t('insp.right')) + '<svg><use href="#i-right"/></svg></button>'
       + '<button class="btn" data-insp="mirror" title="M"><svg><use href="#i-mirror"/></svg>' + esc(state.t('insp.mirror')) + '</button></div>';
     const ids = Object.keys(doc.refs);
     if (ids.length) html += '<div class="inspector-refs">' + ids.map(id => {
-      const title = esc(M.referenceName(id, state.t));
+      const title = esc(M.referenceName(id, state.t, doc)), compact = esc(M.referenceName(id, state.t, doc, true));
       return '<button class="btn" data-insp-ref="' + esc(id) + '" title="' + title + '"><span class="dot" style="background:'
-        + M.referenceColor(id) + '"></span><span>' + title + '</span></button>';
+        + M.referenceColor(id) + '"></span><span>' + compact + '</span></button>';
     }).join('') + '</div>';
     html += '<div class="tool-row"><button class="btn" data-insp="revert"><svg><use href="#i-revert"/></svg>' + esc(state.t('insp.revert')) + '</button>'
       + (checkList().length ? '<button class="btn" data-insp="next"><svg><use href="#i-flag"/></svg>' + esc(state.t('insp.next')) + '</button>' : '') + '</div>';
     el.innerHTML = html;
     bindInspector(el, notes);
+    if (chordPick.length) renderChordPick(size);
     const key = notes.map(n => n.id).join(',');
-    if (key !== inspectorKey) { inspectorKey = key; restart(el, 'swap'); }
+    if (key !== inspectorKey) { inspectorKey = key; el.scrollTop = 0; restart(el, 'swap'); }
   }
   let inspectorKey = '';
 
-  // 检查器里点选多押的键：先记下点了哪几个，凑够个数再改
+  // 按键和鼠标点选共用预选状态。凑齐不同的轨道再提交，中途换选区就清空。
   let chordPick = [];
+  function pickChordKey(notes, lane, keyboard) {
+    const size = notes[0].lanes.length;
+    if (chordPick.includes(lane)) chordPick = chordPick.filter(x => x !== lane);
+    else chordPick.push(lane);
+    if (chordPick.length === size) {
+      const targets = chordPick;
+      chordPick = [];
+      setKeys(notes, targets, keyboard);
+      return;
+    }
+    if (!chordPick.length) { renderInspector(); return; }
+    renderChordPick(size);
+  }
+
+  function renderChordPick(size) {
+    const el = $('inspector');
+    const hint = el.querySelector('[data-pick-hint]');
+    if (hint) hint.textContent = state.t('insp.lanesHint', size) + ' · ' + chordPick.length + '/' + size;
+    el.querySelectorAll('[data-lane]').forEach(b => b.classList.toggle('on', chordPick.includes(Number(b.dataset.lane))));
+  }
+
   function bindInspector(el, notes) {
-    chordPick = [];
-    // 点的就是它现在的键（没有改动）：算看过了
-    const pick = (note, lanes) => {
-      const change = M.ops.set(state.doc, note, lanes);
-      if (change && change.size === 0) confirmNotes([note]);
-      else applyChange(change);
-    };
     el.querySelectorAll('[data-lane]').forEach(b => b.addEventListener('click', () => {
-      const note = notes[0], lane = Number(b.dataset.lane);
-      if (note.lanes.length === 1) { pick(note, [lane]); return; }
-      if (chordPick.includes(lane)) chordPick = chordPick.filter(x => x !== lane);
-      else chordPick.push(lane);
-      el.querySelectorAll('[data-lane]').forEach(x => {
-        const l = Number(x.dataset.lane);
-        x.classList.toggle('on', chordPick.includes(l));
-        x.classList.toggle(note.lanes.length > 2 ? 'c3' : 'c2', chordPick.includes(l));
-      });
-      if (chordPick.length === note.lanes.length) pick(note, chordPick);
+      const lane = Number(b.dataset.lane);
+      if (notes[0].lanes.length === 1) setKeys(notes, [lane], false);
+      else pickChordKey(notes, lane, false);
     }));
     el.querySelectorAll('[data-insp]').forEach(b => b.addEventListener('click', () => {
       const doc = state.doc;
       switch (b.dataset.insp) {
+        case 'bpm':
+          if (App.openPanel !== 'view') App.togglePanel('view');
+          $('vBpm').focus();
+          break;
+        case 'copy': copyPattern(); break;
+        case 'paste': pastePattern(); break;
         case 'left': applyChange(M.ops.shift(doc, notes, -1)); break;
         case 'right': applyChange(M.ops.shift(doc, notes, 1)); break;
         case 'mirror': applyChange(M.ops.mirror(doc, notes)); break;
@@ -298,7 +468,7 @@
     if (!b || !state.doc) return;
     const which = b.dataset.apply;
     if (b.dataset.scope === 'all') {
-      if (!window.confirm(state.t('refs.confirmAll', M.referenceName(which, state.t)))) return;
+      if (!window.confirm(state.t('refs.confirmAll', M.referenceName(which, state.t, state.doc)))) return;
       applyReference(which, state.doc.notes);
     } else applyReference(which, selectedNotes());
   });
@@ -313,7 +483,7 @@
   const flow = () => state.upward ? -1 : 1;
 
   canvas.addEventListener('mousedown', e => {
-    if (!state.doc) return;
+    if (!state.doc || state.pageDrag) return;
     const [x, y] = pos(e);
     if (e.button === 1 || e.button === 2 || spaceDown) {
       pan = { y, time: state.time };
@@ -324,6 +494,13 @@
     }
     if (e.button !== 0) return;
     const hit = view.hit(x, y, state);
+    if (hit.kind === 'pageGrip') {
+      state.pageDrag = { offset: y - view.geom.pageGrip.y };
+      state.hover = null;
+      pageHover(true);
+      e.preventDefault();
+      return;
+    }
     if (hit.kind === 'note') {
       const id = hit.note.id;
       if (e.shiftKey || e.ctrlKey) {
@@ -340,10 +517,16 @@
     }
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mouseleave', () => { if (!state.pageDrag) pageHover(false); });
 
   window.addEventListener('mousemove', e => {
     if (!state.doc) return;
     const [x, y] = pos(e);
+    if (state.pageDrag) {
+      const g = view.geom, height = (g.playY - g.far) * g.dir;
+      if (height > 0) setPageLine(100 * g.dir * (g.playY - y + state.pageDrag.offset) / height);
+      return;
+    }
     if (pan) { state.time = pan.time + flow() * (y - pan.y) / state.pxPerSec; player.seek(state.time); return; }
     if (drag) {
       if (!drag.moved && Math.abs(x - drag.x) < 6) return;
@@ -363,13 +546,20 @@
     if (e.target !== canvas) return;
     const hit = view.hit(x, y, state);
     state.hover = hit.kind === 'note' ? hit.note.id : null;
-    canvas.className = spaceDown ? 'grab' : hit.kind === 'note' ? 'lane' : '';
+    pageHover(hit.kind === 'pageGrip' && !spaceDown);
+    if (!state.pageHover) canvas.className = spaceDown ? 'grab' : hit.kind === 'note' ? 'lane' : '';
   });
 
   window.addEventListener('mouseup', () => {
+    if (state.pageDrag) { endPageDrag(); return; }
     if (pan) { pan = null; canvas.classList.remove('grabbing'); return; }
     if (drag) {
       if (drag.moved && drag.change !== undefined) applyChange(drag.change, false);
+      // 点在原选区内部也能选出一个新的粘贴起点。按住拖动时仍然整组选中。
+      if (!drag.moved && state.selection.size > 1) {
+        state.selection = new Set([drag.note.id]);
+        renderInspector();
+      }
       drag = null;
       state.preview = null;
       canvas.className = '';
@@ -391,6 +581,7 @@
   canvas.addEventListener('wheel', e => {
     if (!state.doc) return;
     e.preventDefault();
+    if (state.pageDrag) return;
     const [, y] = pos(e);
     if (e.ctrlKey) {
       const tCursor = view.timeAt(y, state);
@@ -428,6 +619,13 @@
       state.timeTarget = null;
     }
   }
+  // 对话带来的示例只在本次查看时缩放，不写回玩家的编辑偏好。
+  function previewZoom(px) {
+    state.zoomTarget = state.zoomAnchor = null;
+    applyZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, px)));
+    zoomSlider.value = String(sliderOf(state.pxPerSec));
+    $('zoomLabel').textContent = Math.round(state.pxPerSec / 240 * 100) + '%';
+  }
   zoomSlider.addEventListener('input', () => setZoom(pxOfSlider(Number(zoomSlider.value)), undefined, undefined, true));
   zoomSlider.addEventListener('wheel', e => { // 2026-11-18 用户：鼠标放在滑动条上用滚轮缩放
     e.preventDefault();
@@ -446,6 +644,11 @@
   // 轨道键优先于编辑器的快捷键（重复时打开关卡、录键时提示过）。游戏里的 Unity 键名（Keypad4、LeftShift……）按 e.code 认。
   // Shift、Ctrl 这类键当轨道键时，单独按下再松开才算：按着它点音符加选、按组合键都不改键
   let pendingModifier = null;
+  window.addEventListener('blur', () => {
+    endPageDrag();
+    pendingModifier = null;
+    if (chordPick.length) renderInspector();
+  });
   window.addEventListener('mousedown', () => { pendingModifier = null; }, true);
   const inTextBox = e => !!(e.target && e.target.closest && e.target.closest('input, textarea, select'));
   const isSaveKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's';
@@ -460,12 +663,14 @@
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return false; // 组合键：交给快捷键
     e.preventDefault();
+    if (e.repeat) return true;
     if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); // 空格当轨道键时别再「按」一次刚点过的按钮
     laneKeyPressed(lane);
     return true;
   }
 
   window.addEventListener('keydown', e => {
+    if ($('bankDialog').open) { if (isSaveKey(e)) e.preventDefault(); return; }
     if (pendingModifier && e.code !== pendingModifier.code) pendingModifier = null; // 按着的 Shift、Ctrl 是组合键的一部分
     if (inTextBox(e)) {
       // 输入框里按 Ctrl+S 也是保存，不弹出浏览器的另存网页；先让输入框交出焦点（文件名在 change 时才生效）
@@ -484,6 +689,13 @@
       return;
     }
     if (!state.doc) { if (ctrl && key.toLowerCase() === 'o') { e.preventDefault(); App.askOpen(); } return; }
+    if (ctrl && !e.altKey && !e.shiftKey && /^[cv]$/i.test(key)) {
+      e.preventDefault();
+      if (e.repeat || drag || state.box) return;
+      if (key.toLowerCase() === 'c') copyPattern();
+      else pastePattern();
+      return;
+    }
     if (ctrl && key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (ctrl && key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if (ctrl && key.toLowerCase() === 's') { e.preventDefault(); App.saveToGame(); return; }
@@ -504,6 +716,7 @@
     }
   });
   window.addEventListener('keyup', e => {
+    if ($('bankDialog').open) { pendingModifier = null; spaceDown = false; return; }
     if (pendingModifier && e.code === pendingModifier.code) {
       const lane = pendingModifier.lane;
       pendingModifier = null;
@@ -518,6 +731,25 @@
     if (wasDown && !spacePanned) App.togglePlay();
   });
 
+  /** 按键录入和 ↑ 选中下一音。按滚动、缩放结束后的位置判断，避免快速连按时同一页反复翻。 */
+  function followSelection(note, dir) {
+    const g = view.geom;
+    if (!g || player.playing || state.playing) return;
+    const height = (g.playY - g.far) * g.dir;
+    if (height <= 0) return;
+    const px = state.zoomTarget ?? state.pxPerSec;
+    const base = state.zoomTarget !== null && state.zoomAnchor
+      ? state.zoomAnchor.time - g.dir * (g.playY - state.zoomAnchor.y) / px
+      : state.timeTarget ?? state.time;
+    const offset = (note.time - base) * px;
+    const trigger = state.pageLine && dir > 0 ? height * state.pageLine / 100 : height - 40;
+    if (offset >= 0 && offset < trigger - 1e-6) return;
+    // 翻页后把下一音放在距判定线 20% 处，翻页线较近时再缩短距离，始终留出一段可以连续编辑的空间。
+    const landing = height * Math.min(0.2, (state.pageLine ?? 100) / 200);
+    state.zoomAnchor = null;
+    seek(note.time - landing / px, true);
+  }
+
   /** 上下键：选中下一个 / 上一个音符。 */
   function stepSelection(dir) {
     const notes = state.doc.notes;
@@ -525,12 +757,9 @@
     let i = ids.length ? (dir > 0 ? Math.max(...ids) + 1 : Math.min(...ids) - 1) : view.firstVisible(state.time);
     i = Math.max(0, Math.min(notes.length - 1, i));
     state.selection = new Set([i]);
-    const n = notes[i];
-    // 太远（离音符出来的那一边不到 40 像素）或已经过了判定线：滚到它前面一点
-    const geo = view.geom, y = view.yAt(n.time, state), far = geo.far + geo.dir * 40;
-    if (!state.playing && ((y - far) * geo.dir < 0 || (y - geo.playY) * geo.dir > 0)) seek(n.time - 0.4, true);
+    followSelection(notes[i], dir);
     renderInspector();
   }
 
-  Object.assign(App, { edited, resetView, shownLabels, renderKeymap, tellClashes, checkList, nextCheck, seek, renderInspector, zoomSlider, sliderOf, applyZoom });
+  Object.assign(App, { edited, resetView, shownLabels, renderKeymap, tellClashes, checkList, nextCheck, seek, renderInspector, zoomSlider, sliderOf, applyZoom, previewZoom });
 })(window.EditorApp);

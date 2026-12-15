@@ -42,8 +42,8 @@
   $('modalCancel').addEventListener('click', () => closeModal(false));
   $('modalCopy').addEventListener('click', e => copy($('modalPath').textContent, e.currentTarget));
 
-  function download(text, name) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  function download(data, name) {
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
@@ -200,5 +200,5 @@
     toast(state.t('saveAs.done', state.doc.fileName), 'ok');
   });
 
-  Object.assign(App, { closeModal, saveToGame });
+  Object.assign(App, { closeModal, saveToGame, download, idb });
 })(window.EditorApp);

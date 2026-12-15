@@ -47,6 +47,21 @@ function lineDoc(n, actions) {
   return { path, hits: path.slice(1).map(p => ({ tile: p.tile, time: p.time, angle: 180 })), tempo: [], fx: { actions, beat: [[0, 0.5]] } };
 }
 
+test('提问时把轨形居中，滚动后回到跟随镜头，不覆盖玩家缩放', () => {
+  const doc = lineDoc(50, []), { canvas } = fakeCanvas();
+  const view = new TrackView(canvas);
+  view.setDoc(doc);
+  view.setZoom(0.92, true);
+  const q = { tile: 5, lastTile: 15, anchor: 2 };
+  view.draw(2, '', q);
+  assert.equal(view.camX, 10 * TILE);
+  assert.equal(view.zoom, 0.92);
+  assert.equal(view.questionBox(q, 2.1), null);
+  view.setDoc(doc);
+  view.draw(2.5, '', q);
+  assert.equal(view.camX, 5 * TILE);
+});
+
 test('透明度超过 100% 的砖照 100% 画：不把 0–1 以外的值交给画布（浏览器会忽略、沿用上一块砖的透明度）', () => {
   const doc = lineDoc(12, [
     { floor: 0, eventType: 'MoveTrack', startTile: [0, 'Start'], endTile: [0, 'End'], duration: 0, opacity: 300 },
