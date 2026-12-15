@@ -57,7 +57,7 @@ internal sealed partial class EditorLayer
         _unestimated.Clear();
         foreach (var level in _library.Levels)
         {
-            if (_library.StatsOf(level.Path).Tier <= 0)
+            if (_library.StatsOf(level.Path).Tier <= 0 && !_library.NoHits(level.Path)) // 没有要按的砖的关卡估算过了，不再重算
             {
                 _unestimated.Add(level.Path);
             }

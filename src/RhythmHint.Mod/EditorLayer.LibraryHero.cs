@@ -172,7 +172,8 @@ internal sealed partial class EditorLayer
         {
             var pe = B(0.08f, 0.45f);
             var ey = y;
-            Shifted(18 * (1 - pe), 0, pe, () => Eyebrow(entry, tier, new Rect(r.x, ey, r.width, 40)));
+            var noHits = tier <= 0 && _library.NoHits(entry.Path);
+            Shifted(18 * (1 - pe), 0, pe, () => Eyebrow(entry, tier, noHits, new Rect(r.x, ey, r.width, 40)));
             y += 58;
         }
 
@@ -235,8 +236,8 @@ internal sealed partial class EditorLayer
         });
     }
 
-    /// <summary>估算难度一行（示意页 .eyebrow）：TUF 图标、「估算难度 U3」、「试验性」；还没有估算时写「尚未估算难度」。现在所在的关卡另带「当前关卡」。</summary>
-    private static void Eyebrow(LibEntry entry, int tier, Rect r)
+    /// <summary>估算难度一行（示意页 .eyebrow）：TUF 图标、「估算难度 U3」、「试验性」；还没有估算时写「尚未估算难度」，估算过、没有要按的砖时写「无可按砖块」。现在所在的关卡另带「当前关卡」。</summary>
+    private static void Eyebrow(LibEntry entry, int tier, bool noHits, Rect r)
     {
         var x = r.x;
         if (Main.Settings.ShowDifficulty)
@@ -256,7 +257,7 @@ internal sealed partial class EditorLayer
             }
             else
             {
-                var none = Lang.T("尚未估算难度");
+                var none = noHits ? Lang.T("无可按砖块") : Lang.T("尚未估算难度");
                 Label(new Rect(x, r.y, Measure(none, 14).x + 4, r.height), none, 14, Text3);
                 x += Measure(none, 14).x + 14;
             }
