@@ -991,9 +991,11 @@ internal sealed class Ui
                 _ripples.Remove(SK("sw:", id));
             }
         }
-        var knobW = 18 + (pressed ? 5 : 0);
+        // 圆钮按开关高度算，四周各留 3：原来写死 18 高，只合 24 高的开关；手序编辑器播放条的打拍声开关 26 高，圆钮偏上（2026-12-14 用户）
+        var knob = r.height - 6;
+        var knobW = knob + (pressed ? 5 : 0);
         var x = Mathf.LerpUnclamped(r.x + 3, r.xMax - 3 - knobW, t);
-        Fill(new Rect(x, r.y + 3, knobW, 18), Color.white, 9); // 不画投影（2026-12-14 用户：不要加阴影；原来圆钮底下一道黑色偏移）
+        Fill(new Rect(x, r.y + 3, knobW, knob), Color.white, knob / 2); // 不画投影（2026-12-14 用户：不要加阴影；原来圆钮底下一道黑色偏移）
         return value;
     }
 
