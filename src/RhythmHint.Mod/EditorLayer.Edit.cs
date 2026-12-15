@@ -125,7 +125,8 @@ internal sealed partial class EditorLayer
         // 键数
         var keyLabels = new[] { "4K", "6K", "8K" };
         var segX = titleX + Mathf.Max(titleW, Mathf.Min(Measure(sub, 13).x, 460)) + 28;
-        var seg = new Rect(segX, r.y + 8, Ui.SegmentedWidth(keyLabels), 36);
+        var seg = new Rect(segX, r.y, Ui.SegmentedWidth(keyLabels), 36);
+        FitLabel(new Rect(seg.x, seg.yMax, seg.width, 18), Lang.T("6K / 8K · 实验性"), 11, Warn);
         var current = Array.IndexOf(KeyLayout.Modes, doc.Keys);
         var picked = _ui.Segmented("keys", seg, keyLabels, current);
         if (picked != current && picked >= 0)

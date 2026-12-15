@@ -385,7 +385,7 @@ internal sealed partial class SettingsWindow
         StepTitle(Lang.T("设置按键"), GameInputBlock.Ready
             ? Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后直接按键即可录入。{0}", count)
             : Lang.T("分别设置 4K、6K、8K 的按键。点击按键框后，在下方的屏幕键盘中点选按键。{0}", count));
-        _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"));
+        _ui.BeginCard("wcaps", "keyboard", Lang.T("键位"), note: Lang.T("自动、6K、8K 为实验性功能"));
         _ui.Point = OverlayPart.Keys;
         _keyPicker.DrawAll(_ui, s, "wcaps");
         _ui.Point = OverlayPart.None;
@@ -485,7 +485,7 @@ internal sealed partial class SettingsWindow
             ("lanes", Lang.T("提示内容"), hints),
             ("layout", Lang.T("面板位置"), LanesSideName(s)),
             ("palette", Lang.T("音符样式"), s.NotesUpward ? Lang.T("{0}，从下往上", NoteStyleName(s)) : NoteStyleName(s)),
-            ("keyboard", Lang.T("使用键数"), s.AutoKeyCount ? Lang.T("自动") : s.KeyCount + "K"),
+            ("keyboard", Lang.T("使用键数"), KeyModeName(s)),
             ("keyboard", Lang.T("键位"), KeyBindings.Display(s.KeyLabelsFor(count))),
             ("hand", Lang.T("惯用手"), s.LeftHanded ? Lang.T("左手") : Lang.T("右手")),
             ("fall", Lang.T("下落速度"), Times(s.LaneSpeed)),

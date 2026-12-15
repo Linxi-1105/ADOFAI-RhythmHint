@@ -13,7 +13,7 @@ internal sealed partial class SettingsWindow
     private void KeysPage(Settings s)
     {
         _ui.BeginColumns("keys");
-        _ui.BeginCard("count", "keyboard", Lang.T("键数"), stretch: true);
+        _ui.BeginCard("count", "keyboard", Lang.T("键数"), note: Lang.T("自动、6K、8K 为实验性功能"), stretch: true);
         _ui.Point = OverlayPart.Lanes;
         KeyCountRow(s, "keyn");
         _ui.Hint(Lang.T("6K、8K 慢速段以一号键为主，快速连打可用更多手指。各手区的一号、二号可在「排键」页设置。"));
@@ -46,7 +46,7 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>
-    /// 键数（2026-11-22 用户：按谱面难度动态选择，玩家可以关掉、改难度区间或者直接选几键）：自动（试验性）或 4K、6K、8K。
+    /// 键数（2026-11-22 用户：按谱面难度动态选择，玩家可以关掉、改难度区间或者直接选几键）：4K，或实验性的自动、6K、8K。
     /// </summary>
     private void KeyCountRow(Settings s, string id)
     {
@@ -58,6 +58,9 @@ internal sealed partial class SettingsWindow
             SetKeyCount(s, picked);
         }
     }
+
+    private static string KeyModeName(Settings s) =>
+        s.AutoKeyCount ? Lang.Experimental(Lang.T("自动")) : KeyCountText(s.KeyCount);
 
     /// <summary>0 = 自动，1–3 = 4K、6K、8K。</summary>
     private static void SetKeyCount(Settings s, int choice)

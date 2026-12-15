@@ -418,11 +418,13 @@ internal sealed class EditSession
         tab.ChangedAt = Time.unscaledTime;
     }
 
-    /// <summary>对照的显示名：强弱拍两档用中文名，手序文件去掉 .json。</summary>
+    /// <summary>对照的显示名：内置排法按界面语言显示，手序文件去掉 .json。</summary>
     public static string RefName(string key) => key switch
     {
-        "accentRegular" => Lang.T("强弱拍 中"),
-        "accentHigh" => Lang.T("强弱拍 高"),
+        "accentRegular" => Lang.Experimental(Lang.T("强弱拍 中")),
+        "accentHigh" => Lang.Experimental(Lang.T("强弱拍 高")),
+        "classicRolls" => Lang.T("原排法"),
+        "pulseRolls" => Lang.T("试验排法"),
         _ when key.StartsWith("file:", StringComparison.Ordinal) => Path.GetFileNameWithoutExtension(key.Substring(5)),
         _ => key,
     };

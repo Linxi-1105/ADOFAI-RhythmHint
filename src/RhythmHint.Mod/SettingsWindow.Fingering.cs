@@ -84,7 +84,7 @@ internal sealed partial class SettingsWindow
             Lang.T("底力不足时调高此值。"),
             s.ResetWindowMs, 100, 300, 5, v => Ms(v));
         s.UseRoll = _ui.Switch("roll", "roll", Lang.T("极快时同手轮指"), Lang.T("关闭后极快段也由两只手的一号键交替。"), s.UseRoll);
-        s.UsePulseRolls = _ui.Choice("pulseRolls", "roll", Lang.T("6K / 8K 多指分组"),
+        s.UsePulseRolls = _ui.Choice("pulseRolls", "roll", Lang.T("6K / 8K 多指分组（实验性）"),
             s.UseRoll ? Lang.T("按换手节奏安排二轮、三轮和多押后的单点。")
                 : Lang.T("开启「极快时同手轮指」后生效。"),
             s.UsePulseRolls, Lang.T("原排法"), Lang.T("试验排法"));
@@ -171,7 +171,7 @@ internal sealed partial class SettingsWindow
     /// <summary>强弱拍：关闭、中、高力度三张选项卡片（2026-12-13 示意页定），只有 4K 用，固定用 6K、8K 时只写一句说明。</summary>
     private void AccentCard(Settings s)
     {
-        _ui.BeginCard("style", "drum", Lang.T("强弱拍"));
+        _ui.BeginCard("style", "drum", Lang.T("强弱拍（实验性）"));
         if (!s.AutoKeyCount && s.KeyCount != Lanes.Count)
         {
             _ui.Hint(Lang.T("强弱拍仅适用于 4K。切回 4K 后将恢复上次选择。"), 10);

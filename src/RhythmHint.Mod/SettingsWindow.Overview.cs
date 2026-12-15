@@ -206,8 +206,8 @@ internal sealed partial class SettingsWindow
     private static string KeyCountText(int keys) => keys switch
     {
         4 => "4K",
-        6 => "6K",
-        8 => "8K",
+        6 => Lang.Experimental("6K"),
+        8 => Lang.Experimental("8K"),
         _ => keys.ToString(CultureInfo.InvariantCulture) + "K",
     };
 
@@ -238,7 +238,7 @@ internal sealed partial class SettingsWindow
         tags.Add((KeyCountText(overlay.Frame.Keys), Blue));
         if (s.AutoKeyCount)
         {
-            tags.Add((Lang.T("自动选择键数"), Blue));
+            tags.Add((Lang.Experimental(Lang.T("自动选择键数")), Blue));
         }
 
         var accent = AccentTag(s);
@@ -473,6 +473,7 @@ internal sealed partial class SettingsWindow
             SetKeyCount(s, picked);
         }
 
+        FitLabel(new Rect(r.x, r.y + 36, r.width, 20), Lang.T("自动、6K、8K 为实验性功能"), 11, Warn);
         var count = overlay.Frame.Keys;
         var keys = KeyBindings.Split(s.KeyLabelsFor(count), count);
         var capW = Mathf.Min(40, (r.width - ((keys.Length - 1) * 6) - 12) / keys.Length);
@@ -493,7 +494,11 @@ internal sealed partial class SettingsWindow
         if (AccentApplies(s))
         {
             var accents = TileLabels().Accents;
-            var row = TileRow(r, r.y + 50, 36, Lang.T("强弱拍"), Mathf.Min(r.width - 70, Ui.SegmentedWidth(accents)));
+            // 在窄拼板里把实验性标记放到第二行，避免挤压强弱拍的三个选项。
+            var width = Mathf.Min(r.width - 70, Ui.SegmentedWidth(accents));
+            var row = new Rect(r.xMax - width, r.y + 50, width, 36);
+            FitLabel(new Rect(r.x, row.y, r.width - width - 8, 19), Lang.T("强弱拍"), 13, Text2);
+            FitLabel(new Rect(r.x, row.y + 19, r.width - width - 8, 17), Lang.T("实验性"), 11, Warn);
             s.Accent = (AccentStrength)_ui.Segmented("tileAccent", row, accents, (int)s.Accent);
         }
     }

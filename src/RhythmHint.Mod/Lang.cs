@@ -25,6 +25,8 @@ internal static class Lang
 
     public static string T(string source, params object[] args) => Translator.T(source, args);
 
+    public static string Experimental(string label) => Lang.T("{0}（实验性）", label);
+
     /// <summary>当前语言会显示的所有文字（设置窗口预先排字形用）。</summary>
     public static string AllText() => Translator.AllText();
 
