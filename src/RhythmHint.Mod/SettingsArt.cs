@@ -20,7 +20,7 @@ internal static class SettingsArt
     private const float Beat = 0.6f;
 
     /// <summary>命中闪光多久（同 LaneView）。</summary>
-    private const float FlashSeconds = 0.18f;
+    private const float FlashSeconds = LaneView.FlashSeconds; // 命中闪光多久淡掉：和打歌面板、编辑器同一个数
 
     private static readonly Color Separator = new(0.2f, 0.2f, 0.22f);
     private static readonly Color Scene = new(0.11f, 0.09f, 0.17f);

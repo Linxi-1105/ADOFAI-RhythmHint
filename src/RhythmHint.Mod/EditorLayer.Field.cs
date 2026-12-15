@@ -281,13 +281,25 @@ internal sealed partial class EditorLayer
         {
             var n = notes[i];
             var y = l.Y(n.HintTime);
-            if (y < HeadHeight - 40 || y > l.JudgeY + 40)
+            if (y < HeadHeight - 40)
             {
-                continue; // 已经按过、还没松开的长按由 ActiveHolds 画在接收器上
+                continue;
             }
 
             var selected = tab.Selected.Contains(i);
             var color = NoteColor(n);
+            if (y > l.JudgeY + 40)
+            {
+                // 头已经过了判定线：按过的长按由 ActiveHolds 画在接收器上；暂停时选中的不算按过（见 Passed），
+                // 长按的尾巴可能还在画面里，照常画（2026-12-14 主会话审查：往后拖到头越过判定线 40 像素以上，整条长按消失）
+                if (!Passed(s, i, s.ViewTime) && l.Y(n.HintTime + LongestHold(n)) <= l.JudgeY + 40)
+                {
+                    NoteLanes(s, l, i, y, selected, color, hoverNote);
+                }
+
+                continue;
+            }
+
             if (!Passed(s, i, s.ViewTime))
             {
                 NoteLanes(s, l, i, y, selected, color, hoverNote);
@@ -447,6 +459,18 @@ internal sealed partial class EditorLayer
     private bool Passed(EditSession s, int i, double t) =>
         t - s.Doc.Notes[i].HintTime > 0.0001 && (_player.Playing || !s.Tab.Selected.Contains(i));
 
+    /// <summary>这个音符最长的长按（秒，没有长按为 0）。</summary>
+    private static double LongestHold(EditNote n)
+    {
+        var hold = 0.0;
+        foreach (var p in n.Lanes)
+        {
+            hold = Math.Max(hold, p.Hold);
+        }
+
+        return hold;
+    }
+
     /// <summary>文档里最长的长按（秒）：往回找按住中的长按找到这里为止（长按跟着键走，换键不改变它）。</summary>
     private double MaxHold(EditDocument doc)
     {
@@ -492,25 +516,27 @@ internal sealed partial class EditorLayer
             for (var j = 0; j < n.Lanes.Count; j++)
             {
                 var p = n.Lanes[j];
+                // 换键滑动中的键：闪光、按下、长按染色跟着它画在哪条轨道（四舍五入），和长按身体对得上（2026-12-14 主会话审查）
+                var lane = Mathf.Clamp(Mathf.RoundToInt(LaneOf(n, j, p.Lane)), 0, _autoFlash.Length - 1);
                 if (p.Lane < 0 || p.Lane >= _autoFlash.Length)
                 {
                     continue;
                 }
 
-                if (dt < LaneView.FlashSeconds && _autoFlash[p.Lane] <= 0)
+                if (dt < LaneView.FlashSeconds && _autoFlash[lane] <= 0)
                 {
-                    _autoFlash[p.Lane] = 1 - (float)(dt / LaneView.FlashSeconds);
-                    _autoFlashColor[p.Lane] = color;
+                    _autoFlash[lane] = 1 - (float)(dt / LaneView.FlashSeconds);
+                    _autoFlashColor[lane] = color;
                 }
 
                 if (dt < Math.Max(p.Hold, PressSeconds))
                 {
-                    _autoPressed[p.Lane] = true;
+                    _autoPressed[lane] = true;
                 }
 
                 if (p.Hold > 0 && dt < p.Hold)
                 {
-                    _autoHeld[p.Lane] ??= color;
+                    _autoHeld[lane] ??= color;
                     _activeHolds.Add((i, j, color, (float)((p.Hold - dt) * l.Pps)));
                 }
             }
@@ -528,6 +554,14 @@ internal sealed partial class EditorLayer
             var lane = n.Lanes[j].Lane;
             LaneView.EditorActiveHold(Main.Settings, l.LaneX(LaneOf(n, j, lane)), l.LaneW, l.JudgeY, lane, l.Keys, color, tail, time);
         }
+    }
+
+    /// <summary>这条轨道的闪光：谱面时间到了的命中闪光和刚改到这条轨道的改键闪光，取亮的那个（改键闪光用选中音符的颜色）。</summary>
+    private (float Flash, Color Color) LaneFlash(int lane, Color marked)
+    {
+        var auto = lane < _autoFlash.Length ? _autoFlash[lane] : 0;
+        var edit = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
+        return auto >= edit ? (auto, lane < _autoFlashColor.Length ? _autoFlashColor[lane] : marked) : (edit, marked);
     }
 
     private static Rect Grow(Rect r, float by) => new(r.x - by, r.y - by, r.width + (by * 2), r.height + (by * 2));
@@ -576,10 +610,12 @@ internal sealed partial class EditorLayer
         var below = LaneView.EditorReceptorBelow(settings, l.LaneW);
         var marked = single != null ? NoteColor(single) : Color.white;
 
-        // 光柱、柔光先全部画完再画接收器（同面板），免得后一条轨道的光盖住前一个接收器
+        // 光柱、柔光先全部画完再画接收器（同面板），免得后一条轨道的光盖住前一个接收器；
+        // 改键闪光和命中闪光一样带光柱、柔光（2026-12-14 主会话审查：原来只闪接收器）
         for (var lane = 0; lane < l.Keys && lane < _autoFlash.Length; lane++)
         {
-            LaneView.EditorLaneGlow(settings, l.LaneX(lane), l.LaneW, l.JudgeY, _autoHeld[lane], _autoFlash[lane], _autoFlashColor[lane], (float)s.ViewTime);
+            var (flash, flashColor) = LaneFlash(lane, marked);
+            LaneView.EditorLaneGlow(settings, l.LaneX(lane), l.LaneW, l.JudgeY, _autoHeld[lane], flash, flashColor, (float)s.ViewTime);
         }
 
         for (var lane = 0; lane < l.Keys; lane++)
@@ -591,12 +627,10 @@ internal sealed partial class EditorLayer
             var label = lane < s.Doc.KeyLabels.Count ? KeyBindings.Display(s.Doc.KeyLabels[lane]) : (lane + 1).ToString();
             // 接收器亮起只表示按下或命中，同面板：谱面时间到了这条轨道的音符（LaneStates）、鼠标按住接收器、刚用这条轨道的键改了音符；
             // 选中音符用的轨道在接收器下方另画色条，播放时不画
-            var auto = lane < _autoFlash.Length ? _autoFlash[lane] : 0;
-            var edit = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
             var held = lane < _autoHeld.Length ? _autoHeld[lane] : null;
-            var autoColor = lane < _autoFlashColor.Length ? _autoFlashColor[lane] : marked;
+            var (flash, flashColor) = LaneFlash(lane, marked);
             LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, pressed || (lane < _autoPressed.Length && _autoPressed[lane]), held,
-                Mathf.Max(auto, edit), auto >= edit ? autoColor : marked, label);
+                flash, flashColor, label);
             if (!_player.Playing && single != null && single.Lanes.Any(p => p.Lane == lane))
             {
                 LaneView.EditorLaneMarker(settings, x, l.LaneW, l.JudgeY, marked);
