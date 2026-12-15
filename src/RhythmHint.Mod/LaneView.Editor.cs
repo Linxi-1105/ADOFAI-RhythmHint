@@ -84,39 +84,30 @@ internal static partial class LaneView
         Painter.Rect(new Rect(x, hitY - unit, width, 2 * unit), JudgeLine);
 
     /// <summary>
-    /// 一条轨道的接收器（中心在 hitY）：lit 是亮起（鼠标悬停），tint 不为空时染上这个颜色（选中的音符按这条轨道），
-    /// flash 是 0–1 的闪光（刚改到这条轨道时），label 是键名。横条样式的键名写在接收器下面，圆形、箭头写在里面。
+    /// 一条轨道的接收器（中心在 hitY）：pressed 是按下（同面板按下对应键：底色变亮、描边变白），
+    /// flash 是 0–1 的闪光（刚按到这条轨道时，颜色 flashColor），label 是键名。横条样式的键名写在接收器下面，圆形、箭头写在里面。
+    /// 接收器亮起只表示按下或命中；选中音符用的轨道另画 <see cref="EditorLaneMarker"/>，不染接收器
+    /// （2026-12-14 用户：选中音符后这条轨道的接收器一直亮着，像卡键）。
     /// </summary>
-    internal static void EditorReceptor(Settings s, float laneX, float laneWidth, float hitY, int lane, int keys, bool lit, Color? tint, float flash, string label)
+    internal static void EditorReceptor(Settings s, float laneX, float laneWidth, float hitY, int lane, int keys, bool pressed, float flash, Color flashColor, string label)
     {
         var unit = EditorUnit(laneWidth);
         var c = new Vector2(laneX + (laneWidth / 2), hitY);
         var text = new Color(0.85f, 0.85f, 0.9f);
-        var flashColor = tint ?? Color.white;
         if (s.ArrowNotes)
         {
             var size = ReceptorSize * unit;
             var rim = ReceptorRim * unit;
             var degrees = ArrowShape.Direction(keys, lane);
-            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, lit ? ReceptorFillLit : ReceptorFill, rim, degrees);
-            if (tint is { } t)
-            {
-                NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, t.WithAlpha(0.55f), rim, degrees);
-            }
-
-            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Ring, lit || tint != null ? Color.white : ReceptorEdge, rim, degrees, 1 + (0.3f * flash));
+            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Fill, pressed ? ReceptorFillLit : ReceptorFill, rim, degrees);
+            NoteSprites.Receptor(c, size, NoteSprites.ArrowPart.Ring, pressed ? Color.white : ReceptorEdge, rim, degrees, 1 + (0.3f * flash));
             var r = size * 0.32f;
             Painter.FitText(new Rect(c.x - r, c.y - r, r * 2, r * 2), label, Mathf.RoundToInt(15 * unit), text, true);
         }
         else if (s.BallNotes)
         {
             var r = JudgeRadius * unit;
-            if (tint is { } t)
-            {
-                Painter.Glow(c, r * 2, t.WithAlpha(0.35f));
-            }
-
-            BallSkin.Judge(c, r, BallRim * unit, lit || tint != null, flash, flashColor);
+            BallSkin.Judge(c, r, BallRim * unit, pressed, flash, flashColor);
             Painter.FitText(new Rect(c.x - (r * 0.8f), c.y - (r * 0.8f), r * 1.6f, r * 1.6f), label, Mathf.RoundToInt(20 * unit), text, true);
         }
         else
@@ -126,13 +117,8 @@ internal static partial class LaneView
             var radius = 5 * unit;
             var rim = 2 * unit;
             var box = new Rect(laneX + inset, hitY - (h / 2), laneWidth - (inset * 2), h);
-            Painter.Rect(box, lit ? ReceptorFillLit : ReceptorFill, radius);
-            if (tint is { } t)
-            {
-                Painter.Rect(box, t.WithAlpha(0.55f), radius);
-            }
-
-            Painter.Border(box, lit || tint != null ? Color.white : ReceptorEdge, rim, radius);
+            Painter.Rect(box, pressed ? ReceptorFillLit : ReceptorFill, radius);
+            Painter.Border(box, pressed ? Color.white : ReceptorEdge, rim, radius);
             if (flash > 0)
             {
                 var grow = 5 * unit * flash;
@@ -142,6 +128,19 @@ internal static partial class LaneView
             var size = Mathf.RoundToInt(OverlayLayout.BarLabelSize * unit);
             Painter.FitText(new Rect(box.x, box.yMax + (OverlayLayout.BarLabelGap * unit), box.width, size * 1.4f), label, size, text, true);
         }
+    }
+
+    /// <summary>
+    /// 选中音符按的轨道：接收器（连同键名）下方一道短的圆角色条，颜色同音符。面板上没有这个记号，
+    /// 不会被看成按下或命中（接收器本身不变）。
+    /// </summary>
+    internal static void EditorLaneMarker(Settings s, float laneX, float laneWidth, float hitY, Color color)
+    {
+        var unit = EditorUnit(laneWidth);
+        var w = laneWidth * 0.36f;
+        var h = Mathf.Max(2, 3 * unit);
+        var y = hitY + EditorReceptorBelow(s, laneWidth) + (4 * unit);
+        Painter.Rect(new Rect(laneX + ((laneWidth - w) / 2), y, w, h), color, h / 2);
     }
 
     /// <summary>接收器连同键名在判定线下面占多高（编辑器给它留地方）。</summary>

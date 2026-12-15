@@ -449,7 +449,8 @@ internal sealed partial class EditorLayer
 
     /// <summary>
     /// 判定线和接收器（下落面板的样子，点接收器等于按这条轨道的键）、判定线这里的时间。
-    /// 选中音符按的轨道，接收器染上音符的颜色；刚改到某条轨道时接收器闪一下。
+    /// 接收器亮起只表示按下或命中（同面板）；选中音符按的轨道在接收器下方画一道音符颜色的短色条（2026-12-14 用户：原来接收器染色，
+    /// 选中后一直亮着像卡键，也会和打击效果混在一起），播放时不画。刚改到某条轨道时接收器闪一下。
     /// </summary>
     private void Judge(EditSession s, in FieldLayout l)
     {
@@ -468,16 +469,27 @@ internal sealed partial class EditorLayer
         }
 
         var below = LaneView.EditorReceptorBelow(settings, l.LaneW);
+        var marked = single != null ? NoteColor(single) : Color.white;
         for (var lane = 0; lane < l.Keys; lane++)
         {
             var x = l.LaneX(lane);
             var hit = new Rect(x + 2, l.JudgeY + 10, l.LaneW - 4, below - 6); // 判定线以上留给点音符
             var hover = _ui.Hover("lane" + lane, hit);
-            var on = single != null && single.Lanes.Any(p => p.Lane == lane);
+            var clicked = _ui.Click(hit, out var pressed);
             var flash = lane < _laneFlash.Length ? Mathf.Clamp01(1 - ((Now - _laneFlash[lane]) / 0.3f)) : 0;
             var label = lane < s.Doc.KeyLabels.Count ? KeyBindings.Display(s.Doc.KeyLabels[lane]) : (lane + 1).ToString();
-            LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, hover > 0.5f, on ? NoteColor(single!) : null, flash, label);
-            if (_ui.Click(hit))
+            // 接收器亮起只表示按下（鼠标按住接收器）或刚按到这条轨道的闪光，同面板；选中音符用的轨道在接收器下方另画色条，播放时不画
+            LaneView.EditorReceptor(settings, x, l.LaneW, l.JudgeY, lane, l.Keys, pressed, flash, marked, label);
+            if (!_player.Playing && single != null && single.Lanes.Any(p => p.Lane == lane))
+            {
+                LaneView.EditorLaneMarker(settings, x, l.LaneW, l.JudgeY, marked);
+            }
+            else if (hover > 0.01f)
+            {
+                LaneView.EditorLaneMarker(settings, x, l.LaneW, l.JudgeY, Color.white.WithAlpha(0.35f * hover)); // 悬停：同一位置一道淡白色条，表示可点
+            }
+
+            if (clicked)
             {
                 LaneKey(s, lane);
             }
