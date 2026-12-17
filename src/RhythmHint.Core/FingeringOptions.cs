@@ -77,6 +77,9 @@ public sealed class FingeringOptions
     /// <summary>选定惯用手后，各手区的一号主力和二号辅助分别落在哪一轨。</summary>
     public HandRoles Roles { get; set; }
 
+    /// <summary>4K 分手结束后按动作换指。不会改变 6K、8K 的分组或用指。</summary>
+    public FourKeyFingering Fingers4 { get; set; } = new(0);
+
     /// <summary>
     /// 左撇子：以左手为主手，整套排法左右镜像（D↔K、F↔J）。慢的左手食指 F 连点、停下回左手、双押优先左手、
     /// 轮指 D F K J；双押同手、不出现食指→外侧手指这些约束镜像后照样成立。

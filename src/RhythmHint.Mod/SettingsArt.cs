@@ -58,6 +58,58 @@ internal static class SettingsArt
     /// <summary>按键框上写的键名（玩家自己的键位，长名字缩写）。</summary>
     public static string[] KeyLabels(Settings s) => Array.ConvertAll(KeyBindings.Split(s.KeyLabels), KeyBindings.Display);
 
+    /// <summary>设置窗遮住居中面板时也能比较尺寸。预览的比例尺固定，避免加宽后整块缩回原宽。</summary>
+    public static void NoteSample(Rect area, Settings s)
+    {
+        if (!Repaint || area.width <= 2 * Ui.Pad + 16) return;
+        var r = new Rect(area.x + Ui.Pad, area.y + 2, area.width - 2 * Ui.Pad, area.height - 16);
+        var keys = DemoPlayer.DemoKeys(s);
+        var baseWidth = LaneSizing.LaneBase(keys) * keys;
+        var k = Mathf.Min(.47f, (r.width - 16) / (baseWidth * 2.5f));
+        var size = new LaneSizing(s, keys, k, baseWidth * k, Screen.width * k / OverlayLayout.ScaleOf(s));
+        var panel = new Rect(r.center.x - size.Width / 2, r.y, size.Width, r.height);
+        // 厚度拉满时让箭头和圆形往中间收，保持图形的大小和比例。
+        var height = s.ArrowNotes ? LaneView.ArrowSize * size.VerticalUnit :
+            s.BallNotes ? 2 * LaneView.BallRadius * size.VerticalUnit : size.HeadHeight;
+        var gap = Mathf.Clamp((r.height - height) / 2 - 4, 0, 20);
+        Fill(r, new Color(.36f, .41f, .49f), 7);
+        Fill(panel, Painter.PanelColor.WithAlpha(s.PanelOpacity));
+
+        var saved = Painter.Alpha;
+        try
+        {
+            Painter.Alpha = Alpha;
+            LaneView.DrawDividers(panel, keys, 2, s.LaneDividerOpacity);
+            for (var row = -1; row <= 1; row++)
+            {
+                var h = row == 0 ? 2 : 1;
+                var tint = row == 0 ? new Color(.36f, .36f, .4f) : new Color(.2f, .2f, .23f);
+                NoteSprites.Beat(new Rect(panel.x, panel.center.y + row * 20 - h * .5f, panel.width, h), tint, s.LaneDividerOpacity);
+            }
+            Painter.Alpha = Alpha * s.NoteOpacity;
+            for (var i = 0; i < keys; i++)
+            {
+                var pair = i == keys / 2 || i == keys / 2 - 1;
+                var offset = pair ? 0 : (i % 2 == 0 ? 1 : -1) * (s.NotesUpward ? -1 : 1);
+                var center = new Vector2(panel.x + (i + .5f) * size.LaneWidth, panel.center.y + offset * gap);
+                var color = ColorOf(pair ? 2 : 1);
+                if (s.ArrowNotes)
+                {
+                    NoteSprites.Arrow(center, LaneView.ArrowSize * size.Unit, color, 3 * k, ArrowShape.Direction(keys, i), size.HeightRatio);
+                }
+                else if (s.BallNotes)
+                {
+                    NoteSprites.Ball(center, LaneView.BallRadius * size.Unit, color, 3 * k, size.HeightRatio);
+                }
+                else
+                {
+                    NoteSprites.Bar(new Rect(center.x - size.NoteWidth / 2, center.y - size.HeadHeight / 2, size.NoteWidth, size.HeadHeight), color, k);
+                }
+            }
+        }
+        finally { Painter.Alpha = saved; }
+    }
+
     // ---------- 四轨面板 ----------
 
     /// <summary>

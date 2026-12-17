@@ -10,13 +10,19 @@ namespace RhythmHint;
 /// <summary>编辑一种键数：文档、撤销记录、套上的进度（可放弃）、选中的音符和检查器里点选的键。</summary>
 internal sealed class EditTab
 {
-    public EditTab(EditDocument doc)
+    public EditTab(SessionVariant variant)
     {
-        Doc = doc;
-        History = new EditHistory(doc);
+        Doc = EditDocument.FromVariant(variant);
+        History = new EditHistory(Doc);
+        Baseline = variant.TrainingBaseline;
+        References = variant.AdditionalReferences;
     }
 
     public EditDocument Doc { get; }
+
+    public IReadOnlyList<PlannedNote>? Baseline { get; }
+
+    public Dictionary<string, IReadOnlyList<PlannedNote>> References { get; }
 
     public EditHistory History { get; }
 
@@ -28,6 +34,9 @@ internal sealed class EditTab
     /// 免得旧进度被新改动覆盖（2026-12-14 主会话审查：按 Esc 关掉后改一处，约 1.5 秒后旧进度就没了）。选了以后才恢复写。
     /// </summary>
     public bool HoldDraft { get; set; }
+
+    /// <summary>下次离开或保存时，把这一版放进网页曲库。与游戏自己的进度文件分开。</summary>
+    public bool WebCopyPending { get; set; } = true;
 
     /// <summary>选中的音符（按时间排）。</summary>
     public SortedSet<int> Selected { get; } = new();
@@ -164,11 +173,18 @@ internal sealed class EditSession
     private readonly LevelPlans _plans;
     private readonly FingeringSource _source;
     private readonly IReadOnlyList<FingeringCandidate> _files;
+    private readonly IReadOnlyList<PathPoint> _path;
+    private readonly double _pitch;
+    private readonly double _calibration;
 
-    private EditSession(LevelSnapshot snapshot, LevelPlans plans, FingeringSource source, string? preferFile, string levelPath, double musicOffset, TrackScene? track)
+    private EditSession(LevelSnapshot snapshot, IReadOnlyList<PathPoint> path, FingeringSource source, string? preferFile, string levelPath, double musicOffset, TrackScene? track)
     {
         Snapshot = snapshot;
-        _plans = plans;
+        _path = path;
+        _plans = new LevelPlans(snapshot.Hits, Main.Settings.ToFingering(levelBeat: snapshot.LevelBeat), path);
+        var pitch = GameReader.LevelData()?.pitch ?? 100;
+        _pitch = pitch > 0 ? pitch / 100.0 : 1;
+        _calibration = scrConductor.calibration_v;
         _source = source;
         _files = source.EditorFiles();
         PreferFile = preferFile;
@@ -190,6 +206,15 @@ internal sealed class EditSession
 
     /// <summary>关卡文件（官方关卡是编号）；最近编辑记它。</summary>
     public string LevelPath { get; }
+
+    /// <summary>编谱时改整体偏移、双押数、音高或轨形可能不改变手序指纹。只在重新打开时核对。</summary>
+    internal bool MatchesEditor(LevelSnapshot next, LevelState level)
+    {
+        var pitch = GameReader.LevelData()?.pitch ?? 100;
+        return Snapshot.Info == next.Info && Snapshot.Fingering.Keys == next.Fingering.Keys
+            && Snapshot.LevelBeat == next.LevelBeat && _pitch == (pitch > 0 ? pitch / 100.0 : 1)
+            && Snapshot.Hits.SequenceEqual(next.Hits) && _path.SequenceEqual(GameReader.ReadPath(level, next.Hits));
+    }
 
     /// <summary>音乐文件里的位置 = 谱面时间 + 这个数（EditorLauncher.MusicOffset）。</summary>
     public double MusicOffset { get; }
@@ -291,10 +316,9 @@ internal sealed class EditSession
             return null;
         }
 
-        var settings = Main.Settings;
-        var plans = new LevelPlans(snapshot.Hits, settings.ToFingering(levelBeat: snapshot.LevelBeat), GameReader.ReadPath(level, snapshot.Hits));
+        var path = GameReader.ReadPath(level, snapshot.Hits);
         // 建好后由调用方 Switch 到这一关显示的键数（Switch 的返回值里有要不要接上进度）
-        return new EditSession(snapshot, plans, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info), TrackScene.Read(level, levelPath));
+        return new EditSession(snapshot, path, source, preferFile, levelPath, EditorLauncher.MusicOffset(level, snapshot.Info), TrackScene.Read(level, levelPath));
     }
 
     /// <summary>换到 keys 键的那一份（没建过就现建，并按进度存档接上上次没保存的修改）。返回这次要不要问玩家接不接上进度。</summary>
@@ -324,7 +348,7 @@ internal sealed class EditSession
         }
 
         var variant = EditorLauncher.Keyed(Snapshot, _source, result, _plans, _files);
-        tab = new EditTab(EditDocument.FromVariant(variant));
+        tab = new EditTab(variant);
         _tabs[keys] = tab;
         _tabs[tab.Doc.Keys] = tab; // 选的手序键数和要的不一样时（4K 手序放进 6K 显示），按两个键数都认得这一份
         Tab = tab;
@@ -357,6 +381,34 @@ internal sealed class EditSession
         }
     }
 
+    // 离开关卡时场景可能已经切换。只用建会话时记录的轨形、节奏和参考，不重新读取当前场景或复制音频。
+    private void CopyToWeb(EditTab tab)
+    {
+        var now = DateTimeOffset.Now;
+        var doc = tab.Doc;
+        var session = new EditorSession
+        {
+            Id = doc.SessionId,
+            Fingering = doc.ToFingering(now),
+            LevelPath = LevelPath,
+            FileName = doc.FileName,
+            UsedFile = doc.UsedFile,
+            KeyLabels = doc.KeyLabels,
+            SaveFolder = FingeringSource.Inbox ?? FingeringSource.Folder,
+            SaveStartIn = FingeringSource.Inbox != null ? "documents" : string.Empty,
+            RoundNotes = Main.Settings.RoundNotes,
+            ArrowNotes = Main.Settings.ArrowNotes,
+            NotesUpward = Main.Settings.NotesUpward,
+            TrainingBaseline = tab.Baseline,
+            AdditionalReferences = tab.References,
+            Path = _path,
+            Beats = Snapshot.Beats,
+            Tempo = Snapshot.Tempo,
+            Audio = new SessionAudio { File = EditorLauncher.OriginalAudio(Snapshot.Info), Offset = MusicOffset, Pitch = _pitch, Calibration = _calibration },
+        };
+        WebSongLibrary.RememberNative(EditorLauncher.Folder, doc.DraftId, session, now);
+    }
+
     /// <summary>
     /// 把改动写进进度存档（每份改过、停手一会儿的都写；force 时不等）。和打开时一样、也没有要保存的就删掉那一份。
     /// 写不进去只记日志：进度是怕游戏崩了丢改动，不影响编辑和保存。
@@ -364,8 +416,24 @@ internal sealed class EditSession
     public void WriteDrafts(bool force)
     {
         var now = Time.unscaledTime;
+        var refreshLibrary = false;
         foreach (var tab in _tabs.Values)
         {
+            if (force && tab.WebCopyPending && !tab.HoldDraft)
+            {
+                try
+                {
+                    CopyToWeb(tab);
+                    tab.WebCopyPending = false;
+                    refreshLibrary = true;
+                }
+                catch (Exception ex)
+                {
+                    // 曲库副本失败也不能挡住游戏自己的进度存档。
+                    Main.Mod.Logger.Warning($"手序编辑器：无法更新网页曲库：{ex.Message}");
+                }
+            }
+
             if (!tab.DraftPending || tab.HoldDraft || (!force && now - tab.ChangedAt < 1.5f))
             {
                 continue;
@@ -391,6 +459,11 @@ internal sealed class EditSession
                 Main.Mod.Logger.Warning($"手序编辑器：写进度失败（{tab.Doc.DraftId}）：{ex.Message}");
             }
         }
+
+        if (refreshLibrary)
+        {
+            EditorLauncher.PublishLibrary(_source);
+        }
     }
 
     /// <summary>有没有没保存的修改（任何一种键数）。</summary>
@@ -414,6 +487,7 @@ internal sealed class EditSession
     /// <summary>这一种键数改了文档（键位、作者、说明、文件名）：之后写进度。</summary>
     public void Touched(EditTab tab)
     {
+        tab.WebCopyPending = true;
         tab.DraftPending = true;
         tab.ChangedAt = Time.unscaledTime;
     }

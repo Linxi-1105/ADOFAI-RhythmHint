@@ -47,7 +47,7 @@ internal static class SettingsPointer
                 ? new Rect(l.PanelX, l.KeysBottom + (8 * l.Scale), l.PanelWidth, 62 * l.Scale)
                 : new Rect(l.PanelX, l.JudgeTop - (70 * l.Scale), l.PanelWidth, 62 * l.Scale), Lang.T("判定提示")),
             OverlayPart.Taiko => (new Rect(0, l.BarY, Screen.width, l.StripHeight), Lang.T("太鼓条")),
-            OverlayPart.Bpm => (new Rect(l.BoxX, l.BoxY, l.PanelWidth, l.RowHeight), Lang.T("BPM 与剩余时间")),
+            OverlayPart.Bpm => (new Rect(l.BoxX, l.BoxY, l.BoxWidth, l.RowHeight), Lang.T("BPM 与剩余时间")),
             _ => (GameArea(l, s), Lang.T("游戏画面")),
         };
         if (rect.width < 4 || rect.height < 4)
@@ -91,7 +91,7 @@ internal static class SettingsPointer
     /// <summary>游戏画面让出面板以后剩下的区域（面板放中间时就是整个屏幕）。</summary>
     private static Rect GameArea(OverlayLayout l, Settings s)
     {
-        var lanes = s.ShowLanes && !s.LanesInCenter ? l.PanelWidth : 0;
+        var lanes = s.ShowLanes && !s.LanesInCenter && !Core.LaneLayers.InScene(s.LaneRenderMode) ? l.PanelWidth : 0;
         var x = l.LanesRight ? 0 : lanes;
         var y = l.TaikoBottom ? 0 : l.TopHeight;
         return new Rect(x, y, Screen.width - lanes, Screen.height - l.TopHeight);

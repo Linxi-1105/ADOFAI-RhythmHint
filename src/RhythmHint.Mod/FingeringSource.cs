@@ -242,10 +242,12 @@ internal sealed class FingeringSource
     /// <summary>给这一关挑手序。没开专属手序、没有对得上的文件时用自动排键。</summary>
     /// <param name="autoFor">按几键自动排的音符（对不上的地方用它补）。</param>
     /// <param name="keyChoice">设置给这一关定的键数；自动模式下用上的手序是 4、6、8 键时按手序的。</param>
-    public FingeringResult Choose(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, LevelInfo info, KeyCountChoice keyChoice)
+    /// <param name="reuse">编谱时原地修改倒计时、砖号或轨形，谱面指纹可能不变，不能沿用上一次排好的音符。</param>
+    public FingeringResult Choose(List<TileHit> hits, Func<int, List<PlannedNote>> autoFor, Settings settings, KeyCountChoice keyChoice, bool reuse)
     {
-        if (!settings.UseCustomFingering)
+        if (!settings.UseCustomFingering || !reuse)
         {
+            _last = null;
             return Compute(hits, autoFor, settings, keyChoice, log: true);
         }
 

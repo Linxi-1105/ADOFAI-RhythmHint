@@ -34,7 +34,7 @@ internal static class TopBarView
 
         // BPM 框在下落面板那一侧（面板在右边时框也在右边，在中间时放左边），节奏条占剩下的宽度。
         // 换边、开关 BPM 框的途中框滑过去，节奏条跟着挪、跟着伸缩
-        var occupied = l.PanelWidth * l.Pose.Bpm;
+        var occupied = l.BoxWidth * l.Pose.Bpm;
         DrawTrack(f, l, s, new Rect(Mathf.Round(occupied * (1 - l.Pose.Right)), l.BarY, Screen.width - occupied, l.RowHeight));
     }
 
@@ -48,7 +48,7 @@ internal static class TopBarView
     /// <summary>BPM 与剩余时间（还有估算难度）：太鼓条开着时在横条里，关着时在下落面板那一列的顶端或底端。</summary>
     public static void DrawBox(OverlayFrame f, OverlayLayout l, Settings s)
     {
-        var box = new Rect(l.BoxX, l.BoxY, l.PanelWidth, l.RowHeight);
+        var box = new Rect(l.BoxX, l.BoxY, l.BoxWidth, l.RowHeight);
         DrawBpmBox(f, l, box, s.ShowRealBpm);
         if (s.ShowDifficulty)
         {
@@ -150,7 +150,7 @@ internal static class TopBarView
             var measure = f.Beats[i].IsMeasure;
             var w = (measure ? 2f : 1f) * l.Scale;
             var c = measure ? new Color(0.38f, 0.38f, 0.42f) : new Color(0.2f, 0.2f, 0.23f);
-            NoteSprites.Beat(new Rect(x - (w / 2), 6 * l.Scale, w, area.height - (12 * l.Scale)), c);
+            NoteSprites.Beat(new Rect(x - (w / 2), 6 * l.Scale, w, area.height - (12 * l.Scale)), c, s.LaneDividerOpacity);
         }
 
         DrawJudgeCircle(f, l, new Vector2(judgeX, cy));
