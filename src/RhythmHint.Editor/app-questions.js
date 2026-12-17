@@ -79,6 +79,7 @@
   function focusQuestions(list) {
     if (!state.doc) throw new Q.QuestionError('missing');
     ranges = Q.resolve(state.doc, list);
+    if ($('songsDialog').open) App.closeSongs();
     // 按本次真正圈出的砖重新映射多 K 的分组，不用旧键数的音符下标。
     items = ranges.map(q => ({ tiles: [q.tile, q.lastTile], question: q.question }));
     activeHash = window.location.hash;
@@ -137,6 +138,11 @@
     try {
       const request = Q.decode(hash);
       if (!request) return;
+      if (request.record) {
+        const opened = await App.openSongRecord(request.record, request.items, seq);
+        if (opened && opened === state.doc) focusQuestions(request.items);
+        return;
+      }
       if (request.file) {
         // 只读启动器随页嵌入的纯文本，不能在地址里指定本机路径。
         const input = JSON.parse($('questionData')?.textContent || 'null');

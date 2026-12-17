@@ -670,7 +670,7 @@
   }
 
   window.addEventListener('keydown', e => {
-    if ($('bankDialog').open) { if (isSaveKey(e)) e.preventDefault(); return; }
+    if ($('bankDialog').open || $('songsDialog').open) { if (isSaveKey(e)) e.preventDefault(); return; }
     if (pendingModifier && e.code !== pendingModifier.code) pendingModifier = null; // 按着的 Shift、Ctrl 是组合键的一部分
     if (inTextBox(e)) {
       // 输入框里按 Ctrl+S 也是保存，不弹出浏览器的另存网页；先让输入框交出焦点（文件名在 change 时才生效）
@@ -716,7 +716,7 @@
     }
   });
   window.addEventListener('keyup', e => {
-    if ($('bankDialog').open) { pendingModifier = null; spaceDown = false; return; }
+    if ($('bankDialog').open || $('songsDialog').open) { pendingModifier = null; spaceDown = false; return; }
     if (pendingModifier && e.code === pendingModifier.code) {
       const lane = pendingModifier.lane;
       pendingModifier = null;

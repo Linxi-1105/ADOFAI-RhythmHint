@@ -1,8 +1,8 @@
-/* 导出当前手序。两种谱共用音乐时间（毫秒），不改编辑器里的音符、参考排法和保存状态。 */
+/* 导出当前手序。各格式共用音乐时间（毫秒），不改编辑器里的音符、参考排法和保存状态。 */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./model.js'));
-  else root.ChartExport = factory(root.FingeringModel);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (M) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./model.js'), require('./phira.js'));
+  else root.ChartExport = factory(root.FingeringModel, root.PhiraExport);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (M, Phira) {
   'use strict';
 
   class ExportError extends Error {
@@ -27,7 +27,7 @@
 
   // 游戏的 tempo 还包含用来调整轨道的瞬间变速。优先沿用编辑器推算的音乐拍线，
   // 合并等间隔的拍（会话里的时间只存到 1 微秒），按整段计算拍长，避免逐拍舍入。
-  function beatMap(doc, shift, fallbackBpm) {
+  function beatMap(doc, shift, fallbackBpm, format) {
     const beats = doc.beats;
     const map = [];
     const ms = t => t * 1000 + shift;
@@ -57,6 +57,12 @@
     // 从完整小节开始。给音乐和第一个键都留出位置，负偏移也不裁音符。
     const first = map[0], downbeat = Math.max(0, beats.findIndex(b => b.measure));
     const firstHit = ms(doc.notes[0].time);
+    // RPE 将第一拍在歌曲中的时间直接记入 META.offset。有前置音符才向前补整拍。
+    if (format === 'pez') {
+      const lead = Math.max(0, Math.ceil((first.at - Math.min(shift, firstHit)) / first.length));
+      first.at -= lead * first.length;
+      return map;
+    }
     const pad = Math.max(0, Math.ceil((first.at - Math.min(0, firstHit - 1000)) / first.length));
     first.at -= (Math.ceil((pad + downbeat) / 4) * 4 - downbeat) * first.length;
     return map;
@@ -70,8 +76,8 @@
     return [Math.floor(tick / TICKS), n / a, TICKS / a];
   }
 
-  // Malody 的时间是分数拍。变速点按上一段实际能表示的时间定位，防止舍入误差逐段累积。
-  function malodyClock(map) {
+  // Malody 和 RPE 的时间都是分数拍。变速点按上一段实际能表示的时间定位，防止舍入误差逐段累积。
+  function beatClock(map) {
     const points = [];
     const ticks = (p, ms) => p.tick + Math.round((ms - p.at) * TICKS / p.length);
     for (const p of map) {
@@ -95,14 +101,20 @@
     return { locate, time };
   }
 
-  function malody({ title, artist, creator, keys, version, audio, map, notes }) {
-    const { locate, time } = malodyClock(map);
+  function fractionalChart({ map, notes, keys }) {
+    const { locate, time } = beatClock(map);
     const note = [];
     forEachKey(notes, keys, locate, (column, start, end) => {
       const key = { beat: beat(start), column };
       if (end !== null) key.endbeat = beat(end);
       note.push(key);
     });
+    return { note, time };
+  }
+
+  function malody(data) {
+    const { title, artist, creator, keys, version, audio, map } = data;
+    const { note, time } = fractionalChart(data);
     // BGM 的正 offset 表示音乐在第 0 拍之后开始播放。
     note.push({ beat: [0, 0, 1], sound: audio, vol: 100, offset: Math.round(-map[0].at), type: 1 });
     return JSON.stringify({
@@ -155,20 +167,24 @@
     if (!Number.isFinite(shift) || !Number.isFinite(bpm) || bpm < 20 || bpm > 1000) throw new ExportError('export.timing');
     const keys = doc.keys, meta = defaults(doc);
     for (const k of Object.keys(meta)) meta[k] = field(options[k]) || meta[k];
-    const map = beatMap(doc, shift, bpm);
+    const map = beatMap(doc, shift, bpm, format);
     // 用判定线上的首砖时间和当前编辑列，不能从 hits 或原稿重新排一次。
     const notes = doc.notes.map(n => ({ at: n.time * 1000 + shift, lanes: n.lanes, tile: n.tile }));
     if (notes.some(n => n.lanes.some(l => Math.abs(n.at) + l[1] * 1000 > 2147483647))
       || map.some(p => !Number.isFinite(p.at) || !Number.isFinite(p.length) || p.length <= 0)) throw new ExportError('export.timing');
     const data = { ...meta, keys, version: keys + 'K RhythmHint', audio: 'audio.' + ext, map, notes };
+    const base = M.cleanFileName(meta.artist + ' - ' + meta.title) + ' [' + keys + 'K]';
+    if (format === 'pez') {
+      const files = Phira.write(data, fractionalChart(data), { ...options, level: field(options.level) }, ExportError);
+      return { fileName: base + '.pez', ...files };
+    }
     const mal = format === 'mcz';
     if (!mal && format !== 'osz') throw new Error('Unsupported format');
-    const base = M.cleanFileName(meta.artist + ' - ' + meta.title) + ' [' + keys + 'K]';
     return { fileName: base + '.' + format, name: 'RhythmHint-' + keys + 'K.' + (mal ? 'mc' : 'osu'),
       text: mal ? malody(data) : mania(data), audio: data.audio };
   }
 
-  // 音乐已经压缩过。两个格式都用标准 ZIP 的 store 模式，离线打开也不依赖第三方库。
+  // 音乐已经压缩过。各格式都用标准 ZIP 的 store 模式，离线打开也不依赖第三方库。
   const table = Uint32Array.from({ length: 256 }, (_, i) => {
     for (let j = 0; j < 8; j++) i = (i >>> 1) ^ (i & 1 ? 0xedb88320 : 0);
     return i;
@@ -257,8 +273,10 @@
   }
   function pack(doc, format, bytes, options) {
     const c = chart(doc, format, audioType(bytes), options);
-    const blob = zip([[c.name, new TextEncoder().encode(c.text)], [c.audio, bytes]]);
-    return { fileName: c.fileName, blob };
+    const encoder = new TextEncoder();
+    const files = [[c.name, encoder.encode(c.text)], [c.audio, bytes]];
+    if (format === 'pez') files.push([c.background, c.cover], ['info.txt', encoder.encode(c.info)]);
+    return { fileName: c.fileName, blob: zip(files) };
   }
 
   return { defaults, chart, needsWav, wave, pack, ExportError };

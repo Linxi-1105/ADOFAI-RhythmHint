@@ -37,3 +37,4 @@ progress.md
 src/RhythmHint.Editor/session.js
 src/RhythmHint.Editor/session-audio*
 src/RhythmHint.Editor/recent/
+src/RhythmHint.Editor/catalog/

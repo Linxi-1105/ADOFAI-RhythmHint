@@ -256,6 +256,7 @@
     run(async () => {
       const x = await recheck(row);
       if (await App.openFromText(JSON.stringify(x), row.handle.name)) {
+        App.rememberSong(JSON.stringify(x), row.handle.name);
         close();
         if (App.openPanel !== 'training') App.togglePanel('training');
         if (row.clipStrength) App.showClipGrade(T.modeFor(row), true);

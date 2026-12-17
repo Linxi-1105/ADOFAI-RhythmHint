@@ -168,6 +168,7 @@
         name = await writeInto(dir, snap.target, text);
       }
       if (name === null) { toast(state.t('save.tooMany', snap.target.fileName), 'error', null, 12000); return; }
+      App.rememberSong(text, name, dir.name + '/' + name, true);
       const renamed = name !== snap.target.fileName;
       // 存完时已经换了一关：那一关的文件照样写好了，这一关不算保存
       if (state.doc === doc) {
@@ -196,7 +197,9 @@
   $('saveBtn').addEventListener('click', saveToGame);
   $('saveAsBtn').addEventListener('click', () => {
     if (!state.doc) return;
-    download(M.toFileText(state.doc), state.doc.fileName);
+    const text = M.toFileText(state.doc);
+    download(text, state.doc.fileName);
+    App.rememberSong(text, state.doc.fileName, '', true);
     toast(state.t('saveAs.done', state.doc.fileName), 'ok');
   });
 

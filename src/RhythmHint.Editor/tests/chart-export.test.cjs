@@ -1,14 +1,16 @@
-// 两种谱包独立读回。只用 Node 自带的 ZIP 字段读取、CRC 和编辑器现有的测试替身。
+// 各种谱包独立读回。只用 Node 自带的 ZIP 字段读取、CRC 和编辑器现有的测试替身。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { crc32 } = require('node:zlib');
 const M = require('../model.js');
 const E = require('../chart-export.js');
+const P = require('../phira.js');
 const { session, boot, editSingle, fakeFile } = require('./app-harness.cjs');
 
 const ogg = Buffer.from('OggS\0RhythmHint test audio');
 const mc = (doc, options) => JSON.parse(E.chart(doc, 'mcz', 'ogg', options).text);
 const osu = (doc, options) => E.chart(doc, 'osz', 'ogg', options).text;
+const rpe = (doc, options) => JSON.parse(E.chart(doc, 'pez', 'ogg', options).text);
 const beats = ([w, n, d]) => w + n / d;
 const readObjects = text => text.split('[HitObjects]\r\n')[1].trim().split('\r\n').map(line => line.split(','));
 
@@ -135,11 +137,11 @@ test('microsecond precision in the game session still yields the original intege
 });
 
 // 从中央目录经偏移定位每个本地文件头，核对文件名、内容长度与 CRC。
-async function unpack(blob) {
+async function unpack(blob, count = 2) {
   const b = Buffer.from(await blob.arrayBuffer());
   const end = b.length - 22;
   assert.equal(b.readUInt32LE(end), 0x06054b50);
-  assert.equal(b.readUInt16LE(end + 10), 2);
+  assert.equal(b.readUInt16LE(end + 10), count);
   const files = new Map();
   let p = b.readUInt32LE(end + 16);
   assert.equal(p + b.readUInt32LE(end + 12), end);
@@ -159,11 +161,11 @@ async function unpack(blob) {
     files.set(name, bytes);
     p += 46 + nameLen;
   }
-  assert.equal(files.size, 2);
+  assert.equal(files.size, count);
   return files;
 }
 
-test('both downloads are real ZIPs; BGM bytes and filename agree with the chart', async () => {
+test('Malody and osu! downloads are real ZIPs; BGM bytes and filename agree with the chart', async () => {
   for (const [ext, bytes] of [['ogg', ogg], ['mp3', Buffer.from('ID3abcdef')], ['wav', Buffer.from('RIFF1234WAVEabcd')]]) {
     for (const format of ['mcz', 'osz']) {
       const { fileName, blob } = E.pack(sample(), format, bytes);
@@ -178,10 +180,137 @@ test('both downloads are real ZIPs; BGM bytes and filename agree with the chart'
   }
 });
 
+// RPE 的起拍偏移与 Malody 的音乐偏移方向相反。从包内 BPM 表恢复首尾时间。
+function rpeMs(chart, beat) {
+  const t = beats(beat);
+  let ms = chart.META.offset;
+  chart.BPMList.forEach((p, i, list) => {
+    const end = list[i + 1] ? beats(list[i + 1].startTime) : t;
+    ms += Math.max(0, Math.min(t, end) - beats(p.startTime)) * 60000 / p.bpm;
+  });
+  return ms;
+}
+
+test('Phira defaults to RPE 160, visible main line only, sample X coordinates and one note per current key', () => {
+  for (const [keys, x] of [
+    [4, [-319.74, -106.58, 106.58, 319.74]],
+    [6, [-390.79, -248.68, -106.58, 106.58, 248.68, 390.79]],
+    [8, [-532.89, -390.79, -248.68, -106.58, 106.58, 248.68, 390.79, 532.89]],
+  ]) {
+    const d = sample();
+    d.keys = keys;
+    d.meta.leftHanded = true;
+    d.notes[0].lanes = x.map((_, i) => [i, 0]);
+    const before = JSON.stringify(d);
+    const c = rpe(d);
+    assert.equal(c.META.RPEVersion, 160);
+    assert.equal(c.META.level, keys + 'K');
+    assert.equal(c.judgeLineList.length, 24);
+    const [main, ...rest] = c.judgeLineList;
+    assert.deepEqual(main.notes.map(n => n.positionX), [...x, x[3], x[1]]);
+    assert.ok(main.notes.every(n => n.type === 1 && n.alpha === 255 && n.speed === 1 && !n.isFake));
+    assert.equal(main.numOfNotes, keys + 2);
+    const layer = main.eventLayers[0];
+    for (const [kind, v] of [['moveYEvents', -300], ['speedEvents', 10], ['alphaEvents', 255]]) {
+      assert.deepEqual(layer[kind].map(e => [e.start, e.end]), [[v, v]]);
+    }
+    assert.ok(rest.every(l => !l.notes.length && !l.numOfNotes && l.eventLayers[0].alphaEvents[0].start === 0));
+    assert.equal(JSON.stringify(d), before);
+  }
+});
+
+test('Phira keeps custom X and sparse line IDs across chords, holds, BPM changes and signed offsets', () => {
+  const d = sample(), q = P.layout(4);
+  q.x = [151.375, 625, -522.25, 0];
+  q.lines = [7, 23, 3, 3];
+  q.settings[7] = { y: 120.5, speed: 4.75 };
+  assert.deepEqual(P.assignments(4, 'hands'), [0, 0, 1, 1]);
+  assert.deepEqual(P.assignments(4, 'each'), [0, 1, 2, 3]);
+  for (const shift of [-201.25, 325.3]) {
+    const c = rpe(d, { shift, phira: q });
+    assert.equal(c.META.offset, Math.round(shift));
+    assert.deepEqual(c.BPMList.map(p => p.bpm), [120, 240, 80]);
+    const lines = c.judgeLineList;
+    assert.deepEqual(lines.flatMap((l, i) => l.numOfNotes ? [i] : []), [3, 7, 23]);
+    for (const [i, l] of lines.entries()) {
+      const layer = l.eventLayers[0];
+      assert.equal(layer.alphaEvents[0].start, l.notes.length ? 255 : 0);
+      assert.equal(layer.speedEvents[0].start, i === 7 ? 4.75 : 10);
+      assert.equal(layer.moveYEvents[0].start, l.notes.length ? q.settings[i].y : 0);
+    }
+    const [hold] = lines[7].notes, [tap, next] = lines[3].notes, [last] = lines[23].notes;
+    assert.deepEqual([hold, tap, next, last].map(n => n.positionX), [151.375, -522.25, 0, 625]);
+    assert.deepEqual(hold.startTime, tap.startTime);
+    assert.equal(hold.type, 2);
+    assert.equal(tap.type, 1);
+    const times = [hold.startTime, hold.endTime, next.startTime, last.startTime];
+    times.forEach((t, i) => assert.ok(Math.abs(rpeMs(c, t) - [125, 2125, 1125, 2875][i] - shift) < 0.6));
+  }
+});
+
+test('Phira preserves pickup notes before the first known beat and offline chart timing', () => {
+  const d = sample();
+  d.beats.forEach(b => { b.time += 0.85; });
+  for (const timed of [true, false]) {
+    if (!timed) d.beats = d.tempo = [];
+    const c = rpe(d, { shift: 135, bpm: 175 });
+    const note = c.judgeLineList[0].notes[0];
+    assert.ok(note.startTime[0] >= 0);
+    assert.ok(Math.abs(rpeMs(c, note.startTime) - 260) < 0.6);
+    assert.ok(Math.abs(rpeMs(c, note.endTime) - 2260) < 0.6);
+  }
+});
+
+test('Phira checks the affected lane or line and never silently drops an invalid note', () => {
+  for (const [change, key, arg] of [
+    [q => { q.x[2] = NaN; }, 'phira.badX', 3],
+    [q => { q.x[0] = 676; }, 'phira.badX', 1],
+    [q => { q.lines[0] = 24; }, 'phira.badLine', 1],
+    [q => { q.settings[0].y = -451; }, 'phira.badY', 0],
+    [q => { q.settings[0].speed = 0; }, 'phira.badSpeed', 0],
+  ]) {
+    const phira = P.layout(4);
+    change(phira);
+    assert.throws(() => rpe(sample(), { phira }), e => e.message === key && e.args[0] === arg);
+  }
+  assert.throws(() => rpe(sample(), { phira: P.layout(6) }), /phira.layoutError/);
+  assert.throws(() => rpe(sample(), { cover: Buffer.from('invalid') }), /phira.badCover/);
+  const d = sample();
+  d.notes[1].lanes = [[0, 0]];
+  assert.throws(() => rpe(d), /export.overlap/);
+});
+
+test('Phira package uses matching safe names for chart, song, cover and info.txt, with a usable default cover', async () => {
+  const jpg = Buffer.from([255, 216, 255, 224, 255, 217]);
+  for (const cover of [undefined, jpg]) {
+    const { fileName, blob } = E.pack(sample(), 'pez', ogg, {
+      title: 'Test / 曲', artist: 'A', creator: 'X', level: 'IN 12\r\nSong: test', duration: 30.75, cover,
+    });
+    assert.ok(fileName.endsWith('[4K].pez') && !fileName.includes('/'));
+    const files = await unpack(blob, 4);
+    const info = files.get('info.txt').toString().split('\r\n');
+    assert.equal(info.filter(s => s.startsWith('Song:')).length, 1);
+    const value = k => info.find(s => s.startsWith(k + ': ')).slice(k.length + 2);
+    const id = value('Path');
+    assert.match(id, /^\d{16}$/);
+    assert.equal(value('Chart'), id + '.json');
+    const { META } = JSON.parse(files.get(value('Chart')));
+    assert.deepEqual([META.name, META.composer, META.charter, META.level], ['Test / 曲', 'A', 'X', 'IN 12 Song: test']);
+    assert.equal(META.duration, Number(value('Length')));
+    assert.equal(META.duration, 30.75);
+    assert.equal(META.song, value('Song'));
+    assert.equal(META.background, value('Picture'));
+    assert.deepEqual(files.get(META.song), ogg);
+    if (cover) assert.deepEqual(files.get(META.background), jpg);
+    else assert.equal(files.get(META.background).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
+});
+
 function editor(args) {
   const h = boot(args), dialog = h.el('exportDialog');
   h.frames(2);
   h.ctx.TextEncoder = TextEncoder;
+  h.ctx.atob = atob;
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; dialog.dispatch('close'); };
   for (const id of ['exportBpm', 'exportShift']) {
@@ -192,6 +321,65 @@ function editor(args) {
   h.ctx.EditorApp.download = (blob, name) => h.downloads.push({ blob, name });
   return h;
 }
+
+test('Phira dialog exports the edit, supports line overrides and reuses a layout only on request', async () => {
+  const h = editor({ session: session() });
+  const { doc, history } = h.t.state;
+  editSingle(h, doc.notes[0]);
+  const lane = doc.notes[0].lanes[0][0], step = history.current;
+  const el = h.el;
+  const number = (id, v) => { el(id).value = String(v); el(id).valueAsNumber = v; el(id).dispatch('input'); };
+  const select = (id, v) => { el(id).value = String(v); el(id).dispatch('change'); };
+  el('exportBtn').click();
+  el('exportPhira').click();
+  assert.ok(el('exportPez').disabled && !el('phiraPanel').hidden && el('phiraPrevious').hidden);
+  el('exportAudio').dispatch('change', { target: { files: [fakeFile('test.ogg', ogg)] } });
+  assert.equal(el('phiraY').value, '-300');
+  number('phiraX' + lane, 377.75);
+  select('phiraLine' + lane, 17);
+  number('phiraY', -277);
+  select('phiraScope', 17);
+  number('phiraSpeed', 0);
+  el('exportPez').click();
+  await h.until(() => el('exportStatus').classList.contains('error'));
+  assert.equal(h.downloads.length, 0);
+  assert.equal(el('exportStatus').textContent, h.t.state.t('phira.badSpeed', 17));
+  number('phiraSpeed', 6.75);
+  el('phiraBack').click();
+  el('exportPhira').click();
+  assert.equal(el('phiraSpeed').value, '6.75');
+  // 另选的文件只读元数据，不能取当前练习播放器的时长。
+  const page = h.ctx.document, create = page.createElement.bind(page);
+  let audio;
+  page.createElement = tag => tag === 'audio' ? (audio = create(tag)) : create(tag);
+  el('exportPez').click();
+  await h.until(() => audio && audio.src);
+  audio.ready(60.25);
+  await h.until(() => h.downloads.length > 0 || el('exportStatus').classList.contains('error'));
+  assert.equal(h.downloads.length, 1, el('exportStatus').textContent);
+  const files = await unpack(h.downloads[0].blob, 4);
+  const c = JSON.parse(files.get([...files.keys()].find(n => n.endsWith('.json'))));
+  assert.equal(c.META.duration, 60.25);
+  assert.equal(c.judgeLineList[17].notes[0].positionX, 377.75);
+  assert.equal(c.judgeLineList[17].eventLayers[0].speedEvents[0].start, 6.75);
+  assert.equal(c.judgeLineList[0].eventLayers[0].speedEvents[0].start, 10);
+  assert.equal(c.judgeLineList[0].eventLayers[0].moveYEvents[0].start, -277);
+  el('exportClose').click();
+  el('exportBtn').click();
+  el('exportPhira').click();
+  assert.equal(el('phiraLine' + lane).value, '0');
+  assert.ok(!el('phiraPrevious').hidden);
+  el('phiraPrevious').click();
+  assert.equal(el('phiraX' + lane).value, '377.75');
+  assert.equal(el('phiraLine' + lane).value, '17');
+  assert.equal(el('phiraSpeed').value, '');
+  select('phiraScope', 17);
+  assert.equal(el('phiraSpeed').value, '6.75');
+  el('phiraReset').click();
+  assert.equal(el('phiraSpeed').value, '10');
+  assert.equal(history.current, step);
+  assert.ok(history.dirty && history.canUndo);
+});
 
 test('the dialog includes unsaved edits and song offset, excludes calibration and speed, and keeps the undo stack', async () => {
   const s = session();

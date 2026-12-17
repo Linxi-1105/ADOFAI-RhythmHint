@@ -418,6 +418,11 @@
   }
 
   $('workKeys').addEventListener('click', e => switchKeys(Number(e.target.closest('[data-work-key]')?.dataset.workKey)));
+  function openDraftVersion(key) {
+    if (!current) return false;
+    const item = [...current.root.items.values()].find(i => i.doc.draftKey === key);
+    return !!item && (current === item || activate(item));
+  }
   function switchMode(m) {
     if (!m || !current) return false;
     const item = current.root.last.get(m) || current.root.items.get(m) || [...current.root.items.values()].find(i => i.mode === m);
@@ -453,6 +458,10 @@
     workspace.alias = e.target.value.slice(0, 80);
     current.doc.workAlias = workspace.alias.trim();
     App.writeText(aliasKey(workspace.chartId), JSON.stringify(workspace.alias));
+    // 曲库用游戏指纹分组，训练谱用含轨形的指纹。只记一次关联，别名仍随原来的训练谱保存。
+    const source = current.doc.sessionId || current.doc.meta.charts?.[0];
+    const chart = window.RhythmSongs.chartId(source);
+    if (chart) App.writeText('rhythmhint.editor.song-id.' + chart, JSON.stringify(workspace.chartId));
     App.renderHeader();
   });
   $('markSelection').addEventListener('click', () => mark(true));
@@ -490,6 +499,6 @@
     activate(current, true);
   }
   function clearTraining(doc) { if (current?.doc === doc) current.review = initialReview(doc, current.mode); }
-  Object.assign(App, { startWorkspace, switchKeys, switchMode, openVersion, reloadVersion, pendingVersions, renderTraining, renderReviewSelection, trainingChanged,
+  Object.assign(App, { startWorkspace, switchKeys, switchMode, openDraftVersion, openVersion, reloadVersion, pendingVersions, renderTraining, renderReviewSelection, trainingChanged,
     trainingDraft, restoreTraining, clearTraining, invalidateVersion, draftResult, archived, snapshot, statusLabel, modeLabel, gradeLabel });
 })(window.EditorApp);

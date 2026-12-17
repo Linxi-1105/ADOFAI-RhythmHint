@@ -99,7 +99,7 @@
    * 打开别人分享的手序文件。文件是编辑器认得的某一关（正在看的、游戏最近导出的、历史里的）时带上那一关的音乐、轨道和节拍线，
    * 存进游戏时照游戏最近导出的一关存到哪里（2026-12-12 玩家反馈：导入不了群里分享的手序，游戏装在 Program Files 时存不进去）。
    */
-  async function openFromText(text, name) {
+  async function openFromText(text, name, library = null) {
     const seq = ++App.openSeq; // 等着载入历史里的那一关时又打开了别的：以后打开的为准
     let sessions = knownSessions();
     try {
@@ -111,6 +111,8 @@
           text = JSON.stringify(sample.fingering);
         }
       }
+      // 游戏内快照自带轨道、音频、节拍和参考。用手序文件的独立草稿键，避免覆盖同谱的网页版进度。
+      if (library?.context) sessions = [library.context, ...sessions];
       const doc = M.fromFileText(text, sessions); // 先读一遍：读不出来马上告诉玩家
       const item = doc.level ? null : M.recentFor(doc, App.recent);
       if (item) sessions = sessions.concat(await App.loadRecent(item).catch(() => [])); // 历史里那一关的文件不在了：不带音乐打开
@@ -129,6 +131,7 @@
       toast(state.t('toast.opened', opened.opened.fileName), 'ok'); // 打开的那个文件（草稿里记的文件名可能不一样）
       return opened;
     } catch (e) {
+      if (library) throw e;
       toast(state.t('toast.openFailed', errorText(e)), 'error');
     }
   }
@@ -144,7 +147,8 @@
       toast(state.t('toast.openFailed', errorText(e)), 'error');
       return;
     }
-    await openFromText(text, file.name);
+    const opened = await openFromText(text, file.name);
+    if (opened) App.rememberSong(text, file.name, file.webkitRelativePath || '');
   }
 
   function askOpen() {
@@ -162,7 +166,7 @@
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => {
     e.preventDefault();
-    if ($('exportDialog').open || $('bankDialog').open) return;
+    if ($('exportDialog').open || $('bankDialog').open || $('songsDialog').open) return;
     const file = e.dataTransfer.files[0];
     if (!file) return;
     if (/\.json$/i.test(file.name)) {

@@ -221,8 +221,13 @@
   App.zoomSlider.value = String(App.sliderOf(state.pxPerSec));
   document.querySelectorAll('[data-panel-body]').forEach(el => { el.hidden = true; });
   const asking = window.location?.hash?.startsWith(window.RhythmQuestions.PREFIX);
+  const library = window.location?.hash === '#library';
   if (asking) {
     App.openQuestionLink(window.location.hash);
+  } else if (library) {
+    $('empty').hidden = false;
+    renderHeader();
+    App.showSongs();
   } else if (session) {
     try { App.openSession(session); } catch (e) { toast(state.t('toast.openFailed', errorText(e)), 'error'); $('empty').hidden = false; }
   } else {
@@ -230,8 +235,9 @@
     renderHeader();
     if (App.recent.length) togglePanel('history');
   }
-  if (!asking) App.pruneDrafts(false); // 提问可能还在载入历史关卡，不清理任何关卡的草稿
-  if (!asking && session && !prefs.wayBackTold) {
+  // 只看曲库或跳转到问题时不清理草稿，列表中的旧进度仍要能打开。
+  if (!asking && !library) App.pruneDrafts(false);
+  if (!asking && !library && session && !prefs.wayBackTold) {
     prefs.wayBackTold = true;
     savePrefs();
     toast(state.t('history.tip'), '', [[state.t('history.gotIt'), () => {}, true], [state.t('history.show'), () => { if (App.openPanel !== 'history') togglePanel('history'); }]], 30000);

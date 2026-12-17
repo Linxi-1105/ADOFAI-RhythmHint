@@ -334,8 +334,8 @@
     const charts = new Set(doc.meta.charts || []), list = Array.isArray(recent) ? recent : [];
     const ids = new Set([...charts].map(c => c + suffix));
     // 多键稿也能用同谱其它键数会话里的 4K 参考。会话只按指纹候选，载入仍需核对原砖与轨形。
-    return list.find(item => ids.has(item.id)) || ([6, 8].includes(doc.keys)
-      && list.find(item => typeof item.id === 'string' && charts.has(item.id.replace(/-[68]k$/, '')))) || null;
+    return list.find(item => ids.has(item.id))
+      || list.find(item => typeof item.id === 'string' && charts.has(item.id.replace(/-[68]k$/, ''))) || null;
   }
 
   // 游戏里各键数的默认键位（同 Mod 的 Settings.KeyLabels、KeyLabels6、KeyLabels8）
@@ -950,14 +950,29 @@
         && (!e.audio || (typeof e.audio === 'string' && e.audio.startsWith(e.id + '-') && !/[\\/]/.test(e.audio))))
       .map(e => ({
         id: e.id, song: text(e.song), artist: text(e.artist), charter: text(e.charter), notes: int(e.notes) ? e.notes : 0,
+        levelPath: text(e.levelPath), archived: e.archived === true, offline: e.offline === true,
         keys: int(e.keys) && e.keys > 0 ? e.keys : 4,
         session: e.session, audio: text(e.audio), fileName: text(e.fileName), exported: finite(e.exported) ? e.exported : 0,
       }))
       .sort((a, b) => b.exported - a.exported);
   }
 
+  // 旧安装的只读会话可单独补录，不改当前的 recent/index.js 或 session.js。编辑器和提问工具共用同一份名单。
+  function librarySessions(index, extra) {
+    const recent = parseRecent(index);
+    const seen = new Set(recent.map(row => row.id));
+    if (extra?.format === 'rhythmhint-web-library') {
+      for (const item of parseRecent(extra.sessions)) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        recent.push({ ...item, restored: true, archived: true });
+      }
+    }
+    return recent;
+  }
+
   return {
-    FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent,
+    FILE_FORMAT, SESSION_FORMAT, MAX_FILE_BYTES, FingeringError, parseFingering, fromSession, fromFileText, recentFor, toFileText, parseRecent, librarySessions,
     defaultLabels, suggestedFileName, cleanFileName, numberedFileName, overwritable, saveName, signature, ops, History, noteValue, secondsPerBeat, stats, refLanes, laneKey,
     referenceName, referenceColor, sessionVariants, beatsBetween, valueForBeats, spacingOf,
     isChanged, handOf, draftOf, draftChange, draftMeta, draftConfirmed, draftsToDrop, draftMatches, undoRestore, untouched, remember, plain,

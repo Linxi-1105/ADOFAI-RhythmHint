@@ -32,6 +32,11 @@
 
   function validate(r) {
     requireValid(r?.v === 1);
+    if (r.record !== undefined) {
+      requireValid(typeof r.record === 'string' && /^(?:[a-f0-9]{32}-[0-9]{1,16}|preview-[0-9]+-[a-f0-9]+(?:-[68]k)?)$/.test(r.record) &&
+        r.session === undefined && r.file === undefined && r.keys === undefined && r.mode === undefined);
+      return { v: 1, record: r.record, items: normalize(r.items) };
+    }
     if (r.file !== undefined) {
       requireValid(typeof r.file === 'string' && /^[0-9a-f]{64}$/.test(r.file) &&
         r.session === undefined && r.keys === undefined && r.mode === undefined);

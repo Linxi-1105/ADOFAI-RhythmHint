@@ -10,9 +10,12 @@ const { spawn } = require('node:child_process');
 const M = require('./model.js');
 const T = require('./training.js');
 const Q = require('./questions.js');
+const S = require('./songs.js');
 
 const HELP = [
   'node open-review.cjs --list',
+  'node open-review.cjs --catalog',
+  'node open-review.cjs --record ID --tiles 100-108 --ask "这份手序怎样接？"',
   'node open-review.cjs --file "已审核.json" --tiles 100-108 --ask "这里怎样接？"',
   'node open-review.cjs [--session ID | --song "曲名"] [--keys 4|6|8] [--mode off|mid|high]',
   '  --tiles 100-108 --ask "这里如何起手？" [--time 1:23.5-1:25 --ask "这里呢？"]',
@@ -35,7 +38,7 @@ function parse(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') return { help: true };
-    if (['--list', '--url'].includes(arg)) { opts[arg.slice(2)] = true; continue; }
+    if (['--list', '--catalog', '--url'].includes(arg)) { opts[arg.slice(2)] = true; continue; }
     const value = args[++i];
     if (!value || value.startsWith('--')) fail('缺少参数 ' + arg);
     if (arg === '--tiles' || arg === '--time') {
@@ -54,6 +57,7 @@ function parse(args) {
       if (arg === '--editor') opts.editor = path.resolve(value);
       else if (arg === '--file') opts.file = path.resolve(value);
       else if (arg === '--session') opts.id = value;
+      else if (arg === '--record') opts.record = value;
       else if (arg === '--song') opts.song = value.trim();
       else if (arg === '--keys') {
         if (!['4', '6', '8'].includes(value)) fail('键数只能是 4、6 或 8');
@@ -65,9 +69,11 @@ function parse(args) {
     }
   }
   if (opts.id && opts.song !== undefined) fail('请只指定会话编号或曲名中的一种');
+  if ((opts.catalog || opts.record) && (opts.file || opts.id || opts.song || opts.keys || opts.mode || opts.list ||
+      (opts.catalog && (opts.record || opts.items.length)))) fail('--catalog 单独使用，--record 固定使用选定的曲库版本');
   if (opts.file && (opts.id || opts.song || opts.keys || opts.mode || opts.list)) fail('--file 直接查看该文件的手序，不能同时指定关卡、键数、档位或清单');
   if (opts.song === '') fail('请指定曲名或改用会话编号');
-  if (!opts.list && !opts.items.length) fail(HELP);
+  if (!opts.list && !opts.catalog && !opts.items.length) fail(HELP);
   return opts;
 }
 
@@ -82,10 +88,42 @@ function readData(file, name) {
 function library(dir) {
   const session = path.join(dir, 'session.js'), index = path.join(dir, 'recent', 'index.js');
   const current = fs.existsSync(session) ? readData(session, 'SESSION') : null;
-  const recent = fs.existsSync(index) ? M.parseRecent(readData(index, 'RECENT')) : [];
+  const archive = path.join(dir, 'catalog', 'imports.js');
+  const extra = fs.existsSync(archive) ? readData(archive, 'IMPORTS') : null;
+  const recent = M.librarySessions(fs.existsSync(index) ? readData(index, 'RECENT') : null, extra);
   const rows = current ? [{ ...current.fingering, fileName: current.fileName, id: current.id },
     ...recent.filter(s => s.id !== current.id)] : recent;
-  return { current, rows };
+  return { current, rows, extra, recent };
+}
+
+// 只读取 Mod 明确写入的曲库索引。浏览器内的草稿、手动导入的文件和训练语料库不对外枚举。
+function records(dir) {
+  const { current, recent, extra } = library(dir);
+  const file = path.join(dir, 'catalog', 'index.js');
+  const index = fs.existsSync(file) ? readData(file, 'LIBRARY') : null;
+  return S.collect({ session: current, recent, catalogs: [index, extra] });
+}
+
+function recordLink(dir, opts) {
+  const request = { v: 1, record: opts.record, items: opts.items };
+  const hash = Q.encode(request);
+  const row = records(dir).find(r => S.recordId(r) === opts.record);
+  if (!row) fail('找不到这个曲库版本，可能已更新。请用 --catalog 重新查看。');
+  let doc;
+  if (row.item) {
+    const s = readData(path.join(dir, 'catalog', 'archive', row.item.session), 'SESSION');
+    if (s.id !== row.item.id || s.levelPath !== row.levelPath) fail('预览与曲库索引不符');
+    doc = M.fromSession(s, row.keys);
+  } else {
+    const script = fs.readFileSync(path.join(dir, 'catalog', row.id + '.js'), 'utf8').trim();
+    const prefix = 'window.RHYTHMHINT_CHARTS["' + row.id + '"] = ';
+    if (!script.startsWith(prefix)) fail('无法识别曲库数据');
+    const text = JSON.parse(script.slice(prefix.length).replace(/;$/, ''));
+    doc = row.type === 'native' ? M.fromSession(JSON.parse(text), row.keys) : M.fromFileText(text, []);
+  }
+  if (doc.keys !== row.keys) fail('曲库键数已改变，请从游戏中重新打开');
+  Q.resolve(doc, opts.items);
+  return pathToFileURL(editorPage(dir).page).href + hash;
 }
 
 function title(s) {
@@ -111,7 +149,7 @@ function link(dir, opts, { current, rows }) {
   if (!entry) fail('找不到关卡。请用 --list 确认编号，或在游戏里点「编辑本关手序」。');
   const request = { v: 1, session: id, keys: opts.keys, mode: opts.mode, items: opts.items };
   const hash = Q.encode(request);
-  const data = current?.id === id ? current : readData(path.join(dir, 'recent', entry.session), 'SESSION');
+  const data = current?.id === id ? current : readData(path.join(dir, entry.restored ? 'catalog/archive' : 'recent', entry.session), 'SESSION');
   Q.checkSession(request, data);
   const { page } = editorPage(dir);
   return pathToFileURL(page).href + hash;
@@ -160,13 +198,20 @@ function main(args) {
   const opts = parse(args);
   if (opts.help) { console.log(HELP); return; }
   const dir = opts.editor || __dirname;
+  if (opts.catalog) {
+    for (const row of records(dir)) {
+      const locator = row.type === 'session' ? '--session ' + row.item.id : S.recordId(row) && '--record ' + S.recordId(row);
+      if (locator) console.log([locator, row.keys + 'K', row.item?.offline ? 'preview' : row.type, row.title, row.fileName].join('\t'));
+    }
+    return;
+  }
   if (opts.list) {
     const data = library(dir);
     if (!data.rows.length) fail('没有历史关卡。请先在游戏里点「编辑本关手序」。');
     for (const row of data.rows) console.log([row.id, (row.keys || 4) + 'K', title(row)].join('\t'));
     return;
   }
-  const url = opts.file ? fileLink(dir, opts) : link(dir, opts, library(dir));
+  const url = opts.record ? recordLink(dir, opts) : opts.file ? fileLink(dir, opts) : link(dir, opts, library(dir));
   if (opts.url) console.log(url);
   else launch(url);
 }
@@ -180,4 +225,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { library, parse, link, fileLink };
+module.exports = { library, parse, link, fileLink, records, recordLink };
